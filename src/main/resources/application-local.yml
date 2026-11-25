@@ -1,0 +1,38 @@
+spring:
+  mail:
+    host: ${SPAFLOW_MAIL_HOST:127.0.0.1}
+    port: ${SPAFLOW_MAIL_PORT:1025}
+    default-encoding: UTF-8
+
+    properties:
+      mail:
+        smtp:
+          auth: false
+          starttls:
+            enable: false
+          connectiontimeout: 3000
+          timeout: 5000
+          writetimeout: 5000
+
+spaflow:
+  public-booking:
+    verification:
+      notification:
+        email:
+          from: no-reply@spaflow.local
+
+        sms:
+          base-url: ${SPAFLOW_SMS_BASE_URL:http://127.0.0.1:8091}
+          messages-path: /v1/messages
+          api-token: ${SPAFLOW_SMS_API_TOKEN:spaflow-local-token}
+          connect-timeout: PT3S
+          read-timeout: PT5S
+
+      outbox:
+        enabled: ${OTP_OUTBOX_ENABLED:false}
+        scheduler-enabled: ${OTP_OUTBOX_SCHEDULER_ENABLED:true}
+        delay-ms: 2000
+        batch-size: 1
+        lease-duration: PT30S
+        initial-backoff: PT5S
+        max-backoff: PT60S

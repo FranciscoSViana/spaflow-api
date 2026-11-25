@@ -1,0 +1,3133 @@
+﻿================================================================
+ARQUIVO: C:\Workspaces\PROJETOS_PESSOAIS\spaflow\backend\spaflow-api\src\main\java\com\spaflow\booking\adapter\in\web\PublicBookingAccessVerificationController.java
+================================================================
+package com.spaflow.booking.adapter.in.web;
+
+import com.spaflow.booking.adapter.in.web.dto.StartPublicBookingAccessVerificationRequest;
+import com.spaflow.booking.adapter.in.web.dto.StartPublicBookingAccessVerificationResponse;
+import com.spaflow.booking.adapter.in.web.dto.VerifyPublicBookingAccessRequest;
+import com.spaflow.booking.adapter.in.web.dto.VerifyPublicBookingAccessResponse;
+import com.spaflow.booking.application.usecase.PublicBookingAccessVerificationService;
+import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.UUID;
+
+import static org.springframework.http.HttpStatus.BAD_REQUEST;
+
+@RestController
+@RequestMapping(
+        "/api/v1/public/{slug}/bookings/{bookingId}/access-verifications"
+)
+public class PublicBookingAccessVerificationController {
+
+    private final PublicBookingAccessVerificationService service;
+
+    public PublicBookingAccessVerificationController(
+            PublicBookingAccessVerificationService service
+    ) {
+        this.service = service;
+    }
+
+    @PostMapping
+    public ResponseEntity<
+            StartPublicBookingAccessVerificationResponse
+            > start(
+
+            @PathVariable String slug,
+
+            @PathVariable UUID bookingId,
+
+            @Valid @RequestBody
+            StartPublicBookingAccessVerificationRequest request
+    ) {
+
+        var result = service.start(
+                slug,
+                bookingId,
+                request.contact()
+        );
+
+        return ResponseEntity.accepted()
+                .cacheControl(CacheControl.noStore())
+                .body(
+                        new StartPublicBookingAccessVerificationResponse(
+                                result.verificationId(),
+                                result.expiresAt()
+                        )
+                );
+    }
+
+    @PostMapping("/{verificationId}/verify")
+    public ResponseEntity<
+            VerifyPublicBookingAccessResponse
+            > verify(
+
+            @PathVariable String slug,
+
+            @PathVariable UUID bookingId,
+
+            @PathVariable UUID verificationId,
+
+            @Valid @RequestBody
+            VerifyPublicBookingAccessRequest request
+    ) {
+
+        var result = service.verify(
+                slug,
+                bookingId,
+                verificationId,
+                request.code()
+        );
+
+        if (!result.verified()) {
+
+            throw new ResponseStatusException(
+                    BAD_REQUEST,
+                    "CÃ³digo invÃ¡lido ou expirado."
+            );
+        }
+
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(
+                        new VerifyPublicBookingAccessResponse(
+                                true,
+                                result.accessToken(),
+                                result.expiresAt()
+                        )
+                );
+    }
+
+    @PostMapping("/{verificationId}/resend")
+    public ResponseEntity<Void> resend(
+
+            @PathVariable String slug,
+
+            @PathVariable UUID bookingId,
+
+            @PathVariable UUID verificationId,
+
+            @Valid @RequestBody
+            StartPublicBookingAccessVerificationRequest request
+    ) {
+
+        service.resend(
+                slug,
+                bookingId,
+                verificationId,
+                request.contact()
+        );
+
+        return ResponseEntity.accepted()
+                .cacheControl(CacheControl.noStore())
+                .build();
+    }
+}
+
+
+================================================================
+ARQUIVO: C:\Workspaces\PROJETOS_PESSOAIS\spaflow\backend\spaflow-api\src\main\java\com\spaflow\booking\application\usecase\PublicBookingAccessRateLimitService.java
+================================================================
+package com.spaflow.booking.application.usecase;
+
+import com.spaflow.customer.domain.model.VerificationChannel;
+import com.spaflow.shared.application.usecase.RateLimitService;
+import org.springframework.stereotype.Service;
+
+import java.util.UUID;
+
+@Service
+public class PublicBookingAccessRateLimitService {
+
+    private final RateLimitService rateLimit;
+
+    public PublicBookingAccessRateLimitService(
+            RateLimitService rateLimit
+    ) {
+        this.rateLimit = rateLimit;
+    }
+
+    public void enforceStart(
+            UUID tenantId,
+            UUID bookingId
+    ) {
+        rateLimit.enforce(
+                "BOOKING_ACCESS_START_BOOKING",
+                tenantId + ":" + bookingId
+        );
+    }
+
+    public void enforceVerify(
+            UUID tenantId,
+            UUID bookingId,
+            UUID verificationId
+    ) {
+        rateLimit.enforce(
+                "BOOKING_ACCESS_VERIFY_CHALLENGE",
+                challengeSubject(
+                        tenantId,
+                        bookingId,
+                        verificationId
+                )
+        );
+    }
+
+    public void enforceResend(
+            UUID tenantId,
+            UUID bookingId,
+            UUID verificationId
+    ) {
+        rateLimit.enforce(
+                "BOOKING_ACCESS_RESEND_CHALLENGE",
+                challengeSubject(
+                        tenantId,
+                        bookingId,
+                        verificationId
+                )
+        );
+    }
+
+    public void enforceSend(
+            UUID tenantId,
+            VerificationChannel channel,
+            String destination
+    ) {
+
+        String globalSubject =
+                channel.name() + ":" + destination;
+
+        String tenantSubject =
+                tenantId + ":" + globalSubject;
+
+        rateLimit.enforce(
+                "BOOKING_ACCESS_SEND_TENANT_DESTINATION",
+                tenantSubject
+        );
+
+        rateLimit.enforce(
+                "OTP_SEND_TENANT_DESTINATION",
+                tenantSubject
+        );
+
+        rateLimit.enforce(
+                "OTP_SEND_GLOBAL_DESTINATION",
+                globalSubject
+        );
+    }
+
+    private String challengeSubject(
+            UUID tenantId,
+            UUID bookingId,
+            UUID verificationId
+    ) {
+        return tenantId + ":" +
+                bookingId + ":" +
+                verificationId;
+    }
+}
+
+
+================================================================
+ARQUIVO: C:\Workspaces\PROJETOS_PESSOAIS\spaflow\backend\spaflow-api\src\main\java\com\spaflow\booking\application\usecase\PublicBookingAccessVerificationService.java
+================================================================
+package com.spaflow.booking.application.usecase;
+
+import com.spaflow.booking.domain.model.PublicBookingAccessContact;
+import com.spaflow.tenant.application.usecase.FindPublicTenantUseCase;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.UUID;
+
+@Service
+@Transactional(propagation = Propagation.NEVER)
+public class PublicBookingAccessVerificationService {
+
+    private final FindPublicTenantUseCase tenantFinder;
+
+    private final PublicBookingAccessRateLimitService rateLimit;
+
+    private final MatchPublicBookingVerifiedContactUseCase
+            matchContact;
+
+    private final PublicBookingAccessVerificationTransactionalService
+            transactionalService;
+
+    public PublicBookingAccessVerificationService(
+            FindPublicTenantUseCase tenantFinder,
+            PublicBookingAccessRateLimitService rateLimit,
+            MatchPublicBookingVerifiedContactUseCase matchContact,
+            PublicBookingAccessVerificationTransactionalService
+                    transactionalService
+    ) {
+        this.tenantFinder = tenantFinder;
+        this.rateLimit = rateLimit;
+        this.matchContact = matchContact;
+        this.transactionalService = transactionalService;
+    }
+
+    public PublicBookingAccessVerificationTransactionalService
+            .StartResult start(
+            String slug,
+            UUID bookingId,
+            String submittedContact
+    ) {
+
+        UUID tenantId = tenantFinder.execute(slug).id();
+
+        PublicBookingAccessContact contact =
+                PublicBookingAccessContact.parse(
+                        submittedContact
+                );
+
+        rateLimit.enforceStart(
+                tenantId,
+                bookingId
+        );
+
+        rateLimit.enforceSend(
+                tenantId,
+                contact.channel(),
+                contact.destination()
+        );
+
+        return transactionalService.start(
+                tenantId,
+                bookingId,
+                contact.destination()
+        );
+    }
+
+    public PublicBookingAccessVerificationTransactionalService
+            .VerifyResult verify(
+            String slug,
+            UUID bookingId,
+            UUID verificationId,
+            String code
+    ) {
+
+        UUID tenantId = tenantFinder.execute(slug).id();
+
+        rateLimit.enforceVerify(
+                tenantId,
+                bookingId,
+                verificationId
+        );
+
+        return transactionalService.verify(
+                tenantId,
+                bookingId,
+                verificationId,
+                code
+        );
+    }
+
+    public void resend(
+            String slug,
+            UUID bookingId,
+            UUID verificationId,
+            String submittedContact
+    ) {
+
+        UUID tenantId = tenantFinder.execute(slug).id();
+
+        PublicBookingAccessContact contact =
+                PublicBookingAccessContact.parse(
+                        submittedContact
+                );
+
+        rateLimit.enforceResend(
+                tenantId,
+                bookingId,
+                verificationId
+        );
+
+        rateLimit.enforceSend(
+                tenantId,
+                contact.channel(),
+                contact.destination()
+        );
+
+        var verifiedContact = matchContact.execute(
+                tenantId,
+                bookingId,
+                contact.destination()
+        );
+
+        if (verifiedContact.isEmpty()) {
+            return;
+        }
+
+        if (verifiedContact.get().channel()
+                != contact.channel()) {
+            return;
+        }
+
+        transactionalService.resend(
+                tenantId,
+                bookingId,
+                verificationId
+        );
+    }
+}
+
+
+================================================================
+ARQUIVO: C:\Workspaces\PROJETOS_PESSOAIS\spaflow\backend\spaflow-api\src\main\java\com\spaflow\booking\application\usecase\PublicBookingAccessVerificationTransactionalService.java
+================================================================
+package com.spaflow.booking.application.usecase;
+
+import com.spaflow.booking.application.port.out.PublicBookingAccessTokenRepositoryPort;
+import com.spaflow.booking.application.port.out.PublicBookingAccessVerificationRepositoryPort;
+import com.spaflow.booking.application.port.out.PublicBookingVerifiedContactRepositoryPort;
+import com.spaflow.booking.application.port.out.PublicBookingVerifiedContactRepositoryPort.VerifiedContact;
+import com.spaflow.booking.domain.model.PublicBookingAccessToken;
+import com.spaflow.booking.domain.model.PublicBookingAccessVerification;
+import com.spaflow.customer.application.port.out.OtpNotificationOutboxRepositoryPort;
+import com.spaflow.customer.application.usecase.OtpCryptoService;
+import com.spaflow.customer.application.usecase.OtpPayloadCryptoService;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.UUID;
+
+@Service
+public class PublicBookingAccessVerificationTransactionalService {
+
+    private final PublicBookingAccessVerificationRepositoryPort
+            verifications;
+
+    private final PublicBookingVerifiedContactRepositoryPort
+            contacts;
+
+    private final MatchPublicBookingVerifiedContactUseCase
+            matchContact;
+
+    private final PublicBookingAccessTokenRepositoryPort tokens;
+
+    private final OtpNotificationOutboxRepositoryPort outbox;
+
+    private final OtpCryptoService otpCrypto;
+
+    private final OtpPayloadCryptoService payloadCrypto;
+
+    private final PublicBookingAccessTokenCryptoService tokenCrypto;
+
+    private final Clock clock;
+
+    private final Duration otpTtl;
+
+    private final Duration tokenTtl;
+
+    private final Duration resendCooldown;
+
+    public PublicBookingAccessVerificationTransactionalService(
+            PublicBookingAccessVerificationRepositoryPort verifications,
+            PublicBookingVerifiedContactRepositoryPort contacts,
+            MatchPublicBookingVerifiedContactUseCase matchContact,
+            PublicBookingAccessTokenRepositoryPort tokens,
+            OtpNotificationOutboxRepositoryPort outbox,
+            OtpCryptoService otpCrypto,
+            OtpPayloadCryptoService payloadCrypto,
+            PublicBookingAccessTokenCryptoService tokenCrypto,
+            Clock clock,
+
+            @Value("${spaflow.public-booking.verification.otp-ttl:PT5M}")
+            Duration otpTtl,
+
+            @Value("${spaflow.public-booking.management.access-token-ttl:PT30M}")
+            Duration tokenTtl,
+
+            @Value("${spaflow.public-booking.verification.resend-cooldown:PT60S}")
+            Duration resendCooldown
+    ) {
+
+        this.verifications = verifications;
+        this.contacts = contacts;
+        this.matchContact = matchContact;
+        this.tokens = tokens;
+        this.outbox = outbox;
+        this.otpCrypto = otpCrypto;
+        this.payloadCrypto = payloadCrypto;
+        this.tokenCrypto = tokenCrypto;
+        this.clock = clock;
+
+        this.otpTtl = validateDuration(
+                otpTtl,
+                Duration.ofMinutes(15)
+        );
+
+        this.tokenTtl = validateDuration(
+                tokenTtl,
+                Duration.ofHours(1)
+        );
+
+        this.resendCooldown = validateDuration(
+                resendCooldown,
+                Duration.ofMinutes(15)
+        );
+    }
+
+    @Transactional
+    public StartResult start(
+            UUID tenantId,
+            UUID bookingId,
+            String submittedContact
+    ) {
+
+        UUID verificationId = UUID.randomUUID();
+
+        Instant now = clock.instant();
+
+        Instant expiresAt = now.plus(otpTtl);
+
+        StartResult result = new StartResult(
+                verificationId,
+                expiresAt
+        );
+
+        var optional = matchContact.execute(
+                tenantId,
+                bookingId,
+                submittedContact
+        );
+
+        // Resposta indistinguÃ­vel para contato incorreto
+        // ou agendamento inexistente.
+        if (optional.isEmpty()) {
+            return result;
+        }
+
+        VerifiedContact contact = optional.get();
+
+        String code = otpCrypto.generateCode();
+
+        String codeHash = otpCrypto.hashCode(
+                tenantId,
+                verificationId,
+                contact.channel().name(),
+                code
+        );
+
+        verifications.create(
+                verificationId,
+                contact,
+                codeHash,
+                now,
+                expiresAt
+        );
+
+        enqueueOtp(
+                verificationId,
+                contact,
+                code,
+                expiresAt
+        );
+
+        return result;
+    }
+
+    @Transactional
+    public boolean resend(
+            UUID tenantId,
+            UUID bookingId,
+            UUID verificationId
+    ) {
+
+        var optional = verifications.findForUpdate(
+                tenantId,
+                bookingId,
+                verificationId
+        );
+
+        if (optional.isEmpty()) {
+            return false;
+        }
+
+        PublicBookingAccessVerification verification =
+                optional.get();
+
+        Instant now = clock.instant();
+
+        if (!verification.canResendAt(
+                now,
+                resendCooldown
+        )) {
+            return false;
+        }
+
+        var contactOptional = contacts.find(
+                tenantId,
+                bookingId
+        );
+
+        if (contactOptional.isEmpty()) {
+            return false;
+        }
+
+        VerifiedContact contact = contactOptional.get();
+
+        if (contact.channel() != verification.channel()) {
+            return false;
+        }
+
+        String code = generateReplacementCode(
+                verification
+        );
+
+        String hash = otpCrypto.hashCode(
+                tenantId,
+                verificationId,
+                verification.channel().name(),
+                code
+        );
+
+        Instant expiresAt = now.plus(otpTtl);
+
+        boolean updated = verifications.replaceCode(
+                tenantId,
+                bookingId,
+                verificationId,
+                hash,
+                expiresAt,
+                now,
+                now.minus(resendCooldown)
+        );
+
+        if (!updated) {
+            return false;
+        }
+
+        outbox.cancelPending(
+                tenantId,
+                verificationId
+        );
+
+        enqueueOtp(
+                verificationId,
+                contact,
+                code,
+                expiresAt
+        );
+
+        return true;
+    }
+
+    @Transactional
+    public VerifyResult verify(
+            UUID tenantId,
+            UUID bookingId,
+            UUID verificationId,
+            String submittedCode
+    ) {
+
+        var optional = verifications.findForUpdate(
+                tenantId,
+                bookingId,
+                verificationId
+        );
+
+        if (optional.isEmpty()) {
+            return VerifyResult.invalid();
+        }
+
+        PublicBookingAccessVerification verification =
+                optional.get();
+
+        // Obter o horÃ¡rio apÃ³s adquirir o bloqueio.
+        Instant now = clock.instant();
+
+        if (!verification.canVerifyAt(now)) {
+            return VerifyResult.invalid();
+        }
+
+        boolean valid = otpCrypto.matchesCode(
+                tenantId,
+                verificationId,
+                verification.channel().name(),
+                submittedCode,
+                verification.codeHash()
+        );
+
+        if (!valid) {
+
+            verifications.registerFailedAttempt(
+                    tenantId,
+                    bookingId,
+                    verificationId,
+                    now
+            );
+
+            return VerifyResult.invalid();
+        }
+
+        String rawToken = tokenCrypto.generateToken();
+
+        String tokenHash = tokenCrypto.hashToken(
+                rawToken
+        );
+
+        Instant tokenExpiresAt = now.plus(tokenTtl);
+
+        boolean consumed =
+                verifications.markVerifiedAndConsumed(
+                        tenantId,
+                        bookingId,
+                        verificationId,
+                        now
+                );
+
+        if (!consumed) {
+            return VerifyResult.invalid();
+        }
+
+        PublicBookingAccessToken accessToken =
+                new PublicBookingAccessToken(
+                        UUID.randomUUID(),
+                        tenantId,
+                        bookingId,
+                        tokenHash,
+                        now,
+                        tokenExpiresAt,
+                        null
+                );
+
+        tokens.save(accessToken);
+
+        outbox.cancelPending(
+                tenantId,
+                verificationId
+        );
+
+        return new VerifyResult(
+                true,
+                rawToken,
+                tokenExpiresAt
+        );
+    }
+
+    private void enqueueOtp(
+            UUID verificationId,
+            VerifiedContact contact,
+            String code,
+            Instant expiresAt
+    ) {
+
+        UUID notificationId = UUID.randomUUID();
+
+        String plaintext =
+                code + "\n" + contact.destination();
+
+        String encrypted = payloadCrypto.encrypt(
+                contact.tenantId(),
+                notificationId,
+                plaintext
+        );
+
+        outbox.enqueue(
+                notificationId,
+                contact.tenantId(),
+                verificationId,
+                contact.channel(),
+                encrypted,
+                payloadCrypto.keyVersion(),
+                expiresAt
+        );
+    }
+
+    private String generateReplacementCode(
+            PublicBookingAccessVerification verification
+    ) {
+
+        for (int attempt = 0; attempt < 10; attempt++) {
+
+            String candidate = otpCrypto.generateCode();
+
+            boolean matchesPrevious = otpCrypto.matchesCode(
+                    verification.tenantId(),
+                    verification.id(),
+                    verification.channel().name(),
+                    candidate,
+                    verification.codeHash()
+            );
+
+            if (!matchesPrevious) {
+                return candidate;
+            }
+        }
+
+        throw new IllegalStateException(
+                "NÃ£o foi possÃ­vel gerar um novo cÃ³digo OTP."
+        );
+    }
+
+    private static Duration validateDuration(
+            Duration duration,
+            Duration maximum
+    ) {
+
+        if (duration == null
+                || duration.isZero()
+                || duration.isNegative()
+                || duration.compareTo(maximum) > 0) {
+
+            throw new IllegalArgumentException(
+                    "ConfiguraÃ§Ã£o de duraÃ§Ã£o invÃ¡lida."
+            );
+        }
+
+        return duration;
+    }
+
+    public record StartResult(
+            UUID verificationId,
+            Instant expiresAt
+    ) {
+    }
+
+    public record VerifyResult(
+            boolean verified,
+            String accessToken,
+            Instant expiresAt
+    ) {
+
+        public static VerifyResult invalid() {
+
+            return new VerifyResult(
+                    false,
+                    null,
+                    null
+            );
+        }
+
+        @Override
+        public String toString() {
+
+            return "VerifyResult[" +
+                    "verified=" + verified +
+                    ", accessToken=[REDACTED]" +
+                    ", expiresAt=" + expiresAt +
+                    "]";
+        }
+    }
+}
+
+
+================================================================
+ARQUIVO: C:\Workspaces\PROJETOS_PESSOAIS\spaflow\backend\spaflow-api\src\main\java\com\spaflow\customer\application\port\out\OtpNotificationOutboxRepositoryPort.java
+================================================================
+package com.spaflow.customer.application.port.out;
+
+import com.spaflow.customer.domain.model.VerificationChannel;
+
+import java.time.Instant;
+import java.util.UUID;
+
+public interface OtpNotificationOutboxRepositoryPort {
+
+    void enqueue(
+            UUID id,
+            UUID tenantId,
+            UUID verificationId,
+            VerificationChannel channel,
+            String encryptedPayload,
+            String keyVersion,
+            Instant expiresAt
+    );
+
+    void cancelPending(
+            UUID tenantId,
+            UUID verificationId
+    );
+}
+
+
+================================================================
+ARQUIVO: C:\Workspaces\PROJETOS_PESSOAIS\spaflow\backend\spaflow-api\src\main\java\com\spaflow\customer\application\usecase\OtpPayloadCryptoService.java
+================================================================
+package com.spaflow.customer.application.usecase;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import javax.crypto.Cipher;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
+import java.util.Base64;
+import java.util.UUID;
+
+@Service
+public class OtpPayloadCryptoService {
+
+    private static final int IV_SIZE = 12;
+    private static final int TAG_BITS = 128;
+
+    private final SecureRandom random = new SecureRandom();
+    private final SecretKeySpec key;
+    private final String keyVersion;
+
+    public OtpPayloadCryptoService(
+            @Value("${spaflow.public-booking.verification.outbox-key-base64}")
+            String base64Key,
+            @Value("${spaflow.public-booking.verification.outbox-key-version:v1}")
+            String keyVersion
+    ) {
+        byte[] decoded = Base64.getDecoder().decode(base64Key);
+
+        if (decoded.length != 32) {
+            throw new IllegalArgumentException(
+                    "A chave AES-GCM deve possuir 32 bytes"
+            );
+        }
+
+        this.key = new SecretKeySpec(decoded, "AES");
+        this.keyVersion = keyVersion;
+    }
+
+    public String keyVersion() {
+        return keyVersion;
+    }
+
+    public String encrypt(
+            UUID tenantId,
+            UUID notificationId,
+            String plaintext
+    ) {
+        try {
+            byte[] iv = new byte[IV_SIZE];
+            random.nextBytes(iv);
+
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(
+                    Cipher.ENCRYPT_MODE,
+                    key,
+                    new GCMParameterSpec(TAG_BITS, iv)
+            );
+
+            cipher.updateAAD(
+                    aad(tenantId, notificationId)
+            );
+
+            byte[] ciphertext = cipher.doFinal(
+                    plaintext.getBytes(StandardCharsets.UTF_8)
+            );
+
+            ByteBuffer buffer = ByteBuffer.allocate(
+                    iv.length + ciphertext.length
+            );
+
+            buffer.put(iv);
+            buffer.put(ciphertext);
+
+            return Base64.getEncoder().encodeToString(
+                    buffer.array()
+            );
+
+        } catch (Exception exception) {
+            throw new IllegalStateException(
+                    "Falha ao criptografar notificaÃ§Ã£o OTP",
+                    exception
+            );
+        }
+    }
+
+    public String decrypt(
+            UUID tenantId,
+            UUID notificationId,
+            String encryptedPayload
+    ) {
+        try {
+            byte[] payload = Base64.getDecoder()
+                    .decode(encryptedPayload);
+
+            if (payload.length <= IV_SIZE + 16) {
+                throw new IllegalArgumentException(
+                        "Payload criptografado invÃ¡lido"
+                );
+            }
+
+            byte[] iv = new byte[IV_SIZE];
+            byte[] ciphertext =
+                    new byte[payload.length - IV_SIZE];
+
+            System.arraycopy(
+                    payload, 0, iv, 0, IV_SIZE
+            );
+
+            System.arraycopy(
+                    payload, IV_SIZE,
+                    ciphertext, 0,
+                    ciphertext.length
+            );
+
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(
+                    Cipher.DECRYPT_MODE,
+                    key,
+                    new GCMParameterSpec(TAG_BITS, iv)
+            );
+
+            cipher.updateAAD(
+                    aad(tenantId, notificationId)
+            );
+
+            return new String(
+                    cipher.doFinal(ciphertext),
+                    StandardCharsets.UTF_8
+            );
+
+        } catch (Exception exception) {
+            throw new IllegalStateException(
+                    "Falha ao descriptografar notificaÃ§Ã£o OTP",
+                    exception
+            );
+        }
+    }
+
+    private byte[] aad(
+            UUID tenantId,
+            UUID notificationId
+    ) {
+        return (
+                "SPAFLOW_OUTBOX_V1:"
+                        + tenantId
+                        + ":"
+                        + notificationId
+        ).getBytes(StandardCharsets.UTF_8);
+    }
+}
+
+
+================================================================
+ARQUIVO: C:\Workspaces\PROJETOS_PESSOAIS\spaflow\backend\spaflow-api\src\main\java\com\spaflow\shared\adapter\in\web\GlobalExceptionHandler.java
+================================================================
+package com.spaflow.shared.adapter.in.web;
+
+import com.spaflow.booking.domain.exception.BookingConflictException;
+import com.spaflow.booking.domain.exception.BookingNotFoundException;
+import com.spaflow.customer.application.exception.CustomerAlreadyExistsException;
+import com.spaflow.customer.application.exception.CustomerNotFoundException;
+import com.spaflow.customer.domain.exception.CustomerDomainException;
+import com.spaflow.professional.application.exception.ProfessionalNotFoundException;
+import com.spaflow.professional.domain.exception.ProfessionalDomainException;
+import com.spaflow.service.application.exception.ServiceAlreadyExistsException;
+import com.spaflow.service.application.exception.ServiceCategoryNotFoundException;
+import com.spaflow.service.application.exception.ServiceNotFoundException;
+import com.spaflow.service.domain.exception.ServiceDomainException;
+import com.spaflow.shared.application.exception.RateLimitExceededException;
+import com.spaflow.shared.application.exception.RateLimitUnavailableException;
+import com.spaflow.tenant.application.exception.TenantAlreadyExistsException;
+import com.spaflow.tenant.application.exception.TenantDomainAlreadyExistsException;
+import com.spaflow.tenant.application.exception.TenantNotFoundException;
+import com.spaflow.tenant.application.exception.TenantSettingsNotFoundException;
+import com.spaflow.tenant.domain.exception.TenantDomainException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.*;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.server.ResponseStatusException;
+
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    @ExceptionHandler(TenantDomainException.class)
+    public ResponseEntity<ProblemDetail> handleDomain(
+            TenantDomainException exception
+    ) {
+        return problem(
+                HttpStatus.BAD_REQUEST,
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(TenantAlreadyExistsException.class)
+    public ResponseEntity<ProblemDetail> handleDuplicate(
+            TenantAlreadyExistsException exception
+    ) {
+        return problem(
+                HttpStatus.CONFLICT,
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(TenantNotFoundException.class)
+    public ResponseEntity<ProblemDetail> handleNotFound(
+            TenantNotFoundException exception
+    ) {
+        return problem(
+                HttpStatus.NOT_FOUND,
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ProblemDetail> handleValidation(
+            MethodArgumentNotValidException exception
+    ) {
+        String message = exception.getBindingResult()
+                .getFieldErrors()
+                .stream()
+                .findFirst()
+                .map(error -> error.getDefaultMessage())
+                .orElse("Dados da requisiÃ§Ã£o invÃ¡lidos.");
+
+        return problem(HttpStatus.BAD_REQUEST, message);
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ProblemDetail> handleIntegrity(
+            DataIntegrityViolationException exception
+    ) {
+        return problem(
+                HttpStatus.CONFLICT,
+                "A operaÃ§Ã£o viola uma restriÃ§Ã£o de integridade."
+        );
+    }
+
+    @ExceptionHandler(TenantSettingsNotFoundException.class)
+    public ResponseEntity<ProblemDetail> handleSettingsNotFound(
+            TenantSettingsNotFoundException exception
+    ) {
+        return problem(
+                HttpStatus.NOT_FOUND,
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(TenantDomainAlreadyExistsException.class)
+    public ResponseEntity<ProblemDetail> handleDomainDuplicate(
+            TenantDomainAlreadyExistsException exception
+    ) {
+        return problem(
+                HttpStatus.CONFLICT,
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(CustomerNotFoundException.class)
+    public ResponseEntity<ProblemDetail> handleCustomerNotFound(
+            CustomerNotFoundException exception
+    ) {
+        return problem(
+                HttpStatus.NOT_FOUND,
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(CustomerAlreadyExistsException.class)
+    public ResponseEntity<ProblemDetail> handleCustomerDuplicate(
+            CustomerAlreadyExistsException exception
+    ) {
+        return problem(
+                HttpStatus.CONFLICT,
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(CustomerDomainException.class)
+    public ResponseEntity<ProblemDetail> handleCustomerDomain(
+            CustomerDomainException exception
+    ) {
+        return problem(
+                HttpStatus.BAD_REQUEST,
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler({
+            ServiceNotFoundException.class,
+            ServiceCategoryNotFoundException.class
+    })
+    public ResponseEntity<ProblemDetail> handleCatalogNotFound(
+            RuntimeException exception
+    ) {
+        return problem(
+                HttpStatus.NOT_FOUND,
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(ServiceAlreadyExistsException.class)
+    public ResponseEntity<ProblemDetail> handleCatalogConflict(
+            ServiceAlreadyExistsException exception
+    ) {
+        return problem(
+                HttpStatus.CONFLICT,
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(ServiceDomainException.class)
+    public ResponseEntity<ProblemDetail> handleCatalogDomain(
+            ServiceDomainException exception
+    ) {
+        return problem(
+                HttpStatus.BAD_REQUEST,
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ProblemDetail> handleInvalidArgument(
+            IllegalArgumentException exception
+    ) {
+        return problem(
+                HttpStatus.BAD_REQUEST,
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(ProfessionalNotFoundException.class)
+    public ResponseEntity<ProblemDetail> handleProfessionalNotFound(
+            ProfessionalNotFoundException exception
+    ) {
+        return problem(
+                HttpStatus.NOT_FOUND,
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(ProfessionalDomainException.class)
+    public ResponseEntity<ProblemDetail> handleProfessionalDomain(
+            ProfessionalDomainException exception
+    ) {
+        return problem(
+                HttpStatus.BAD_REQUEST,
+                exception.getMessage()
+        );
+    }
+
+    @ExceptionHandler(BookingConflictException.class)
+    public ProblemDetail handleConflict(
+            BookingConflictException exception
+    ) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT,
+                exception.getMessage()
+        );
+
+        problem.setTitle("Conflito de agendamento");
+
+        return problem;
+    }
+
+    @ExceptionHandler(BookingNotFoundException.class)
+    public ProblemDetail handleNotFound(
+            BookingNotFoundException exception
+    ) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.NOT_FOUND,
+                exception.getMessage()
+        );
+
+        problem.setTitle("Agendamento nÃ£o encontrado");
+
+        return problem;
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ProblemDetail> handleAccessDenied(
+            AccessDeniedException exception
+    ) {
+        return problem(
+                HttpStatus.FORBIDDEN,
+                "VocÃª nÃ£o possui permissÃ£o para executar esta operaÃ§Ã£o."
+        );
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<ProblemDetail> handleResponseStatus(
+            ResponseStatusException exception
+    ) {
+
+        ProblemDetail body = exception.getBody();
+
+        return ResponseEntity
+                .status(exception.getStatusCode())
+                .headers(exception.getHeaders())
+                .cacheControl(CacheControl.noStore())
+                .body(body);
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ProblemDetail> handleUnreadableMessage(
+            HttpMessageNotReadableException exception
+    ) {
+
+        return problem(
+                HttpStatus.BAD_REQUEST,
+                "Corpo da requisiÃ§Ã£o invÃ¡lido."
+        );
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ProblemDetail> handleTypeMismatch(
+            MethodArgumentTypeMismatchException exception
+    ) {
+
+        return problem(
+                HttpStatus.BAD_REQUEST,
+                "ParÃ¢metro da requisiÃ§Ã£o invÃ¡lido."
+        );
+    }
+
+    @ExceptionHandler(RateLimitExceededException.class)
+    public ResponseEntity<ProblemDetail> handleRateLimitExceeded(
+            RateLimitExceededException exception
+    ) {
+
+        ProblemDetail body =
+                ProblemDetail.forStatusAndDetail(
+                        HttpStatus.TOO_MANY_REQUESTS,
+                        "Limite de requisiÃ§Ãµes atingido. Tente novamente mais tarde."
+                );
+
+        body.setTitle("Too Many Requests");
+
+        body.setProperty(
+                "code",
+                "RATE_LIMIT_EXCEEDED"
+        );
+
+        long retryAfter = Math.max(
+                1,
+                exception.getRetryAfter().toSeconds()
+                        + (exception.getRetryAfter().getNano() > 0 ? 1 : 0)
+        );
+
+        return ResponseEntity
+                .status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(
+                        HttpHeaders.RETRY_AFTER,
+                        Long.toString(retryAfter)
+                )
+                .cacheControl(CacheControl.noStore())
+                .body(body);
+    }
+
+    @ExceptionHandler(RateLimitUnavailableException.class)
+    public ResponseEntity<ProblemDetail> handleRateLimitUnavailable(
+            RateLimitUnavailableException exception
+    ) {
+
+        ProblemDetail body =
+                ProblemDetail.forStatusAndDetail(
+                        HttpStatus.SERVICE_UNAVAILABLE,
+                        "ServiÃ§o temporariamente indisponÃ­vel."
+                );
+
+        body.setTitle("Service Unavailable");
+
+        body.setProperty(
+                "code",
+                "RATE_LIMIT_UNAVAILABLE"
+        );
+
+        return ResponseEntity
+                .status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, "30")
+                .cacheControl(CacheControl.noStore())
+                .body(body);
+    }
+
+    private ResponseEntity<ProblemDetail> problem(
+            HttpStatus status,
+            String detail
+    ) {
+
+        ProblemDetail body = ProblemDetail.forStatusAndDetail(
+                status,
+                detail
+        );
+
+        body.setTitle(status.getReasonPhrase());
+
+        return ResponseEntity
+                .status(status)
+                .cacheControl(CacheControl.noStore())
+                .body(body);
+    }
+}
+
+
+================================================================
+ARQUIVO: C:\Workspaces\PROJETOS_PESSOAIS\spaflow\backend\spaflow-api\src\main\java\com\spaflow\shared\adapter\in\web\PublicBookingAccessRateLimitInterceptor.java
+================================================================
+package com.spaflow.shared.adapter.in.web;
+
+import com.spaflow.booking.adapter.in.web.PublicBookingAccessVerificationController;
+import com.spaflow.shared.application.usecase.RateLimitService;
+import jakarta.servlet.DispatcherType;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.stereotype.Component;
+import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.servlet.HandlerInterceptor;
+
+@Component
+public class PublicBookingAccessRateLimitInterceptor implements HandlerInterceptor {
+
+    private final RateLimitService rateLimit;
+
+    private final ClientIpResolver ipResolver;
+
+    public PublicBookingAccessRateLimitInterceptor(
+            RateLimitService rateLimit,
+            ClientIpResolver ipResolver
+    ) {
+        this.rateLimit = rateLimit;
+        this.ipResolver = ipResolver;
+    }
+
+    @Override
+    public boolean preHandle(
+            HttpServletRequest request,
+            HttpServletResponse response,
+            Object handler
+    ) {
+
+        if (request.getDispatcherType()
+                != DispatcherType.REQUEST) {
+            return true;
+        }
+
+        if (!"POST".equals(request.getMethod())) {
+            return true;
+        }
+
+        if (!(handler instanceof HandlerMethod method)) {
+            return true;
+        }
+
+        if (!PublicBookingAccessVerificationController.class
+                .isAssignableFrom(method.getBeanType())) {
+            return true;
+        }
+
+        String policy = switch (
+                method.getMethod().getName()
+                ) {
+
+            case "start" -> "BOOKING_ACCESS_START_IP";
+
+            case "verify" -> "BOOKING_ACCESS_VERIFY_IP";
+
+            case "resend" -> "BOOKING_ACCESS_RESEND_IP";
+
+            default -> null;
+        };
+
+        if (policy != null) {
+
+            response.setHeader(
+                    "Cache-Control",
+                    "no-store"
+            );
+
+            rateLimit.enforce(
+                    policy,
+                    ipResolver.resolve(request)
+            );
+        }
+
+        return true;
+    }
+}
+
+
+================================================================
+ARQUIVO: C:\Workspaces\PROJETOS_PESSOAIS\spaflow\backend\spaflow-api\src\main\java\com\spaflow\shared\application\exception\RateLimitExceededException.java
+================================================================
+package com.spaflow.shared.application.exception;
+
+import java.time.Duration;
+
+public class RateLimitExceededException
+        extends RuntimeException {
+
+    private final Duration retryAfter;
+
+    public RateLimitExceededException(Duration retryAfter) {
+
+        super("Limite de requisiÃ§Ãµes atingido.");
+
+        if (retryAfter == null
+                || retryAfter.isNegative()
+                || retryAfter.isZero()) {
+
+            throw new IllegalArgumentException(
+                    "Retry-After invÃ¡lido."
+            );
+        }
+
+        this.retryAfter = retryAfter;
+    }
+
+    public Duration getRetryAfter() {
+        return retryAfter;
+    }
+}
+
+
+================================================================
+ARQUIVO: C:\Workspaces\PROJETOS_PESSOAIS\spaflow\backend\spaflow-api\src\main\java\com\spaflow\shared\application\exception\RateLimitUnavailableException.java
+================================================================
+package com.spaflow.shared.application.exception;
+
+public class RateLimitUnavailableException
+        extends RuntimeException {
+
+    public RateLimitUnavailableException() {
+
+        super(
+                "ServiÃ§o temporariamente indisponÃ­vel."
+        );
+    }
+}
+
+
+================================================================
+ARQUIVO: C:\Workspaces\PROJETOS_PESSOAIS\spaflow\backend\spaflow-api\src\main\java\com\spaflow\shared\application\usecase\RateLimitService.java
+================================================================
+package com.spaflow.shared.application.usecase;
+
+import com.spaflow.shared.application.exception.RateLimitExceededException;
+import com.spaflow.shared.application.exception.RateLimitUnavailableException;
+import com.spaflow.shared.application.port.out.RateLimitRepositoryPort;
+import com.spaflow.shared.config.RateLimitProperties;
+import com.spaflow.shared.domain.ratelimit.RateLimitDecision;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionException;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.util.Base64;
+import java.util.HexFormat;
+
+@Service
+public class RateLimitService {
+
+    private static final Logger log =
+            LoggerFactory.getLogger(RateLimitService.class);
+
+    private final RateLimitRepositoryPort repository;
+    private final RateLimitProperties properties;
+    private final SecretKeySpec secretKey;
+
+    public RateLimitService(
+            RateLimitRepositoryPort repository,
+            RateLimitProperties properties
+    ) {
+
+        this.repository = repository;
+        this.properties = properties;
+
+        byte[] secret;
+
+        try {
+
+            secret = Base64.getDecoder().decode(
+                    properties.hmacSecretBase64()
+            );
+
+        } catch (IllegalArgumentException
+                 | NullPointerException exception) {
+
+            throw new IllegalStateException(
+                    "Chave HMAC de rate limiting invÃ¡lida."
+            );
+        }
+
+        if (secret.length < 32) {
+
+            throw new IllegalStateException(
+                    "Chave HMAC deve possuir pelo menos 256 bits."
+            );
+        }
+
+        this.secretKey = new SecretKeySpec(
+                secret,
+                "HmacSHA256"
+        );
+    }
+
+    public void enforce(
+            String policyName,
+            String subject
+    ) {
+
+        var policy = properties.policy(policyName);
+
+        String subjectHash = hashSubject(
+                policyName,
+                subject
+        );
+
+        RateLimitDecision decision;
+
+        try {
+
+            decision = repository.consume(
+                    policy,
+                    subjectHash
+            );
+
+        } catch (DataAccessException
+                 | TransactionException exception) {
+
+            log.error(
+                    "Rate limiting indisponÃ­vel. exceptionType={}",
+                    exception.getClass().getSimpleName()
+            );
+
+            throw new RateLimitUnavailableException();
+        }
+
+        if (!decision.allowed()) {
+
+            throw new RateLimitExceededException(
+                    decision.retryAfter()
+            );
+        }
+    }
+
+    private String hashSubject(
+            String policy,
+            String subject
+    ) {
+
+        if (subject == null
+                || subject.isBlank()
+                || subject.length() > 1024) {
+
+            throw new IllegalArgumentException(
+                    "Identificador de rate limiting invÃ¡lido."
+            );
+        }
+
+        String payload =
+                "SPAFLOW_RATE_LIMIT_V1:"
+                        + policy
+                        + ":"
+                        + subject;
+
+        try {
+
+            Mac mac = Mac.getInstance("HmacSHA256");
+
+            mac.init(secretKey);
+
+            return HexFormat.of().formatHex(
+                    mac.doFinal(
+                            payload.getBytes(
+                                    StandardCharsets.UTF_8
+                            )
+                    )
+            );
+
+        } catch (GeneralSecurityException exception) {
+
+            throw new IllegalStateException(
+                    "Falha na proteÃ§Ã£o do identificador."
+            );
+        }
+    }
+}
+
+
+================================================================
+ARQUIVO: C:\Workspaces\PROJETOS_PESSOAIS\spaflow\backend\spaflow-api\src\main\java\com\spaflow\shared\config\RateLimitProperties.java
+================================================================
+package com.spaflow.shared.config;
+
+import com.spaflow.shared.domain.ratelimit.RateLimitPolicy;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+import java.time.Duration;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+@ConfigurationProperties(prefix = "spaflow.security.rate-limit")
+public record RateLimitProperties(
+        String hmacSecretBase64,
+        Map<String, Rule> policies
+) {
+
+    private static final Set<String> REQUIRED_POLICIES =
+            Set.of(
+                    "OTP_START_IP",
+                    "OTP_VERIFY_IP",
+                    "OTP_RESEND_IP",
+                    "OTP_SEND_TENANT_DESTINATION",
+                    "OTP_SEND_GLOBAL_DESTINATION",
+                    "OTP_VERIFY_CHALLENGE",
+                    "OTP_RESEND_CHALLENGE"
+            );
+
+    public RateLimitProperties {
+
+        Objects.requireNonNull(policies);
+
+        policies = Map.copyOf(policies);
+
+        if (!policies.keySet().containsAll(REQUIRED_POLICIES)) {
+
+            throw new IllegalArgumentException(
+                    "PolÃ­ticas obrigatÃ³rias de rate limiting ausentes."
+            );
+        }
+
+        policies.forEach((name, rule) ->
+                new RateLimitPolicy(
+                        name,
+                        rule.limit(),
+                        rule.window()
+                )
+        );
+    }
+
+    public record Rule(
+            int limit,
+            Duration window
+    ) {
+    }
+
+    public RateLimitPolicy policy(String name) {
+
+        Rule rule = policies.get(name);
+
+        if (rule == null) {
+            throw new IllegalArgumentException(
+                    "PolÃ­tica de rate limiting nÃ£o configurada."
+            );
+        }
+
+        return new RateLimitPolicy(
+                name,
+                rule.limit(),
+                rule.window()
+        );
+    }
+
+    @Override
+    public String toString() {
+
+        return "RateLimitProperties["
+                + "hmacSecretBase64=REDACTED"
+                + ", policies=" + policies
+                + "]";
+    }
+}
+
+
+================================================================
+ARQUIVO: C:\Workspaces\PROJETOS_PESSOAIS\spaflow\backend\spaflow-api\src\main\java\com\spaflow\shared\config\RateLimitWebConfiguration.java
+================================================================
+package com.spaflow.shared.config;
+
+import com.spaflow.shared.adapter.in.web.PublicBookingAccessRateLimitInterceptor;
+import com.spaflow.shared.adapter.in.web.PublicBookingRateLimitInterceptor;
+import com.spaflow.shared.adapter.in.web.PublicOtpRateLimitInterceptor;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+@Configuration(proxyBeanMethods = false)
+public class RateLimitWebConfiguration implements WebMvcConfigurer {
+
+    private final PublicOtpRateLimitInterceptor otpInterceptor;
+
+    private final PublicBookingRateLimitInterceptor bookingInterceptor;
+
+    private final PublicBookingAccessRateLimitInterceptor accessInterceptor;
+
+    public RateLimitWebConfiguration(
+            PublicOtpRateLimitInterceptor otpInterceptor,
+            PublicBookingRateLimitInterceptor bookingInterceptor,
+            PublicBookingAccessRateLimitInterceptor accessInterceptor
+    ) {
+        this.otpInterceptor = otpInterceptor;
+        this.bookingInterceptor = bookingInterceptor;
+        this.accessInterceptor = accessInterceptor;
+    }
+
+    @Override
+    public void addInterceptors(
+            InterceptorRegistry registry
+    ) {
+
+        registry.addInterceptor(otpInterceptor)
+                .addPathPatterns(
+                        "/api/v1/public/*/customer-verifications",
+                        "/api/v1/public/*/customer-verifications/**"
+                );
+
+        registry.addInterceptor(bookingInterceptor)
+                .addPathPatterns(
+                        "/api/v1/public/*/bookings"
+                );
+
+        registry.addInterceptor(accessInterceptor)
+                .addPathPatterns(
+                        "/api/v1/public/*/bookings/*/access-verifications",
+                        "/api/v1/public/*/bookings/*/access-verifications/*/verify",
+                        "/api/v1/public/*/bookings/*/access-verifications/*/resend"
+                );
+    }
+}
+
+
+================================================================
+ARQUIVO: C:\Workspaces\PROJETOS_PESSOAIS\spaflow\backend\spaflow-api\src\main\java\com\spaflow\shared\config\SecurityConfig.java
+================================================================
+package com.spaflow.shared.config;
+
+import com.spaflow.shared.security.JwtRoleConverter;
+import com.spaflow.shared.security.PlatformAuthorizationService;
+import com.spaflow.shared.security.SpaFlowCsrfTokenRequestHandler;
+import jakarta.servlet.DispatcherType;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+import java.util.List;
+
+@Configuration
+public class SecurityConfig {
+
+    private final JwtRoleConverter jwtRoleConverter;
+    private final PlatformAuthorizationService platformAuthorizationService;
+
+    public SecurityConfig(JwtRoleConverter jwtRoleConverter, PlatformAuthorizationService platformAuthorizationService) {
+        this.jwtRoleConverter = jwtRoleConverter;
+        this.platformAuthorizationService = platformAuthorizationService;
+    }
+
+    @Bean
+    @Order(1)
+    SecurityFilterChain authSecurityFilterChain(
+            HttpSecurity http
+    ) throws Exception {
+
+        http
+                .securityMatcher("/api/v1/auth/**")
+
+                .cors(Customizer.withDefaults())
+
+
+                .csrf(csrf -> csrf
+                        .csrfTokenRepository(
+                                CookieCsrfTokenRepository.withHttpOnlyFalse()
+                        )
+                        .csrfTokenRequestHandler(
+                                new SpaFlowCsrfTokenRequestHandler()
+                        )
+                        .requireCsrfProtectionMatcher(
+                                new OrRequestMatcher(
+                                        PathPatternRequestMatcher.withDefaults()
+                                                .matcher(
+                                                        HttpMethod.POST,
+                                                        "/api/v1/auth/login"
+                                                ),
+                                        PathPatternRequestMatcher.withDefaults()
+                                                .matcher(
+                                                        HttpMethod.POST,
+                                                        "/api/v1/auth/refresh"
+                                                ),
+                                        PathPatternRequestMatcher.withDefaults()
+                                                .matcher(
+                                                        HttpMethod.POST,
+                                                        "/api/v1/auth/logout"
+                                                )
+                                )
+                        )
+                )
+
+                .sessionManagement(session ->
+                        session.sessionCreationPolicy(
+                                SessionCreationPolicy.STATELESS
+                        )
+                )
+
+                .formLogin(form -> form.disable())
+                .httpBasic(basic -> basic.disable())
+
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/auth/csrf"
+                        ).permitAll()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/auth/login",
+                                "/api/v1/auth/refresh",
+                                "/api/v1/auth/logout"
+                        ).permitAll()
+
+                        .anyRequest().denyAll()
+                );
+
+        return http.build();
+    }
+
+    @Bean
+    @Order(2)
+    SecurityFilterChain apiSecurityFilterChain(HttpSecurity http) throws Exception {
+
+        http
+                .cors(Customizer.withDefaults())
+
+                // TemporÃ¡rio: serÃ¡ substituÃ­do pela polÃ­tica
+                // de CSRF dos endpoints que usam refresh cookie.
+                .csrf(csrf -> csrf.disable())
+
+                .formLogin(form -> form.disable())
+
+                .httpBasic(basic -> basic.disable())
+
+                .sessionManagement(session ->
+                        session.sessionCreationPolicy(
+                                SessionCreationPolicy.STATELESS
+                        )
+                )
+                .authorizeHttpRequests(auth -> auth
+
+                        .requestMatchers("/api/v1/access/**")
+                        .authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/actuator/health"
+                        ).permitAll()
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/customers",
+                                "/api/v1/customers/*"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/customers"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.PUT,
+                                "/api/v1/customers/*"
+                        ).authenticated()
+
+
+                        // ConfiguraÃ§Ãµes e domÃ­nios do prÃ³prio tenant.
+                        // A autorizaÃ§Ã£o detalhada Ã© aplicada nos controllers.
+                        .requestMatchers(
+                                "/api/v1/admin/tenants/*/settings",
+                                "/api/v1/admin/tenants/*/booking-policy",
+                                "/api/v1/admin/tenants/*/domains",
+                                "/api/v1/admin/tenants/*/domains/**"
+                        ).authenticated()
+
+                        // AdministraÃ§Ã£o global da plataforma.
+                        .requestMatchers(
+                                "/api/v1/admin/tenants",
+                                "/api/v1/admin/tenants/*"
+                        )
+                        .authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/admin/tenants/*/access/provision"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/service-categories",
+                                "/api/v1/services",
+                                "/api/v1/services/*"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/service-categories",
+                                "/api/v1/services"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.PUT,
+                                "/api/v1/services/*"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.PATCH,
+                                "/api/v1/services/*/status"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/professionals",
+                                "/api/v1/professionals/*",
+                                "/api/v1/professionals/*/services"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/professionals",
+                                "/api/v1/professionals/*/services"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.PUT,
+                                "/api/v1/professionals/*"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.PATCH,
+                                "/api/v1/professionals/*/status"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.DELETE,
+                                "/api/v1/professionals/*/services/*"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/availability/slots",
+                                "/api/v1/availability/weekly-hours",
+                                "/api/v1/availability/blocks"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/availability/weekly-hours",
+                                "/api/v1/availability/blocks"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/bookings",
+                                "/api/v1/bookings/*"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/bookings"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.PATCH,
+                                "/api/v1/bookings/*/confirm",
+                                "/api/v1/bookings/*/cancel",
+                                "/api/v1/bookings/*/complete",
+                                "/api/v1/bookings/*/no-show",
+                                "/api/v1/bookings/*/reschedule"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/bookings/*/history"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/bookings/*/reschedules"
+                        )
+                        .authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/public/*",
+                                "/api/v1/public/*/services",
+                                "/api/v1/public/*/professionals",
+                                "/api/v1/public/*/availability"
+                        ).permitAll()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/public/*/customer-verifications",
+                                "/api/v1/public/*/customer-verifications/*/verify",
+                                "/api/v1/public/*/customer-verifications/*/resend",
+                                "/api/v1/public/*/bookings"
+                        ).permitAll()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/public/*/bookings/*/access-verifications",
+                                "/api/v1/public/*/bookings/*/access-verifications/*/verify",
+                                "/api/v1/public/*/bookings/*/access-verifications/*/resend"
+                        ).permitAll()
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/swagger-ui.html",
+                                "/swagger-ui/**",
+                                "/v3/api-docs",
+                                "/v3/api-docs/**",
+                                "/v3/api-docs.yaml"
+                        ).permitAll()
+
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+
+                        .anyRequest().denyAll()
+                )
+                .oauth2ResourceServer(oauth2 ->
+                        oauth2.jwt(jwt ->
+                                jwt.jwtAuthenticationConverter(jwtRoleConverter))
+                );
+
+        return http.build();
+    }
+
+    @Bean
+    CorsConfigurationSource corsConfigurationSource() {
+
+        CorsConfiguration configuration =
+                new CorsConfiguration();
+
+        configuration.setAllowedOrigins(
+                List.of("http://localhost:4200")
+        );
+
+        configuration.setAllowedMethods(
+                List.of(
+                        "GET",
+                        "POST",
+                        "PUT",
+                        "PATCH",
+                        "DELETE",
+                        "OPTIONS"
+                )
+        );
+
+        configuration.setAllowedHeaders(
+                List.of(
+                        "Authorization",
+                        "Content-Type",
+                        "Idempotency-Key",
+                        "X-CSRF-TOKEN",
+                        "X-XSRF-TOKEN"
+                )
+        );
+
+        configuration.addExposedHeader("Retry-After");
+
+        configuration.setAllowCredentials(true);
+
+        UrlBasedCorsConfigurationSource source =
+                new UrlBasedCorsConfigurationSource();
+
+        source.registerCorsConfiguration(
+                "/api/**",
+                configuration
+        );
+
+        return source;
+    }
+}
+
+
+================================================================
+ARQUIVO: C:\Workspaces\PROJETOS_PESSOAIS\spaflow\backend\spaflow-api\src\test\java\com\spaflow\booking\support\PublicBookingIntegrationTestSupport.java
+================================================================
+package com.spaflow.booking.support;
+
+import com.spaflow.customer.application.port.out.CustomerVerificationRepositoryPort;
+import com.spaflow.customer.application.usecase.OtpCryptoService;
+import com.spaflow.customer.domain.model.VerificationChannel;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import tools.jackson.databind.ObjectMapper;
+
+import java.math.BigDecimal;
+import java.security.SecureRandom;
+import java.sql.Time;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Base64;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest(properties = {
+        "spaflow.public-booking.verification.outbox.enabled=false",
+        "spaflow.booking.expiration.enabled=false",
+        "spaflow.security.rate-limit.cleanup.enabled=false",
+        "spaflow.security.rate-limit.policies[PUBLIC_BOOKING_CREATE_IP].limit=100",
+        "spaflow.security.rate-limit.policies[PUBLIC_BOOKING_CREATE_IP].window=PT10M"
+})
+@AutoConfigureMockMvc
+@Testcontainers
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+public abstract class PublicBookingIntegrationTestSupport {
+
+    @Container
+    protected static final PostgreSQLContainer<?> POSTGRES =
+            new PostgreSQLContainer<>("postgres:17-alpine");
+
+    protected static final ZoneId ZONE =
+            ZoneId.of("America/Sao_Paulo");
+
+    private static final SecureRandom RANDOM =
+            new SecureRandom();
+
+    private static final String OTP_KEY = generateKey();
+    private static final String OUTBOX_KEY = generateKey();
+    private static final String RATE_LIMIT_KEY = generateKey();
+
+    @Autowired
+    protected MockMvc mvc;
+
+    @Autowired
+    protected JdbcTemplate jdbc;
+
+    @Autowired
+    protected OtpCryptoService otpCrypto;
+
+    @Autowired
+    protected CustomerVerificationRepositoryPort verifications;
+
+    @Autowired
+    protected PlatformTransactionManager transactionManager;
+
+    protected TransactionTemplate transactions;
+
+    protected final ObjectMapper mapper = new ObjectMapper();
+
+    public record Fixture(
+            UUID tenantId,
+            String slug,
+            UUID serviceId,
+            UUID professionalId,
+            Instant start
+    ) {
+    }
+
+    public record VerifiedToken(
+            UUID verificationId,
+            String token
+    ) {
+        @Override
+        public String toString() {
+            return "VerifiedToken[token=[REDACTED]]";
+        }
+    }
+
+    public record PublicBookingFixture(
+            UUID tenantId,
+            String slug,
+            UUID bookingId,
+            UUID verificationId
+    ) {
+    }
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+
+        registry.add(
+                "spring.datasource.url",
+                POSTGRES::getJdbcUrl
+        );
+
+        registry.add(
+                "spring.datasource.username",
+                POSTGRES::getUsername
+        );
+
+        registry.add(
+                "spring.datasource.password",
+                POSTGRES::getPassword
+        );
+
+        registry.add(
+                "spaflow.public-booking.verification.hmac-secret-base64",
+                () -> OTP_KEY
+        );
+
+        registry.add(
+                "spaflow.public-booking.verification.outbox-key-base64",
+                () -> OUTBOX_KEY
+        );
+
+        registry.add(
+                "spaflow.security.rate-limit.hmac-secret-base64",
+                () -> RATE_LIMIT_KEY
+        );
+    }
+
+    private static String generateKey() {
+
+        byte[] bytes = new byte[32];
+
+        RANDOM.nextBytes(bytes);
+
+        return Base64.getEncoder().encodeToString(bytes);
+    }
+
+    @BeforeEach
+    void initializeIntegrationSupport() {
+
+        transactions = new TransactionTemplate(
+                transactionManager
+        );
+
+        // Executado exclusivamente no banco descartÃ¡vel.
+        jdbc.update("DELETE FROM rate_limit_counters");
+    }
+
+    protected Fixture createFixture() {
+
+        UUID tenantId = UUID.randomUUID();
+        UUID categoryId = UUID.randomUUID();
+        UUID serviceId = UUID.randomUUID();
+        UUID professionalId = UUID.randomUUID();
+
+        String slug = "public-booking-" + tenantId;
+
+        LocalDate date = LocalDate.now(ZONE)
+                .plusDays(7);
+
+        Instant start = date.atTime(14, 0)
+                .atZone(ZONE)
+                .toInstant();
+
+        Timestamp now = Timestamp.from(Instant.now());
+
+        jdbc.update("""
+                        INSERT INTO tenants (
+                            id, name, slug, status, timezone
+                        )
+                        VALUES (?, ?, ?, 'ACTIVE', ?)
+                        """,
+                tenantId,
+                "SpaFlow Integration Test",
+                slug,
+                ZONE.getId()
+        );
+
+        jdbc.update("""
+                        INSERT INTO tenant_settings (
+                            tenant_id,
+                            public_name,
+                            public_booking_enabled
+                        )
+                        VALUES (?, ?, TRUE)
+                        """,
+                tenantId,
+                "SpaFlow Integration Test"
+        );
+
+        jdbc.update("""
+                        INSERT INTO service_categories (
+                            id, tenant_id, name,
+                            active, created_at, updated_at
+                        )
+                        VALUES (?, ?, ?, TRUE, ?, ?)
+                        """,
+                categoryId,
+                tenantId,
+                "Massagens",
+                now,
+                now
+        );
+
+        jdbc.update("""
+                        INSERT INTO spa_services (
+                            id, tenant_id, category_id,
+                            name, duration_minutes, price,
+                            status, public_visible,
+                            created_at, updated_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', TRUE, ?, ?)
+                        """,
+                serviceId,
+                tenantId,
+                categoryId,
+                "Massagem Relaxante",
+                60,
+                new BigDecimal("150.00"),
+                now,
+                now
+        );
+
+        jdbc.update("""
+                        INSERT INTO professionals (
+                            id, tenant_id, full_name,
+                            status, public_visible,
+                            created_at, updated_at
+                        )
+                        VALUES (?, ?, ?, 'ACTIVE', TRUE, ?, ?)
+                        """,
+                professionalId,
+                tenantId,
+                "Profissional Teste",
+                now,
+                now
+        );
+
+        jdbc.update("""
+                        INSERT INTO professional_services (
+                            tenant_id,
+                            professional_id,
+                            service_id,
+                            created_at
+                        )
+                        VALUES (?, ?, ?, ?)
+                        """,
+                tenantId,
+                professionalId,
+                serviceId,
+                now
+        );
+
+        for (UUID owner : new UUID[]{null, professionalId}) {
+
+            jdbc.update("""
+                            INSERT INTO availability_weekly_hours (
+                                id, tenant_id, professional_id,
+                                day_of_week, start_time, end_time
+                            )
+                            VALUES (?, ?, ?, ?, ?, ?)
+                            """,
+                    UUID.randomUUID(),
+                    tenantId,
+                    owner,
+                    date.getDayOfWeek().getValue(),
+                    Time.valueOf("08:00:00"),
+                    Time.valueOf("20:00:00")
+            );
+        }
+
+        return new Fixture(
+                tenantId,
+                slug,
+                serviceId,
+                professionalId,
+                start
+        );
+    }
+
+    protected VerifiedToken createVerifiedToken(
+            Fixture fixture
+    ) {
+
+        UUID verificationId = UUID.randomUUID();
+
+        String rawToken = otpCrypto.generateToken();
+
+        String email = verificationId + "@example.test";
+
+        String phone = "+55119" + String.format(
+                "%08d",
+                RANDOM.nextInt(100_000_000)
+        );
+
+        String codeHash = otpCrypto.hashCode(
+                fixture.tenantId(),
+                verificationId,
+                VerificationChannel.EMAIL.name(),
+                "123456"
+        );
+
+        Instant now = Instant.now();
+
+        verifications.create(
+                verificationId,
+                fixture.tenantId(),
+                "Cliente Teste",
+                email,
+                phone,
+                VerificationChannel.EMAIL,
+                codeHash,
+                now.plusSeconds(300)
+        );
+
+        boolean verified = verifications.markVerified(
+                fixture.tenantId(),
+                verificationId,
+                VerificationChannel.EMAIL,
+                now,
+                otpCrypto.hashToken(rawToken),
+                now.plusSeconds(600)
+        );
+
+        assertThat(verified).isTrue();
+
+        return new VerifiedToken(
+                verificationId,
+                rawToken
+        );
+    }
+
+    protected PublicBookingFixture createPublicBooking()
+            throws Exception {
+
+        return createPublicBooking(createFixture());
+    }
+
+    protected PublicBookingFixture createPublicBooking(
+            Fixture fixture
+    ) throws Exception {
+
+        VerifiedToken verification =
+                createVerifiedToken(fixture);
+
+        String response = mvc.perform(
+                        post("/api/v1/public/"
+                                + fixture.slug()
+                                + "/bookings")
+                                .header(
+                                        "Idempotency-Key",
+                                        UUID.randomUUID().toString()
+                                )
+                                .contentType(
+                                        MediaType.APPLICATION_JSON
+                                )
+                                .content("""
+                                        {
+                                            "verificationToken": "%s",
+                                            "serviceId": "%s",
+                                            "professionalId": "%s",
+                                            "start": "%s",
+                                            "customerMessage": "Teste de integraÃ§Ã£o"
+                                        }
+                                        """.formatted(
+                                        verification.token(),
+                                        fixture.serviceId(),
+                                        fixture.professionalId(),
+                                        fixture.start()
+                                ))
+                )
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.bookingId").isNotEmpty())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        UUID bookingId = UUID.fromString(
+                mapper.readTree(response)
+                        .get("bookingId")
+                        .asText()
+        );
+
+        return new PublicBookingFixture(
+                fixture.tenantId(),
+                fixture.slug(),
+                bookingId,
+                verification.verificationId()
+        );
+    }
+}
+
+
+================================================================
+ARQUIVO: C:\Workspaces\PROJETOS_PESSOAIS\spaflow\backend\spaflow-api\src\test\java\com\spaflow\shared\config\SecurityConfigTest.java
+================================================================
+package com.spaflow.shared.config;
+
+import com.spaflow.booking.adapter.in.web.PublicBookingController;
+import com.spaflow.booking.application.usecase.CreatePublicBookingUseCase;
+import com.spaflow.booking.domain.model.Booking;
+import com.spaflow.customer.adapter.in.web.PublicCustomerVerificationController;
+import com.spaflow.customer.application.usecase.PublicCustomerVerificationService;
+import com.spaflow.customer.domain.model.VerificationChannel;
+import com.spaflow.identity.adapter.in.web.AuthController;
+import com.spaflow.identity.adapter.in.web.CsrfController;
+import com.spaflow.identity.application.port.in.IssueLoginSessionUseCase;
+import com.spaflow.identity.application.port.in.RevokeRefreshSessionUseCase;
+import com.spaflow.identity.application.port.in.RotateRefreshTokenUseCase;
+import com.spaflow.identity.application.port.out.AccessTokenPort;
+import com.spaflow.shared.security.JwtRoleConverter;
+import com.spaflow.shared.security.PlatformAuthorizationService;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockServletContext;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.web.FilterChainProxy;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import java.time.Instant;
+import java.util.UUID;
+
+import static org.mockito.Mockito.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+class SecurityConfigTest {
+
+    private MockMvc mockMvc;
+
+    private AnnotationConfigWebApplicationContext context;
+
+    private PublicCustomerVerificationService verificationService;
+
+    private CreatePublicBookingUseCase publicBookingUseCase;
+
+    @AfterEach
+    void tearDown() {
+        if (context != null) {
+            context.close();
+        }
+    }
+
+    @BeforeEach
+    void setUp() {
+
+        context = new AnnotationConfigWebApplicationContext();
+        context.setServletContext(new MockServletContext());
+
+        context.register(
+                TestSecurityConfiguration.class
+        );
+
+        context.refresh();
+
+        IssueLoginSessionUseCase loginUseCase =
+                mock(IssueLoginSessionUseCase.class);
+
+        RotateRefreshTokenUseCase rotateUseCase =
+                mock(RotateRefreshTokenUseCase.class);
+
+        RevokeRefreshSessionUseCase revokeUseCase =
+                mock(RevokeRefreshSessionUseCase.class);
+
+        AccessTokenPort accessTokenPort =
+                mock(AccessTokenPort.class);
+
+        AuthController authController =
+                new AuthController(
+                        loginUseCase,
+                        rotateUseCase,
+                        revokeUseCase,
+                        accessTokenPort
+                );
+
+        FilterChainProxy springSecurityFilterChain =
+                context.getBean(
+                        "springSecurityFilterChain",
+                        FilterChainProxy.class
+                );
+
+        verificationService = mock(
+                PublicCustomerVerificationService.class
+        );
+
+        PublicCustomerVerificationController verificationController =
+                new PublicCustomerVerificationController(
+                        verificationService
+                );
+
+        publicBookingUseCase = mock(
+                CreatePublicBookingUseCase.class
+        );
+
+        PublicBookingController publicBookingController =
+                new PublicBookingController(
+                        publicBookingUseCase
+                );
+
+        mockMvc = MockMvcBuilders
+                .standaloneSetup(
+                        authController,
+                        new CsrfController(),
+                        verificationController,
+                        publicBookingController
+                )
+                .addFilters(springSecurityFilterChain)
+                .build();
+    }
+
+    @Test
+    void shouldRejectLoginWithoutCsrf() throws Exception {
+
+        String request = """
+                {
+                    "email": "usuario@spaflow.test",
+                    "password": "SenhaForte123!",
+                    "tenantId": "%s"
+                }
+                """.formatted(UUID.randomUUID());
+
+        mockMvc.perform(
+                        post("/api/v1/auth/login")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(request)
+                )
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void shouldAllowCsrfEndpoint() throws Exception {
+
+        mockMvc.perform(
+                        get("/api/v1/auth/csrf")
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.headerName")
+                        .value("X-XSRF-TOKEN"))
+                .andExpect(jsonPath("$.token")
+                        .isNotEmpty())
+                .andExpect(cookie().exists("XSRF-TOKEN"));
+    }
+
+    @Test
+    void shouldRejectRefreshWithoutCsrf() throws Exception {
+
+        mockMvc.perform(
+                        post("/api/v1/auth/refresh")
+                )
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void shouldRejectLogoutWithoutCsrf() throws Exception {
+
+        mockMvc.perform(
+                        post("/api/v1/auth/logout")
+                )
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void shouldRejectUnknownRoutes() throws Exception {
+
+        mockMvc.perform(
+                        get("/api/v1/private")
+                )
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void shouldAllowLogoutWithCsrf() throws Exception {
+
+        // 1. Solicita um token CSRF real.
+        MockHttpServletResponse csrfResponse = mockMvc.perform(
+                        get("/api/v1/auth/csrf")
+                )
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse();
+
+        // 2. Extrai o token retornado pelo controller.
+        ObjectMapper objectMapper = new ObjectMapper();
+
+        JsonNode csrfBody = objectMapper.readTree(
+                csrfResponse.getContentAsString()
+        );
+
+        String headerName = csrfBody
+                .get("headerName")
+                .asText();
+
+        String csrfToken = csrfBody
+                .get("token")
+                .asText();
+
+        // 3. Recupera o cookie CSRF emitido pelo Spring Security.
+        Cookie csrfCookie = csrfResponse.getCookie("XSRF-TOKEN");
+
+        org.junit.jupiter.api.Assertions.assertNotNull(
+                csrfCookie,
+                "O cookie XSRF-TOKEN deveria ser emitido."
+        );
+
+        // 4. Envia o token e o cookie na mesma requisiÃ§Ã£o.
+        mockMvc.perform(
+                        post("/api/v1/auth/logout")
+                                .cookie(csrfCookie)
+                                .header(headerName, csrfToken)
+                )
+                .andExpect(status().isNoContent())
+                .andExpect(cookie().maxAge("spaflow_refresh", 0));
+    }
+
+    @Test
+    void shouldRejectLoginWithInvalidCsrf() throws Exception {
+
+        String request = """
+                {
+                    "email": "usuario@spaflow.test",
+                    "password": "SenhaForte123!",
+                    "tenantId": "%s"
+                }
+                """.formatted(UUID.randomUUID());
+
+        mockMvc.perform(
+                        post("/api/v1/auth/login")
+                                .with(csrf().useInvalidToken())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(request)
+                )
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void shouldAllowAnonymousOtpStartWithoutCsrf()
+            throws Exception {
+
+        when(verificationService.start(
+                eq("spa-da-lu"),
+                any()
+        )).thenReturn(
+                new PublicCustomerVerificationService.StartResult(
+                        UUID.randomUUID(),
+                        VerificationChannel.EMAIL,
+                        Instant.now().plusSeconds(300)
+                )
+        );
+
+        mockMvc.perform(
+                        post("/api/v1/public/spa-da-lu/customer-verifications")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "fullName": "Cliente Teste",
+                                            "email": "cliente@example.com",
+                                            "phone": "+5511999999999",
+                                            "channel": "EMAIL"
+                                        }
+                                        """)
+                )
+                .andExpect(status().isAccepted());
+    }
+
+    @Test
+    void shouldAllowAnonymousOtpVerifyWithoutCsrf()
+            throws Exception {
+
+        UUID verificationId = UUID.randomUUID();
+
+        when(verificationService.verify(
+                "spa-da-lu",
+                verificationId,
+                "001234"
+        )).thenReturn(
+                new PublicCustomerVerificationService.VerifyResult(
+                        true,
+                        "A".repeat(43),
+                        Instant.now().plusSeconds(600)
+                )
+        );
+
+        mockMvc.perform(
+                        post(
+                                "/api/v1/public/spa-da-lu/customer-verifications/"
+                                        + verificationId + "/verify"
+                        )
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {"code":"001234"}
+                                        """)
+                )
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void shouldAllowAnonymousOtpResendWithoutCsrf()
+            throws Exception {
+
+        UUID verificationId = UUID.randomUUID();
+
+        when(verificationService.resend(
+                "spa-da-lu",
+                verificationId
+        )).thenReturn(true);
+
+        mockMvc.perform(
+                        post(
+                                "/api/v1/public/spa-da-lu/customer-verifications/"
+                                        + verificationId + "/resend"
+                        )
+                )
+                .andExpect(status().isAccepted());
+    }
+
+    @Test
+    void shouldRejectUnknownPublicPostRoute()
+            throws Exception {
+
+        mockMvc.perform(
+                        post("/api/v1/public/spa-da-lu/unknown")
+                )
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(verificationService);
+    }
+
+    @Test
+    void shouldAllowAnonymousPublicBookingWithoutCsrf()
+            throws Exception {
+
+        UUID key = UUID.randomUUID();
+
+        UUID serviceId = UUID.randomUUID();
+
+        UUID professionalId = UUID.randomUUID();
+
+        UUID bookingId = UUID.randomUUID();
+
+        Instant start = Instant.now().plusSeconds(86400);
+
+        Booking booking = mock(Booking.class);
+
+        when(booking.id()).thenReturn(bookingId);
+
+        when(publicBookingUseCase.execute(
+                eq("spa-da-lu"),
+                eq(key),
+                any(CreatePublicBookingUseCase.Command.class)
+        )).thenReturn(
+                new CreatePublicBookingUseCase.Result(
+                        booking,
+                        false
+                )
+        );
+
+        mockMvc.perform(
+                        post("/api/v1/public/spa-da-lu/bookings")
+                                .header("Idempotency-Key", key.toString())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "verificationToken": "%s",
+                                            "serviceId": "%s",
+                                            "professionalId": "%s",
+                                            "start": "%s",
+                                            "customerMessage": "Teste"
+                                        }
+                                        """.formatted(
+                                        "A".repeat(43),
+                                        serviceId,
+                                        professionalId,
+                                        start
+                                ))
+                )
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.bookingId")
+                        .value(bookingId.toString()))
+                .andExpect(header().string(
+                        "Cache-Control",
+                        "no-store"
+                ));
+
+        verify(publicBookingUseCase).execute(
+                eq("spa-da-lu"),
+                eq(key),
+                any(CreatePublicBookingUseCase.Command.class)
+        );
+    }
+
+    @Test
+    void shouldRejectAnonymousAdministrativeCustomerCreation()
+            throws Exception {
+
+        mockMvc.perform(
+                        post("/api/v1/customers")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{}")
+                )
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void shouldRejectPublicBookingWithoutIdempotencyKey()
+            throws Exception {
+
+        mockMvc.perform(
+                        post("/api/v1/public/spa-da-lu/bookings")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "verificationToken": "%s",
+                                            "serviceId": "%s",
+                                            "professionalId": "%s",
+                                            "start": "%s"
+                                        }
+                                        """.formatted(
+                                        "A".repeat(43),
+                                        UUID.randomUUID(),
+                                        UUID.randomUUID(),
+                                        Instant.now().plusSeconds(86400)
+                                ))
+                )
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(publicBookingUseCase);
+    }
+
+    @Test
+    void shouldRejectInvalidPublicBookingIdempotencyKey()
+            throws Exception {
+
+        mockMvc.perform(
+                        post("/api/v1/public/spa-da-lu/bookings")
+                                .header(
+                                        "Idempotency-Key",
+                                        "invalid-key"
+                                )
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "verificationToken": "%s",
+                                            "serviceId": "%s",
+                                            "professionalId": "%s",
+                                            "start": "%s"
+                                        }
+                                        """.formatted(
+                                        "A".repeat(43),
+                                        UUID.randomUUID(),
+                                        UUID.randomUUID(),
+                                        Instant.now().plusSeconds(86400)
+                                ))
+                )
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(publicBookingUseCase);
+    }
+
+    @Test
+    void shouldRejectPublicBookingWithoutVerificationToken()
+            throws Exception {
+
+        mockMvc.perform(
+                        post("/api/v1/public/spa-da-lu/bookings")
+                                .header(
+                                        "Idempotency-Key",
+                                        UUID.randomUUID().toString()
+                                )
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                    {
+                                        "serviceId": "%s",
+                                        "professionalId": "%s",
+                                        "start": "%s"
+                                    }
+                                    """.formatted(
+                                        UUID.randomUUID(),
+                                        UUID.randomUUID(),
+                                        Instant.now().plusSeconds(86400)
+                                ))
+                )
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(publicBookingUseCase);
+    }
+
+    @Test
+    void shouldRejectAnonymousAdministrativeBookingCreation()
+            throws Exception {
+
+        mockMvc.perform(
+                        post("/api/v1/bookings")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{}")
+                )
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(publicBookingUseCase);
+    }
+
+    @Test
+    void shouldRejectPublicBookingConsultationBeforeImplementation()
+            throws Exception {
+
+        UUID bookingId = UUID.randomUUID();
+
+        mockMvc.perform(
+                        get(
+                                "/api/v1/public/spa-da-lu/bookings/"
+                                        + bookingId
+                        )
+                )
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(publicBookingUseCase);
+    }
+
+    @Configuration
+    @EnableWebSecurity
+    @Import(SecurityConfig.class)
+    static class TestSecurityConfiguration {
+
+        @Bean
+        JwtDecoder jwtDecoder() {
+            return mock(JwtDecoder.class);
+        }
+
+        @Bean
+        JwtRoleConverter jwtRoleConverter() {
+            return mock(JwtRoleConverter.class);
+        }
+
+        @Bean
+        PlatformAuthorizationService platformAuthorizationService() {
+            return mock(PlatformAuthorizationService.class);
+        }
+    }
+}
+
+

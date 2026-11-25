@@ -1,0 +1,43 @@
+name: spaflow-notifications
+
+services:
+
+  mailpit:
+    image: axllent/mailpit:v1.21.8
+    container_name: spaflow-mailpit
+
+    restart: unless-stopped
+
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
+    environment:
+      MP_MAX_MESSAGES: 100
+
+    networks:
+      - notifications-network
+
+  sms-mock:
+    image: wiremock/wiremock:3.12.1
+    container_name: spaflow-sms-mock
+
+    restart: unless-stopped
+
+    ports:
+      - "127.0.0.1:8091:8080"
+
+    volumes:
+      - ./docker/wiremock/mappings:/home/wiremock/mappings:ro
+
+    command:
+      - "--max-request-journal-entries"
+      - "100"
+
+    networks:
+      - notifications-network
+
+networks:
+
+  notifications-network:
+    driver: bridge

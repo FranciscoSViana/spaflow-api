@@ -1,0 +1,556 @@
+package com.spaflow.shared.config;
+
+import com.spaflow.booking.adapter.in.web.PublicBookingController;
+import com.spaflow.booking.application.usecase.CreatePublicBookingUseCase;
+import com.spaflow.booking.domain.model.Booking;
+import com.spaflow.customer.adapter.in.web.PublicCustomerVerificationController;
+import com.spaflow.customer.application.usecase.PublicCustomerVerificationService;
+import com.spaflow.customer.domain.model.VerificationChannel;
+import com.spaflow.identity.adapter.in.web.AuthController;
+import com.spaflow.identity.adapter.in.web.CsrfController;
+import com.spaflow.identity.application.port.in.IssueLoginSessionUseCase;
+import com.spaflow.identity.application.port.in.RevokeRefreshSessionUseCase;
+import com.spaflow.identity.application.port.in.RotateRefreshTokenUseCase;
+import com.spaflow.identity.application.port.out.AccessTokenPort;
+import com.spaflow.shared.security.JwtRoleConverter;
+import com.spaflow.shared.security.PlatformAuthorizationService;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.mock.web.MockServletContext;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.web.FilterChainProxy;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import java.time.Instant;
+import java.util.UUID;
+
+import static org.mockito.Mockito.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+class SecurityConfigTest {
+
+    private MockMvc mockMvc;
+
+    private AnnotationConfigWebApplicationContext context;
+
+    private PublicCustomerVerificationService verificationService;
+
+    private CreatePublicBookingUseCase publicBookingUseCase;
+
+    @AfterEach
+    void tearDown() {
+        if (context != null) {
+            context.close();
+        }
+    }
+
+    @BeforeEach
+    void setUp() {
+
+        context = new AnnotationConfigWebApplicationContext();
+        context.setServletContext(new MockServletContext());
+
+        context.register(
+                TestSecurityConfiguration.class
+        );
+
+        context.refresh();
+
+        IssueLoginSessionUseCase loginUseCase =
+                mock(IssueLoginSessionUseCase.class);
+
+        RotateRefreshTokenUseCase rotateUseCase =
+                mock(RotateRefreshTokenUseCase.class);
+
+        RevokeRefreshSessionUseCase revokeUseCase =
+                mock(RevokeRefreshSessionUseCase.class);
+
+        AccessTokenPort accessTokenPort =
+                mock(AccessTokenPort.class);
+
+        AuthController authController =
+                new AuthController(
+                        loginUseCase,
+                        rotateUseCase,
+                        revokeUseCase,
+                        accessTokenPort
+                );
+
+        FilterChainProxy springSecurityFilterChain =
+                context.getBean(
+                        "springSecurityFilterChain",
+                        FilterChainProxy.class
+                );
+
+        verificationService = mock(
+                PublicCustomerVerificationService.class
+        );
+
+        PublicCustomerVerificationController verificationController =
+                new PublicCustomerVerificationController(
+                        verificationService
+                );
+
+        publicBookingUseCase = mock(
+                CreatePublicBookingUseCase.class
+        );
+
+        PublicBookingController publicBookingController =
+                new PublicBookingController(
+                        publicBookingUseCase
+                );
+
+        mockMvc = MockMvcBuilders
+                .standaloneSetup(
+                        authController,
+                        new CsrfController(),
+                        verificationController,
+                        publicBookingController
+                )
+                .addFilters(springSecurityFilterChain)
+                .build();
+    }
+
+    @Test
+    void shouldRejectLoginWithoutCsrf() throws Exception {
+
+        String request = """
+                {
+                    "email": "usuario@spaflow.test",
+                    "password": "SenhaForte123!",
+                    "tenantId": "%s"
+                }
+                """.formatted(UUID.randomUUID());
+
+        mockMvc.perform(
+                        post("/api/v1/auth/login")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(request)
+                )
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void shouldAllowCsrfEndpoint() throws Exception {
+
+        mockMvc.perform(
+                        get("/api/v1/auth/csrf")
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.headerName")
+                        .value("X-XSRF-TOKEN"))
+                .andExpect(jsonPath("$.token")
+                        .isNotEmpty())
+                .andExpect(cookie().exists("XSRF-TOKEN"));
+    }
+
+    @Test
+    void shouldRejectRefreshWithoutCsrf() throws Exception {
+
+        mockMvc.perform(
+                        post("/api/v1/auth/refresh")
+                )
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void shouldRejectLogoutWithoutCsrf() throws Exception {
+
+        mockMvc.perform(
+                        post("/api/v1/auth/logout")
+                )
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void shouldRejectUnknownRoutes() throws Exception {
+
+        mockMvc.perform(
+                        get("/api/v1/private")
+                )
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void shouldAllowLogoutWithCsrf() throws Exception {
+
+        // 1. Solicita um token CSRF real.
+        MockHttpServletResponse csrfResponse = mockMvc.perform(
+                        get("/api/v1/auth/csrf")
+                )
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse();
+
+        // 2. Extrai o token retornado pelo controller.
+        ObjectMapper objectMapper = new ObjectMapper();
+
+        JsonNode csrfBody = objectMapper.readTree(
+                csrfResponse.getContentAsString()
+        );
+
+        String headerName = csrfBody
+                .get("headerName")
+                .asText();
+
+        String csrfToken = csrfBody
+                .get("token")
+                .asText();
+
+        // 3. Recupera o cookie CSRF emitido pelo Spring Security.
+        Cookie csrfCookie = csrfResponse.getCookie("XSRF-TOKEN");
+
+        org.junit.jupiter.api.Assertions.assertNotNull(
+                csrfCookie,
+                "O cookie XSRF-TOKEN deveria ser emitido."
+        );
+
+        // 4. Envia o token e o cookie na mesma requisição.
+        mockMvc.perform(
+                        post("/api/v1/auth/logout")
+                                .cookie(csrfCookie)
+                                .header(headerName, csrfToken)
+                )
+                .andExpect(status().isNoContent())
+                .andExpect(cookie().maxAge("spaflow_refresh", 0));
+    }
+
+    @Test
+    void shouldRejectLoginWithInvalidCsrf() throws Exception {
+
+        String request = """
+                {
+                    "email": "usuario@spaflow.test",
+                    "password": "SenhaForte123!",
+                    "tenantId": "%s"
+                }
+                """.formatted(UUID.randomUUID());
+
+        mockMvc.perform(
+                        post("/api/v1/auth/login")
+                                .with(csrf().useInvalidToken())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(request)
+                )
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void shouldAllowAnonymousOtpStartWithoutCsrf()
+            throws Exception {
+
+        when(verificationService.start(
+                eq("spa-da-lu"),
+                any()
+        )).thenReturn(
+                new PublicCustomerVerificationService.StartResult(
+                        UUID.randomUUID(),
+                        VerificationChannel.EMAIL,
+                        Instant.now().plusSeconds(300)
+                )
+        );
+
+        mockMvc.perform(
+                        post("/api/v1/public/spa-da-lu/customer-verifications")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "fullName": "Cliente Teste",
+                                            "email": "cliente@example.com",
+                                            "phone": "+5511999999999",
+                                            "channel": "EMAIL"
+                                        }
+                                        """)
+                )
+                .andExpect(status().isAccepted());
+    }
+
+    @Test
+    void shouldAllowAnonymousOtpVerifyWithoutCsrf()
+            throws Exception {
+
+        UUID verificationId = UUID.randomUUID();
+
+        when(verificationService.verify(
+                "spa-da-lu",
+                verificationId,
+                "001234"
+        )).thenReturn(
+                new PublicCustomerVerificationService.VerifyResult(
+                        true,
+                        "A".repeat(43),
+                        Instant.now().plusSeconds(600)
+                )
+        );
+
+        mockMvc.perform(
+                        post(
+                                "/api/v1/public/spa-da-lu/customer-verifications/"
+                                        + verificationId + "/verify"
+                        )
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {"code":"001234"}
+                                        """)
+                )
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void shouldAllowAnonymousOtpResendWithoutCsrf()
+            throws Exception {
+
+        UUID verificationId = UUID.randomUUID();
+
+        when(verificationService.resend(
+                "spa-da-lu",
+                verificationId
+        )).thenReturn(true);
+
+        mockMvc.perform(
+                        post(
+                                "/api/v1/public/spa-da-lu/customer-verifications/"
+                                        + verificationId + "/resend"
+                        )
+                )
+                .andExpect(status().isAccepted());
+    }
+
+    @Test
+    void shouldRejectUnknownPublicPostRoute()
+            throws Exception {
+
+        mockMvc.perform(
+                        post("/api/v1/public/spa-da-lu/unknown")
+                )
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(verificationService);
+    }
+
+    @Test
+    void shouldAllowAnonymousPublicBookingWithoutCsrf()
+            throws Exception {
+
+        UUID key = UUID.randomUUID();
+
+        UUID serviceId = UUID.randomUUID();
+
+        UUID professionalId = UUID.randomUUID();
+
+        UUID bookingId = UUID.randomUUID();
+
+        Instant start = Instant.now().plusSeconds(86400);
+
+        Booking booking = mock(Booking.class);
+
+        when(booking.id()).thenReturn(bookingId);
+
+        when(publicBookingUseCase.execute(
+                eq("spa-da-lu"),
+                eq(key),
+                any(CreatePublicBookingUseCase.Command.class)
+        )).thenReturn(
+                new CreatePublicBookingUseCase.Result(
+                        booking,
+                        false
+                )
+        );
+
+        mockMvc.perform(
+                        post("/api/v1/public/spa-da-lu/bookings")
+                                .header("Idempotency-Key", key.toString())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "verificationToken": "%s",
+                                            "serviceId": "%s",
+                                            "professionalId": "%s",
+                                            "start": "%s",
+                                            "customerMessage": "Teste"
+                                        }
+                                        """.formatted(
+                                        "A".repeat(43),
+                                        serviceId,
+                                        professionalId,
+                                        start
+                                ))
+                )
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.bookingId")
+                        .value(bookingId.toString()))
+                .andExpect(header().string(
+                        "Cache-Control",
+                        "no-store"
+                ));
+
+        verify(publicBookingUseCase).execute(
+                eq("spa-da-lu"),
+                eq(key),
+                any(CreatePublicBookingUseCase.Command.class)
+        );
+    }
+
+    @Test
+    void shouldRejectAnonymousAdministrativeCustomerCreation()
+            throws Exception {
+
+        mockMvc.perform(
+                        post("/api/v1/customers")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{}")
+                )
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void shouldRejectPublicBookingWithoutIdempotencyKey()
+            throws Exception {
+
+        mockMvc.perform(
+                        post("/api/v1/public/spa-da-lu/bookings")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "verificationToken": "%s",
+                                            "serviceId": "%s",
+                                            "professionalId": "%s",
+                                            "start": "%s"
+                                        }
+                                        """.formatted(
+                                        "A".repeat(43),
+                                        UUID.randomUUID(),
+                                        UUID.randomUUID(),
+                                        Instant.now().plusSeconds(86400)
+                                ))
+                )
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(publicBookingUseCase);
+    }
+
+    @Test
+    void shouldRejectInvalidPublicBookingIdempotencyKey()
+            throws Exception {
+
+        mockMvc.perform(
+                        post("/api/v1/public/spa-da-lu/bookings")
+                                .header(
+                                        "Idempotency-Key",
+                                        "invalid-key"
+                                )
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "verificationToken": "%s",
+                                            "serviceId": "%s",
+                                            "professionalId": "%s",
+                                            "start": "%s"
+                                        }
+                                        """.formatted(
+                                        "A".repeat(43),
+                                        UUID.randomUUID(),
+                                        UUID.randomUUID(),
+                                        Instant.now().plusSeconds(86400)
+                                ))
+                )
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(publicBookingUseCase);
+    }
+
+    @Test
+    void shouldRejectPublicBookingWithoutVerificationToken()
+            throws Exception {
+
+        mockMvc.perform(
+                        post("/api/v1/public/spa-da-lu/bookings")
+                                .header(
+                                        "Idempotency-Key",
+                                        UUID.randomUUID().toString()
+                                )
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                    {
+                                        "serviceId": "%s",
+                                        "professionalId": "%s",
+                                        "start": "%s"
+                                    }
+                                    """.formatted(
+                                        UUID.randomUUID(),
+                                        UUID.randomUUID(),
+                                        Instant.now().plusSeconds(86400)
+                                ))
+                )
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(publicBookingUseCase);
+    }
+
+    @Test
+    void shouldRejectAnonymousAdministrativeBookingCreation()
+            throws Exception {
+
+        mockMvc.perform(
+                        post("/api/v1/bookings")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{}")
+                )
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(publicBookingUseCase);
+    }
+
+    @Test
+    void shouldRejectPublicBookingConsultationBeforeImplementation()
+            throws Exception {
+
+        UUID bookingId = UUID.randomUUID();
+
+        mockMvc.perform(
+                        get(
+                                "/api/v1/public/spa-da-lu/bookings/"
+                                        + bookingId
+                        )
+                )
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(publicBookingUseCase);
+    }
+
+    @Configuration
+    @EnableWebSecurity
+    @Import(SecurityConfig.class)
+    static class TestSecurityConfiguration {
+
+        @Bean
+        JwtDecoder jwtDecoder() {
+            return mock(JwtDecoder.class);
+        }
+
+        @Bean
+        JwtRoleConverter jwtRoleConverter() {
+            return mock(JwtRoleConverter.class);
+        }
+
+        @Bean
+        PlatformAuthorizationService platformAuthorizationService() {
+            return mock(PlatformAuthorizationService.class);
+        }
+    }
+}

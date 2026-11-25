@@ -1,0 +1,40 @@
+{
+  "name": "SpaFlow SMS accepted",
+  "priority": 10,
+  "request": {
+    "method": "POST",
+    "urlPath": "/v1/messages",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Bearer spaflow-local-token"
+      },
+      "Content-Type": {
+        "contains": "application/json"
+      }
+    },
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": {
+          "expression": "$.to",
+          "matches": "^\\+[1-9][0-9]{7,14}$"
+        }
+      },
+      {
+        "matchesJsonPath": {
+          "expression": "$.message",
+          "matches": ".+"
+        }
+      }
+    ]
+  },
+  "response": {
+    "status": 202,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "messageId": "local-sms-001",
+      "status": "ACCEPTED"
+    }
+  }
+}

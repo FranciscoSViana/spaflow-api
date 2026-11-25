@@ -1,0 +1,25 @@
+{
+  "name": "SpaFlow SMS unavailable",
+  "priority": 1,
+  "request": {
+    "method": "POST",
+    "urlPath": "/v1/messages",
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": {
+          "expression": "$.to",
+          "equalTo": "+15550100001"
+        }
+      }
+    ]
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "error": "SERVICE_UNAVAILABLE"
+    }
+  }
+}

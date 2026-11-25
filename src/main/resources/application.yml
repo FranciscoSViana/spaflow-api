@@ -1,0 +1,177 @@
+spring:
+  application:
+    name: spaflow-api
+
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/spaflow_db}
+    username: ${DB_USERNAME:spaflow_app}
+    password: ${DB_PASSWORD:spa@01}
+
+    hikari:
+      pool-name: SpaFlowHikariPool
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 30000
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: true
+        jdbc:
+          time_zone: UTC
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+server:
+  port: 8080
+  forward-headers-strategy: none
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+spaflow:
+  booking:
+    expiration:
+      enabled: ${BOOKING_EXPIRATION_ENABLED:true}
+      delay-ms: 60000
+  public-booking:
+    management:
+      access-token-ttl: ${SPAFLOW_BOOKING_ACCESS_TOKEN_TTL:PT30M}
+    verification:
+      hmac-secret-base64: ${SPAFLOW_OTP_HMAC_SECRET_BASE64:jrQtNaDD+3ujR8XIdWVYvOpK5jBCdUalgi8KDJJ5WC4=}
+      otp-ttl: PT5M
+      token-ttl: PT10M
+      resend-cooldown: PT60S
+      max-attempts: 5
+      max-resends: 3
+      outbox-key-base64: ${SPAFLOW_OTP_OUTBOX_KEY_BASE64:ZMYSbtiwok89K5aJ1VjL2KsKbb6PvxGRzVBbV4d6zMw=}
+      outbox-key-version: v1
+      outbox:
+        enabled: ${OTP_OUTBOX_ENABLED:false}
+        delay-ms: 2000
+        batch-size: 1
+        lease-duration: PT30S
+        initial-backoff: PT5S
+        max-backoff: PT60S
+  security:
+    jwt:
+      issuer: ${JWT_ISSUER:https://auth.spaflow.local}
+      audience: ${JWT_AUDIENCE:spaflow-api}
+      access-token-ttl: 10m
+      key-id: ${JWT_KEY_ID:spaflow-local-1}
+      private-key-base64: ${JWT_PRIVATE_KEY_BASE64:}
+      public-key-base64: ${JWT_PUBLIC_KEY_BASE64:}
+    rate-limit:
+      hmac-secret-base64: ${SPAFLOW_RATE_LIMIT_HMAC_SECRET_BASE64}
+
+      cleanup:
+        enabled: ${RATE_LIMIT_CLEANUP_ENABLED:true}
+        delay-ms: 60000
+
+      policies:
+        "[OTP_START_IP]":
+          limit: 10
+          window: PT10M
+
+        "[OTP_VERIFY_IP]":
+          limit: 30
+          window: PT10M
+
+        "[OTP_RESEND_IP]":
+          limit: 10
+          window: PT10M
+
+        "[OTP_SEND_TENANT_DESTINATION]":
+          limit: 3
+          window: PT15M
+
+        "[OTP_SEND_GLOBAL_DESTINATION]":
+          limit: 10
+          window: PT1H
+
+        "[OTP_VERIFY_CHALLENGE]":
+          limit: 10
+          window: PT10M
+
+        "[OTP_RESEND_CHALLENGE]":
+          limit: 3
+          window: PT15M
+
+        "[PUBLIC_BOOKING_CREATE_IP]":
+          limit: 20
+          window: PT10M
+
+        "[BOOKING_ACCESS_START_IP]":
+          limit: 10
+          window: PT10M
+
+        "[BOOKING_ACCESS_VERIFY_IP]":
+          limit: 30
+          window: PT10M
+
+        "[BOOKING_ACCESS_RESEND_IP]":
+          limit: 10
+          window: PT10M
+
+        "[BOOKING_ACCESS_START_BOOKING]":
+          limit: 3
+          window: PT15M
+
+        "[BOOKING_ACCESS_VERIFY_CHALLENGE]":
+          limit: 10
+          window: PT10M
+
+        "[BOOKING_ACCESS_RESEND_CHALLENGE]":
+          limit: 3
+          window: PT15M
+
+        "[BOOKING_ACCESS_SEND_TENANT_DESTINATION]":
+          limit: 3
+          window: PT15M
+
+springdoc:
+  api-docs:
+    enabled: ${OPENAPI_ENABLED:true}
+    path: /v3/api-docs
+
+  swagger-ui:
+    enabled: ${SWAGGER_UI_ENABLED:true}
+    path: /swagger-ui.html
+    operations-sorter: method
+    tags-sorter: alpha
+    display-request-duration: true
+    doc-expansion: none
+    try-it-out-enabled: false
+    csrf:
+      enabled: true
+      cookie-name: XSRF-TOKEN
+      header-name: X-XSRF-TOKEN
+
+  packages-to-scan:
+    - com.spaflow.identity.adapter.in.web
+    - com.spaflow.tenant.adapter.in.web
+    - com.spaflow.customer.adapter.in.web
+    - com.spaflow.service.adapter.in.web
+    - com.spaflow.professional.adapter.in.web
+    - com.spaflow.booking.adapter.in.web
+
+  paths-to-match:
+    - /api/v1/**
+
+logging:
+  level:
+    org.springframework.security: INFO
+    org.springframework.security.web.csrf: TRACE
+    org.springframework.security.web.FilterChainProxy: TRACE
+    com.spaflow: INFO

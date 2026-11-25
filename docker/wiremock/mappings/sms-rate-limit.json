@@ -1,0 +1,26 @@
+{
+  "name": "SpaFlow SMS rate limit",
+  "priority": 1,
+  "request": {
+    "method": "POST",
+    "urlPath": "/v1/messages",
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": {
+          "expression": "$.to",
+          "equalTo": "+15550100002"
+        }
+      }
+    ]
+  },
+  "response": {
+    "status": 429,
+    "headers": {
+      "Content-Type": "application/json",
+      "Retry-After": "10"
+    },
+    "jsonBody": {
+      "error": "RATE_LIMIT_EXCEEDED"
+    }
+  }
+}
