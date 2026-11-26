@@ -1,6 +1,7 @@
 package com.spaflow.shared.config;
 
 import com.spaflow.shared.adapter.in.web.PublicBookingAccessRateLimitInterceptor;
+import com.spaflow.shared.adapter.in.web.PublicBookingManagementRateLimitInterceptor;
 import com.spaflow.shared.adapter.in.web.PublicBookingRateLimitInterceptor;
 import com.spaflow.shared.adapter.in.web.PublicOtpRateLimitInterceptor;
 import org.springframework.context.annotation.Configuration;
@@ -16,14 +17,18 @@ public class RateLimitWebConfiguration implements WebMvcConfigurer {
 
     private final PublicBookingAccessRateLimitInterceptor accessInterceptor;
 
+    private final PublicBookingManagementRateLimitInterceptor managementInterceptor;
+
     public RateLimitWebConfiguration(
             PublicOtpRateLimitInterceptor otpInterceptor,
             PublicBookingRateLimitInterceptor bookingInterceptor,
-            PublicBookingAccessRateLimitInterceptor accessInterceptor
+            PublicBookingAccessRateLimitInterceptor accessInterceptor,
+            PublicBookingManagementRateLimitInterceptor managementInterceptor
     ) {
         this.otpInterceptor = otpInterceptor;
         this.bookingInterceptor = bookingInterceptor;
         this.accessInterceptor = accessInterceptor;
+        this.managementInterceptor = managementInterceptor;
     }
 
     @Override
@@ -47,6 +52,12 @@ public class RateLimitWebConfiguration implements WebMvcConfigurer {
                         "/api/v1/public/*/bookings/*/access-verifications",
                         "/api/v1/public/*/bookings/*/access-verifications/*/verify",
                         "/api/v1/public/*/bookings/*/access-verifications/*/resend"
+                );
+
+        registry.addInterceptor(managementInterceptor)
+                .addPathPatterns(
+                        "/api/v1/public/*/bookings/*",
+                        "/api/v1/public/*/bookings/*/cancel"
                 );
     }
 }

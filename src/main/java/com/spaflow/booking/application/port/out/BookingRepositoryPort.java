@@ -71,4 +71,9 @@ public interface BookingRepositoryPort {
             BookingStatus newStatus,
             Instant allowedAt
     );
+
+    Optional<Booking> findByIdForUpdate(
+            UUID tenantId,
+            UUID bookingId
+    );
 }

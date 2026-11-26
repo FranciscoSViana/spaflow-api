@@ -62,6 +62,39 @@ public class AuthorizePublicBookingAccessUseCase {
         return token;
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
+    public PublicBookingAccessToken executeForUpdate(
+            UUID tenantId,
+            UUID bookingId,
+            String rawToken
+    ) {
+
+        if (tenantId == null
+                || bookingId == null
+                || !crypto.isValidFormat(rawToken)) {
+
+            throw unauthorized();
+        }
+
+        String hash = crypto.hashToken(rawToken);
+
+        PublicBookingAccessToken token =
+                repository.findForUpdate(
+                        tenantId,
+                        bookingId,
+                        hash
+                ).orElseThrow(this::unauthorized);
+
+        if (!tenantId.equals(token.tenantId())
+                || !bookingId.equals(token.bookingId())
+                || !token.isActiveAt(clock.instant())) {
+
+            throw unauthorized();
+        }
+
+        return token;
+    }
+
     private ResponseStatusException unauthorized() {
 
         return new ResponseStatusException(

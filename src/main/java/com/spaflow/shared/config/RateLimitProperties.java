@@ -29,6 +29,10 @@ public record RateLimitProperties(
                     "PUBLIC_BOOKING_CREATE_IP",
 
                     // Recuperação de acesso ao agendamento
+                    "BOOKING_ACCESS_CANCEL_IP",
+                    "BOOKING_ACCESS_CANCEL_BOOKING",
+                    "BOOKING_ACCESS_READ_IP",
+                    "BOOKING_ACCESS_READ_BOOKING",
                     "BOOKING_ACCESS_START_IP",
                     "BOOKING_ACCESS_VERIFY_IP",
                     "BOOKING_ACCESS_RESEND_IP",

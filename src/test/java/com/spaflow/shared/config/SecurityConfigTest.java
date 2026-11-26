@@ -1,8 +1,14 @@
 package com.spaflow.shared.config;
 
+import com.spaflow.booking.adapter.in.web.PublicBookingBearerTokenResolver;
 import com.spaflow.booking.adapter.in.web.PublicBookingController;
+import com.spaflow.booking.adapter.in.web.PublicBookingManagementController;
+import com.spaflow.booking.application.usecase.CancelPublicBookingUseCase;
 import com.spaflow.booking.application.usecase.CreatePublicBookingUseCase;
+import com.spaflow.booking.application.usecase.GetPublicBookingUseCase;
 import com.spaflow.booking.domain.model.Booking;
+import com.spaflow.booking.domain.model.BookingStatus;
+import com.spaflow.booking.domain.model.PublicBookingActions;
 import com.spaflow.customer.adapter.in.web.PublicCustomerVerificationController;
 import com.spaflow.customer.application.usecase.PublicCustomerVerificationService;
 import com.spaflow.customer.domain.model.VerificationChannel;
@@ -21,6 +27,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockServletContext;
@@ -30,9 +38,11 @@ import org.springframework.security.web.FilterChainProxy;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.support.AnnotationConfigWebApplicationContext;
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -51,6 +61,10 @@ class SecurityConfigTest {
     private PublicCustomerVerificationService verificationService;
 
     private CreatePublicBookingUseCase publicBookingUseCase;
+
+    private GetPublicBookingUseCase getPublicBookingUseCase;
+
+    private CancelPublicBookingUseCase cancelPublicBookingUseCase;
 
     @AfterEach
     void tearDown() {
@@ -115,12 +129,28 @@ class SecurityConfigTest {
                         publicBookingUseCase
                 );
 
+        getPublicBookingUseCase = mock(
+                GetPublicBookingUseCase.class
+        );
+
+        cancelPublicBookingUseCase = mock(
+                CancelPublicBookingUseCase.class
+        );
+
+        PublicBookingManagementController managementController =
+                new PublicBookingManagementController(
+                        getPublicBookingUseCase,
+                        cancelPublicBookingUseCase,
+                        new PublicBookingBearerTokenResolver()
+                );
+
         mockMvc = MockMvcBuilders
                 .standaloneSetup(
                         authController,
                         new CsrfController(),
                         verificationController,
-                        publicBookingController
+                        publicBookingController,
+                        managementController
                 )
                 .addFilters(springSecurityFilterChain)
                 .build();
@@ -486,12 +516,12 @@ class SecurityConfigTest {
                                 )
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("""
-                                    {
-                                        "serviceId": "%s",
-                                        "professionalId": "%s",
-                                        "start": "%s"
-                                    }
-                                    """.formatted(
+                                        {
+                                            "serviceId": "%s",
+                                            "professionalId": "%s",
+                                            "start": "%s"
+                                        }
+                                        """.formatted(
                                         UUID.randomUUID(),
                                         UUID.randomUUID(),
                                         Instant.now().plusSeconds(86400)
@@ -517,7 +547,7 @@ class SecurityConfigTest {
     }
 
     @Test
-    void shouldRejectPublicBookingConsultationBeforeImplementation()
+    void shouldRejectPublicBookingConsultationWithoutCredential()
             throws Exception {
 
         UUID bookingId = UUID.randomUUID();
@@ -530,7 +560,146 @@ class SecurityConfigTest {
                 )
                 .andExpect(status().isUnauthorized());
 
+        verifyNoInteractions(getPublicBookingUseCase);
+
         verifyNoInteractions(publicBookingUseCase);
+    }
+
+    @Test
+    void shouldAllowOpaqueBearerTokenOnManagementRoute()
+            throws Exception {
+
+        UUID bookingId = UUID.randomUUID();
+
+        String token = "A".repeat(43);
+
+        Instant start = Instant.now().plusSeconds(172800);
+
+        when(getPublicBookingUseCase.execute(
+                "spa-da-lu",
+                bookingId,
+                token
+        )).thenReturn(
+                new GetPublicBookingUseCase.Result(
+                        bookingId,
+                        UUID.randomUUID(),
+                        UUID.randomUUID(),
+                        "Massagem Relaxante",
+                        "Profissional Teste",
+                        start,
+                        start.plusSeconds(3600),
+                        "America/Sao_Paulo",
+                        BookingStatus.CONFIRMED,
+                        new BigDecimal("180.00"),
+                        null,
+                        new PublicBookingActions(true, true)
+                )
+        );
+
+        mockMvc.perform(
+                        get(
+                                "/api/v1/public/spa-da-lu/bookings/"
+                                        + bookingId
+                        )
+                                .header(
+                                        HttpHeaders.AUTHORIZATION,
+                                        "Bearer " + token
+                                )
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.bookingId")
+                        .value(bookingId.toString()))
+                .andExpect(header().string(
+                        "Cache-Control",
+                        "no-store"
+                ));
+
+        verify(getPublicBookingUseCase).execute(
+                "spa-da-lu",
+                bookingId,
+                token
+        );
+
+        verifyNoInteractions(
+                context.getBean(JwtDecoder.class)
+        );
+    }
+
+    @Test
+    void shouldRejectInvalidOpaqueCredential()
+            throws Exception {
+
+        UUID bookingId = UUID.randomUUID();
+
+        String token = "A".repeat(43);
+
+        when(getPublicBookingUseCase.execute(
+                "spa-da-lu",
+                bookingId,
+                token
+        )).thenThrow(
+                new ResponseStatusException(
+                        HttpStatus.UNAUTHORIZED,
+                        "Credencial inválida."
+                )
+        );
+
+        mockMvc.perform(
+                        get(
+                                "/api/v1/public/spa-da-lu/bookings/"
+                                        + bookingId
+                        )
+                                .header(
+                                        HttpHeaders.AUTHORIZATION,
+                                        "Bearer " + token
+                                )
+                )
+                .andExpect(status().isUnauthorized());
+
+        verify(getPublicBookingUseCase).execute(
+                "spa-da-lu",
+                bookingId,
+                token
+        );
+    }
+
+    @Test
+    void shouldRejectJwtOnPublicManagementRoute()
+            throws Exception {
+
+        mockMvc.perform(
+                        get(
+                                "/api/v1/public/spa-da-lu/bookings/"
+                                        + UUID.randomUUID()
+                        )
+                                .header(
+                                        HttpHeaders.AUTHORIZATION,
+                                        "Bearer header.payload.signature"
+                                )
+                )
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(getPublicBookingUseCase);
+
+        verifyNoInteractions(
+                context.getBean(JwtDecoder.class)
+        );
+    }
+
+    @Test
+    void shouldRejectPublicCancellationBeforeImplementation()
+            throws Exception {
+
+        mockMvc.perform(
+                        post(
+                                "/api/v1/public/spa-da-lu/bookings/"
+                                        + UUID.randomUUID()
+                                        + "/cancel"
+                        )
+                )
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(getPublicBookingUseCase);
     }
 
     @Configuration

@@ -140,6 +140,22 @@ spaflow:
           limit: 3
           window: PT15M
 
+        "[BOOKING_ACCESS_READ_IP]":
+          limit: 60
+          window: PT10M
+
+        "[BOOKING_ACCESS_READ_BOOKING]":
+          limit: 30
+          window: PT10M
+
+        "[BOOKING_ACCESS_CANCEL_IP]":
+          limit: 10
+          window: PT10M
+
+        "[BOOKING_ACCESS_CANCEL_BOOKING]":
+          limit: 5
+          window: PT15M
+
 springdoc:
   api-docs:
     enabled: ${OPENAPI_ENABLED:true}

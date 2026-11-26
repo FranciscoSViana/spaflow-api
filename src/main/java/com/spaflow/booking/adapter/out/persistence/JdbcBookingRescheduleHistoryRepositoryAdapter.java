@@ -102,6 +102,27 @@ public class JdbcBookingRescheduleHistoryRepositoryAdapter implements BookingRes
         );
     }
 
+    @Override
+    public long countByBookingId(
+            UUID tenantId,
+            UUID bookingId
+    ) {
+
+        Long count = jdbcTemplate.queryForObject(
+                """
+                        SELECT COUNT(*)
+                        FROM appointment_reschedule_history
+                        WHERE tenant_id = ?
+                          AND appointment_id = ?
+                        """,
+                Long.class,
+                tenantId,
+                bookingId
+        );
+
+        return count == null ? 0L : count;
+    }
+
     private static OffsetDateTime toOffsetDateTime(Instant instant) {
         return instant == null
                 ? null

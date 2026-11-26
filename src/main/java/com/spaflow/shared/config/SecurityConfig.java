@@ -102,6 +102,60 @@ public class SecurityConfig {
 
     @Bean
     @Order(2)
+    SecurityFilterChain publicBookingManagementSecurityFilterChain(
+            HttpSecurity http
+    ) throws Exception {
+
+        var builder = PathPatternRequestMatcher.withDefaults();
+
+        var matcher = new OrRequestMatcher(
+
+                builder.matcher(
+                        HttpMethod.GET,
+                        "/api/v1/public/*/bookings/*"
+                ),
+
+                builder.matcher(
+                        HttpMethod.POST,
+                        "/api/v1/public/*/bookings/*/cancel"
+                )
+        );
+
+        http
+                .securityMatcher(matcher)
+
+                .cors(Customizer.withDefaults())
+
+                .csrf(csrf -> csrf.disable())
+
+                .formLogin(form -> form.disable())
+
+                .httpBasic(basic -> basic.disable())
+
+                .logout(logout -> logout.disable())
+
+                .requestCache(cache -> cache.disable())
+
+                .sessionManagement(session ->
+                        session.sessionCreationPolicy(
+                                SessionCreationPolicy.STATELESS
+                        )
+                )
+
+                .headers(headers -> headers
+                        .cacheControl(Customizer.withDefaults())
+                )
+
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(matcher).permitAll()
+                        .anyRequest().denyAll()
+                );
+
+        return http.build();
+    }
+
+    @Bean
+    @Order(3)
     SecurityFilterChain apiSecurityFilterChain(HttpSecurity http) throws Exception {
 
         http

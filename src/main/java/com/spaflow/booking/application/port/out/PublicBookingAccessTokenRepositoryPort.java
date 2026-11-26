@@ -28,4 +28,10 @@ public interface PublicBookingAccessTokenRepositoryPort {
             UUID bookingId,
             Instant revokedAt
     );
+
+    Optional<PublicBookingAccessToken> findForUpdate(
+            UUID tenantId,
+            UUID bookingId,
+            String tokenHash
+    );
 }

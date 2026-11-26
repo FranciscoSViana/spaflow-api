@@ -53,6 +53,8 @@ class RateLimitServiceTest {
                 "PUBLIC_BOOKING_CREATE_IP",
 
                 // Recuperação de acesso ao agendamento
+                "BOOKING_ACCESS_READ_IP",
+                "BOOKING_ACCESS_READ_BOOKING",
                 "BOOKING_ACCESS_START_IP",
                 "BOOKING_ACCESS_VERIFY_IP",
                 "BOOKING_ACCESS_RESEND_IP",
@@ -68,6 +70,22 @@ class RateLimitServiceTest {
                     new RateLimitProperties.Rule(
                             3,
                             Duration.ofMinutes(10)
+                    )
+            );
+
+            policies.put(
+                    "BOOKING_ACCESS_CANCEL_IP",
+                    new RateLimitProperties.Rule(
+                            10,
+                            Duration.ofMinutes(10)
+                    )
+            );
+
+            policies.put(
+                    "BOOKING_ACCESS_CANCEL_BOOKING",
+                    new RateLimitProperties.Rule(
+                            5,
+                            Duration.ofMinutes(15)
                     )
             );
         }

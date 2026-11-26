@@ -64,14 +64,9 @@ public class CancelBookingUseCase {
         Objects.requireNonNull(changedBy, "Responsável obrigatório.");
         Objects.requireNonNull(override, "Override obrigatório.");
 
-        Booking booking = repository.findById(tenantId, bookingId)
+        Booking booking = repository
+                .findByIdForUpdate(tenantId, bookingId)
                 .orElseThrow(BookingNotFoundException::new);
-
-        if (!booking.status().canCancel()) {
-            throw new BookingConflictException(
-                    "O agendamento não pode ser cancelado no status atual."
-            );
-        }
 
         Instant now = clock.instant();
 

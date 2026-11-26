@@ -152,4 +152,34 @@ public class JdbcPublicBookingAccessTokenRepositoryAdapter implements PublicBook
                 bookingId
         );
     }
+
+    @Override
+    public Optional<PublicBookingAccessToken> findForUpdate(
+            UUID tenantId,
+            UUID bookingId,
+            String tokenHash
+    ) {
+
+        return jdbc.query(
+                """
+                        SELECT
+                            id,
+                            tenant_id,
+                            booking_id,
+                            token_hash,
+                            created_at,
+                            expires_at,
+                            revoked_at
+                        FROM public_booking_access_tokens
+                        WHERE tenant_id = ?
+                          AND booking_id = ?
+                          AND token_hash = ?
+                        FOR UPDATE
+                        """,
+                MAPPER,
+                tenantId,
+                bookingId,
+                tokenHash
+        ).stream().findFirst();
+    }
 }

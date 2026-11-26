@@ -27,6 +27,16 @@ public class PublicBookingAccessRateLimitService {
         );
     }
 
+    public void enforceRead(
+            UUID tenantId,
+            UUID bookingId
+    ) {
+        rateLimit.enforce(
+                "BOOKING_ACCESS_READ_BOOKING",
+                tenantId + ":" + bookingId
+        );
+    }
+
     public void enforceVerify(
             UUID tenantId,
             UUID bookingId,
@@ -82,6 +92,17 @@ public class PublicBookingAccessRateLimitService {
         rateLimit.enforce(
                 "OTP_SEND_GLOBAL_DESTINATION",
                 globalSubject
+        );
+    }
+
+    public void enforceCancel(
+            UUID tenantId,
+            UUID bookingId
+    ) {
+
+        rateLimit.enforce(
+                "BOOKING_ACCESS_CANCEL_BOOKING",
+                tenantId + ":" + bookingId
         );
     }
 

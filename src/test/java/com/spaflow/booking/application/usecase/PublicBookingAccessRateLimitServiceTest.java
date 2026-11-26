@@ -113,6 +113,26 @@ class PublicBookingAccessRateLimitServiceTest {
         );
     }
 
+    @Test
+    void shouldEnforceReadLimitByTenantAndBooking() {
+
+        UUID tenantId = UUID.randomUUID();
+
+        UUID bookingId = UUID.randomUUID();
+
+        service.enforceRead(
+                tenantId,
+                bookingId
+        );
+
+        verify(rateLimit).enforce(
+                "BOOKING_ACCESS_READ_BOOKING",
+                tenantId + ":" + bookingId
+        );
+
+        verifyNoMoreInteractions(rateLimit);
+    }
+
     private void assertDestinationLimits(
             String globalSubject
     ) {

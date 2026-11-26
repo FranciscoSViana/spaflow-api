@@ -1,6 +1,7 @@
 package com.spaflow.booking.adapter.out.persistence;
 
 import com.spaflow.booking.application.port.out.BookingHistoryRepositoryPort;
+import com.spaflow.booking.domain.model.BookingActorType;
 import com.spaflow.booking.domain.model.BookingStatus;
 import com.spaflow.booking.domain.model.BookingStatusHistory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -13,8 +14,7 @@ import java.util.List;
 import java.util.UUID;
 
 @Repository
-public class JdbcBookingHistoryRepositoryAdapter
-        implements BookingHistoryRepositoryPort {
+public class JdbcBookingHistoryRepositoryAdapter implements BookingHistoryRepositoryPort {
 
     private final JdbcTemplate jdbc;
 
@@ -34,9 +34,11 @@ public class JdbcBookingHistoryRepositoryAdapter
                             new_status,
                             changed_by,
                             reason,
-                            changed_at
+                            changed_at,
+                            actor_type,
+                            actor_customer_id
                         )
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                 history.id(),
                 history.tenantId(),
@@ -47,7 +49,9 @@ public class JdbcBookingHistoryRepositoryAdapter
                 history.newStatus().name(),
                 history.changedBy(),
                 history.reason(),
-                Timestamp.from(history.changedAt())
+                Timestamp.from(history.changedAt()),
+                history.actorType().name(),
+                history.actorCustomerId()
         );
     }
 
@@ -66,7 +70,9 @@ public class JdbcBookingHistoryRepositoryAdapter
                             new_status,
                             changed_by,
                             reason,
-                            changed_at
+                            changed_at,
+                            actor_type,
+                            actor_customer_id
                         FROM appointment_status_history
                         WHERE tenant_id = ?
                           AND appointment_id = ?
@@ -101,7 +107,16 @@ public class JdbcBookingHistoryRepositoryAdapter
 
                 rs.getObject("changed_by", UUID.class),
                 rs.getString("reason"),
-                rs.getTimestamp("changed_at").toInstant()
+                rs.getTimestamp("changed_at").toInstant(),
+
+                BookingActorType.valueOf(
+                        rs.getString("actor_type")
+                ),
+
+                rs.getObject(
+                        "actor_customer_id",
+                        UUID.class
+                )
         );
     }
 }

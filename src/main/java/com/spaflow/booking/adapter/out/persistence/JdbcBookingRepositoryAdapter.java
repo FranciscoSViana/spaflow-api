@@ -8,6 +8,8 @@ import com.spaflow.booking.domain.model.BookingStatus;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -358,6 +360,13 @@ public class JdbcBookingRepositoryAdapter implements BookingRepositoryPort {
             UUID bookingId,
             BookingStatus expectedStatus
     ) {
+
+        if (!expectedStatus.canCancel()) {
+            throw new IllegalArgumentException(
+                    "Status inválido para cancelamento."
+            );
+        }
+
         int updated = jdbc.update(
                 """
                         UPDATE appointments
@@ -367,6 +376,10 @@ public class JdbcBookingRepositoryAdapter implements BookingRepositoryPort {
                            AND id = ?
                            AND status = ?
                            AND start_at > clock_timestamp()
+                           AND (
+                                status <> 'PENDING_CONFIRMATION'
+                                OR expires_at > clock_timestamp()
+                           )
                         """,
                 tenantId,
                 bookingId,
@@ -422,6 +435,27 @@ public class JdbcBookingRepositoryAdapter implements BookingRepositoryPort {
         );
 
         return updated == 1;
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<Booking> findByIdForUpdate(
+            UUID tenantId,
+            UUID bookingId
+    ) {
+
+        return jdbc.query(
+                """
+                        SELECT *
+                        FROM appointments
+                        WHERE tenant_id = ?
+                          AND id = ?
+                        FOR UPDATE
+                        """,
+                this::mapBooking,
+                tenantId,
+                bookingId
+        ).stream().findFirst();
     }
 
     private Booking mapBooking(

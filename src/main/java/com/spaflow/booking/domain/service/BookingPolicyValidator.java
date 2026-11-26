@@ -122,9 +122,31 @@ public final class BookingPolicyValidator {
             Instant now,
             boolean bypassMinimumNotice
     ) {
+        Objects.requireNonNull(requestedStart);
+
+        validateRescheduleNotice(
+                policy,
+                currentStart,
+                now,
+                bypassMinimumNotice
+        );
+
+        validateBookingAdvance(
+                policy,
+                requestedStart,
+                now,
+                bypassMinimumNotice
+        );
+    }
+
+    public static void validateRescheduleNotice(
+            BookingPolicy policy,
+            Instant currentStart,
+            Instant now,
+            boolean bypassMinimumNotice
+    ) {
         Objects.requireNonNull(policy);
         Objects.requireNonNull(currentStart);
-        Objects.requireNonNull(requestedStart);
         Objects.requireNonNull(now);
 
         if (!currentStart.isAfter(now)) {
@@ -134,6 +156,7 @@ public final class BookingPolicyValidator {
         }
 
         if (!bypassMinimumNotice) {
+
             Instant deadline = currentStart.minus(
                     policy.minimumRescheduleNoticeHours(),
                     ChronoUnit.HOURS
@@ -145,12 +168,5 @@ public final class BookingPolicyValidator {
                 );
             }
         }
-
-        validateBookingAdvance(
-                policy,
-                requestedStart,
-                now,
-                bypassMinimumNotice
-        );
     }
 }

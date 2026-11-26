@@ -13,4 +13,9 @@ public interface BookingRescheduleHistoryRepositoryPort {
             UUID tenantId,
             UUID bookingId
     );
+
+    long countByBookingId(
+            UUID tenantId,
+            UUID bookingId
+    );
 }
