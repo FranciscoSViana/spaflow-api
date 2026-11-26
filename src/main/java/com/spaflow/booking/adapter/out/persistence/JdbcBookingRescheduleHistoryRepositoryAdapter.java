@@ -1,7 +1,7 @@
-
 package com.spaflow.booking.adapter.out.persistence;
 
 import com.spaflow.booking.application.port.out.BookingRescheduleHistoryRepositoryPort;
+import com.spaflow.booking.domain.model.BookingActorType;
 import com.spaflow.booking.domain.model.BookingRescheduleHistory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -19,9 +19,8 @@ public class JdbcBookingRescheduleHistoryRepositoryAdapter implements BookingRes
 
     private final JdbcTemplate jdbcTemplate;
 
-    public JdbcBookingRescheduleHistoryRepositoryAdapter(
-            JdbcTemplate jdbcTemplate
-    ) {
+    public JdbcBookingRescheduleHistoryRepositoryAdapter(JdbcTemplate jdbcTemplate) {
+
         this.jdbcTemplate = jdbcTemplate;
     }
 
@@ -39,9 +38,14 @@ public class JdbcBookingRescheduleHistoryRepositoryAdapter implements BookingRes
                     new_end_at,
                     changed_by,
                     reason,
-                    changed_at
+                    changed_at,
+                    actor_type,
+                    actor_customer_id
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (
+                    ?, ?, ?, ?, ?, ?,
+                    ?, ?, ?, ?, ?, ?
+                )
                 """;
 
         jdbcTemplate.update(
@@ -55,7 +59,9 @@ public class JdbcBookingRescheduleHistoryRepositoryAdapter implements BookingRes
                 toOffsetDateTime(history.newEndAt()),
                 history.changedBy(),
                 history.reason(),
-                toOffsetDateTime(history.changedAt())
+                toOffsetDateTime(history.changedAt()),
+                history.actorType().name(),
+                history.actorCustomerId()
         );
     }
 
@@ -76,7 +82,9 @@ public class JdbcBookingRescheduleHistoryRepositoryAdapter implements BookingRes
                     new_end_at,
                     changed_by,
                     reason,
-                    changed_at
+                    changed_at,
+                    actor_type,
+                    actor_customer_id
                 FROM appointment_reschedule_history
                 WHERE tenant_id = ?
                   AND appointment_id = ?
@@ -85,18 +93,7 @@ public class JdbcBookingRescheduleHistoryRepositoryAdapter implements BookingRes
 
         return jdbcTemplate.query(
                 sql,
-                (rs, rowNum) -> new BookingRescheduleHistory(
-                        rs.getObject("id", UUID.class),
-                        rs.getObject("tenant_id", UUID.class),
-                        rs.getObject("appointment_id", UUID.class),
-                        readInstant(rs, "previous_start_at"),
-                        readInstant(rs, "previous_end_at"),
-                        readInstant(rs, "new_start_at"),
-                        readInstant(rs, "new_end_at"),
-                        rs.getObject("changed_by", UUID.class),
-                        rs.getString("reason"),
-                        readInstant(rs, "changed_at")
-                ),
+                this::mapHistory,
                 tenantId,
                 bookingId
         );
@@ -123,7 +120,36 @@ public class JdbcBookingRescheduleHistoryRepositoryAdapter implements BookingRes
         return count == null ? 0L : count;
     }
 
-    private static OffsetDateTime toOffsetDateTime(Instant instant) {
+    private BookingRescheduleHistory mapHistory(
+            ResultSet rs,
+            int rowNum
+    ) throws SQLException {
+
+        return new BookingRescheduleHistory(
+                rs.getObject("id", UUID.class),
+                rs.getObject("tenant_id", UUID.class),
+                rs.getObject("appointment_id", UUID.class),
+                readInstant(rs, "previous_start_at"),
+                readInstant(rs, "previous_end_at"),
+                readInstant(rs, "new_start_at"),
+                readInstant(rs, "new_end_at"),
+                rs.getObject("changed_by", UUID.class),
+                rs.getString("reason"),
+                readInstant(rs, "changed_at"),
+                BookingActorType.valueOf(
+                        rs.getString("actor_type")
+                ),
+                rs.getObject(
+                        "actor_customer_id",
+                        UUID.class
+                )
+        );
+    }
+
+    private static OffsetDateTime toOffsetDateTime(
+            Instant instant
+    ) {
+
         return instant == null
                 ? null
                 : instant.atOffset(ZoneOffset.UTC);

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -50,8 +51,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spaflow.security.rate-limit.policies[OTP_SEND_GLOBAL_DESTINATION].limit=4",
         "spaflow.security.rate-limit.policies[OTP_SEND_GLOBAL_DESTINATION].window=PT1H"
 })
-class PublicBookingAccessRateLimitIntegrationTest
-        extends PublicBookingIntegrationTestSupport {
+@DirtiesContext(
+        classMode = DirtiesContext.ClassMode.AFTER_CLASS
+)
+class PublicBookingAccessRateLimitIntegrationTest extends PublicBookingIntegrationTestSupport {
 
     private static final String IP = "192.0.2.10";
 

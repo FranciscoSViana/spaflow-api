@@ -15,8 +15,7 @@ import static org.awaitility.Awaitility.await;
 
 public final class MailpitTestClient {
 
-    private static final Pattern OTP_PATTERN =
-            Pattern.compile("(?<![0-9])[0-9]{6}(?![0-9])");
+    private static final Pattern OTP_PATTERN = Pattern.compile("(?<![0-9])[0-9]{6}(?![0-9])");
 
     private final HttpClient client;
     private final JsonMapper mapper = new JsonMapper();

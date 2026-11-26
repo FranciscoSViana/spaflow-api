@@ -5,6 +5,7 @@ import com.spaflow.availability.application.usecase.FindAvailableSlotsUseCase;
 import com.spaflow.availability.domain.model.AvailableSlot;
 import com.spaflow.booking.application.port.out.BookingPolicyRepositoryPort;
 import com.spaflow.booking.application.port.out.BookingRepositoryPort;
+import com.spaflow.booking.application.service.BookingRescheduleService;
 import com.spaflow.booking.domain.exception.BookingConflictException;
 import com.spaflow.booking.domain.exception.BookingNotFoundException;
 import com.spaflow.booking.domain.model.Booking;
@@ -76,15 +77,22 @@ class RescheduleBookingUseCaseTest {
 
     @BeforeEach
     void setUp() {
+
+        BookingRescheduleService rescheduleService =
+                new BookingRescheduleService(
+                        repository,
+                        findAvailableSlots,
+                        timezonePort,
+                        historyUseCase,
+                        expireProfessionalPendingBookings
+                );
+
         useCase = new RescheduleBookingUseCase(
                 repository,
-                findAvailableSlots,
-                timezonePort,
-                historyUseCase,
-                clock,
-                expireProfessionalPendingBookings,
                 bookingPolicyRepository,
-                overrideAuditUseCase
+                rescheduleService,
+                overrideAuditUseCase,
+                clock
         );
     }
 

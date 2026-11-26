@@ -19,14 +19,11 @@ import static org.mockito.Mockito.*;
 
 class SmtpEmailOtpSenderTest {
 
-    private static final String FROM =
-            "no-reply@spaflow.local";
+    private static final String FROM = "no-reply@spaflow.local";
 
-    private static final String EMAIL =
-            "cliente@example.com";
+    private static final String EMAIL = "cliente@example.com";
 
-    private static final String CODE =
-            "123456";
+    private static final String CODE = "123456";
 
     private JavaMailSender mailSender;
 

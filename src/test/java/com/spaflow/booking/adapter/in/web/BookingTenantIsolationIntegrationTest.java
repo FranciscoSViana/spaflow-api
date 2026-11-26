@@ -3,6 +3,7 @@ package com.spaflow.booking.adapter.in.web;
 import com.spaflow.booking.application.port.out.BookingRepositoryPort;
 import com.spaflow.booking.domain.model.Booking;
 import com.spaflow.booking.domain.model.BookingStatus;
+import com.spaflow.support.TestSecurityProperties;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -10,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -36,6 +38,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Testcontainers
 @SpringBootTest(properties = "spaflow.booking.expiration.enabled=false")
 @AutoConfigureMockMvc
+@DirtiesContext(
+        classMode = DirtiesContext.ClassMode.AFTER_CLASS
+)
 class BookingTenantIsolationIntegrationTest {
 
     @Container
@@ -46,6 +51,8 @@ class BookingTenantIsolationIntegrationTest {
         registry.add("spring.datasource.url", postgres::getJdbcUrl);
         registry.add("spring.datasource.username", postgres::getUsername);
         registry.add("spring.datasource.password", postgres::getPassword);
+
+        TestSecurityProperties.register(registry);
     }
 
     @Autowired

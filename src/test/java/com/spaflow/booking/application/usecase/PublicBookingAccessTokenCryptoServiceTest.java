@@ -10,8 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class PublicBookingAccessTokenCryptoServiceTest {
 
-    private final PublicBookingAccessTokenCryptoService crypto =
-            new PublicBookingAccessTokenCryptoService();
+    private final PublicBookingAccessTokenCryptoService crypto = new PublicBookingAccessTokenCryptoService();
 
     @Test
     void shouldGenerateValidToken() {

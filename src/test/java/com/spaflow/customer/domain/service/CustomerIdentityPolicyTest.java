@@ -12,8 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class CustomerIdentityPolicyTest {
 
-    private final CustomerIdentityPolicy policy =
-            new CustomerIdentityPolicy();
+    private final CustomerIdentityPolicy policy = new CustomerIdentityPolicy();
 
     private final UUID customerA = UUID.randomUUID();
 

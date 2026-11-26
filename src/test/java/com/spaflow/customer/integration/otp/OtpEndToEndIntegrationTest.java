@@ -22,8 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DirtiesContext(
         classMode = DirtiesContext.ClassMode.AFTER_CLASS
 )
-class OtpEndToEndIntegrationTest
-        extends OtpIntegrationTestSupport {
+class OtpEndToEndIntegrationTest extends OtpIntegrationTestSupport {
 
     // CT01 — Solicitação OTP por e-mail
 

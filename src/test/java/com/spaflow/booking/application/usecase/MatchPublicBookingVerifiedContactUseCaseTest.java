@@ -27,11 +27,9 @@ class MatchPublicBookingVerifiedContactUseCaseTest {
     private final UUID tenantId = UUID.randomUUID();
     private final UUID bookingId = UUID.randomUUID();
 
-    private static final String EMAIL =
-            "cliente@example.com";
+    private static final String EMAIL = "cliente@example.com";
 
-    private static final String PHONE =
-            "+5511999999999";
+    private static final String PHONE = "+5511999999999";
 
     @BeforeEach
     void setUp() {

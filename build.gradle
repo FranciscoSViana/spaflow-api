@@ -1,4 +1,3 @@
-
 plugins {
     id 'java'
     id 'org.springframework.boot' version '4.1.2'
@@ -18,6 +17,11 @@ java {
 repositories {
     mavenCentral()
 }
+
+// Sobrescritas de segurança do BOM do Spring Boot.
+// CVE-2026-110879
+ext['jackson-2-bom.version'] = '2.21.8'
+ext['jackson-bom.version'] = '3.1.8'
 
 dependencyManagement {
     imports {
@@ -41,8 +45,8 @@ dependencies {
     // OAuth2 Resource Server e JWT
     implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'
 
-    // Criptografia
-    implementation 'org.bouncycastle:bcprov-jdk18on:1.82'
+    // Criptografia - atualização de segurança
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.87'
 
     // PostgreSQL e Flyway
     implementation 'org.flywaydb:flyway-database-postgresql'
@@ -72,6 +76,25 @@ dependencies {
 }
 
 // Todos os testes em src/test/java
-tasks.named('test', Test) {
+tasks.named('test') {
     useJUnitPlatform()
+
+    systemProperty 'spring.profiles.active', 'test'
+}
+
+tasks.withType(Test).configureEach {
+
+    doFirst {
+
+        byte[] rateLimitSecret = new byte[32]
+
+        new java.security.SecureRandom()
+                .nextBytes(rateLimitSecret)
+
+        systemProperty(
+                'spaflow.security.rate-limit.hmac-secret-base64',
+                java.util.Base64.getEncoder()
+                        .encodeToString(rateLimitSecret)
+        )
+    }
 }

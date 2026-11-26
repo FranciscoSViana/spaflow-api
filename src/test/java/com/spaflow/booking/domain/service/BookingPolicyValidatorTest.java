@@ -14,8 +14,7 @@ class BookingPolicyValidatorTest {
 
     private final BookingPolicy policy = BookingPolicy.defaults();
 
-    private final Instant now =
-            Instant.parse("2026-11-23T12:00:00Z");
+    private final Instant now = Instant.parse("2026-11-23T12:00:00Z");
 
     @Test
     void shouldAcceptBookingWithinAllowedWindow() {

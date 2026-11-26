@@ -6,6 +6,7 @@ import com.spaflow.booking.adapter.in.web.PublicBookingManagementController;
 import com.spaflow.booking.application.usecase.CancelPublicBookingUseCase;
 import com.spaflow.booking.application.usecase.CreatePublicBookingUseCase;
 import com.spaflow.booking.application.usecase.GetPublicBookingUseCase;
+import com.spaflow.booking.application.usecase.ReschedulePublicBookingUseCase;
 import com.spaflow.booking.domain.model.Booking;
 import com.spaflow.booking.domain.model.BookingStatus;
 import com.spaflow.booking.domain.model.PublicBookingActions;
@@ -66,6 +67,8 @@ class SecurityConfigTest {
 
     private CancelPublicBookingUseCase cancelPublicBookingUseCase;
 
+    private ReschedulePublicBookingUseCase reschedulePublicBookingUseCase;
+
     @AfterEach
     void tearDown() {
         if (context != null) {
@@ -79,23 +82,17 @@ class SecurityConfigTest {
         context = new AnnotationConfigWebApplicationContext();
         context.setServletContext(new MockServletContext());
 
-        context.register(
-                TestSecurityConfiguration.class
-        );
+        context.register(TestSecurityConfiguration.class);
 
         context.refresh();
 
-        IssueLoginSessionUseCase loginUseCase =
-                mock(IssueLoginSessionUseCase.class);
+        IssueLoginSessionUseCase loginUseCase = mock(IssueLoginSessionUseCase.class);
 
-        RotateRefreshTokenUseCase rotateUseCase =
-                mock(RotateRefreshTokenUseCase.class);
+        RotateRefreshTokenUseCase rotateUseCase = mock(RotateRefreshTokenUseCase.class);
 
-        RevokeRefreshSessionUseCase revokeUseCase =
-                mock(RevokeRefreshSessionUseCase.class);
+        RevokeRefreshSessionUseCase revokeUseCase = mock(RevokeRefreshSessionUseCase.class);
 
-        AccessTokenPort accessTokenPort =
-                mock(AccessTokenPort.class);
+        AccessTokenPort accessTokenPort = mock(AccessTokenPort.class);
 
         AuthController authController =
                 new AuthController(
@@ -111,37 +108,30 @@ class SecurityConfigTest {
                         FilterChainProxy.class
                 );
 
-        verificationService = mock(
-                PublicCustomerVerificationService.class
-        );
+        verificationService = mock(PublicCustomerVerificationService.class);
 
         PublicCustomerVerificationController verificationController =
-                new PublicCustomerVerificationController(
-                        verificationService
-                );
+                new PublicCustomerVerificationController(verificationService);
 
-        publicBookingUseCase = mock(
-                CreatePublicBookingUseCase.class
-        );
+        publicBookingUseCase = mock(CreatePublicBookingUseCase.class);
 
         PublicBookingController publicBookingController =
                 new PublicBookingController(
                         publicBookingUseCase
                 );
 
-        getPublicBookingUseCase = mock(
-                GetPublicBookingUseCase.class
-        );
+        getPublicBookingUseCase = mock(GetPublicBookingUseCase.class);
 
-        cancelPublicBookingUseCase = mock(
-                CancelPublicBookingUseCase.class
-        );
+        cancelPublicBookingUseCase = mock(CancelPublicBookingUseCase.class);
+
+        reschedulePublicBookingUseCase = mock(ReschedulePublicBookingUseCase.class);
 
         PublicBookingManagementController managementController =
                 new PublicBookingManagementController(
                         getPublicBookingUseCase,
                         cancelPublicBookingUseCase,
-                        new PublicBookingBearerTokenResolver()
+                        new PublicBookingBearerTokenResolver(),
+                        reschedulePublicBookingUseCase
                 );
 
         mockMvc = MockMvcBuilders
@@ -687,7 +677,7 @@ class SecurityConfigTest {
     }
 
     @Test
-    void shouldRejectPublicCancellationBeforeImplementation()
+    void shouldRejectPublicCancellationWithoutCredential()
             throws Exception {
 
         mockMvc.perform(
@@ -699,7 +689,205 @@ class SecurityConfigTest {
                 )
                 .andExpect(status().isUnauthorized());
 
-        verifyNoInteractions(getPublicBookingUseCase);
+        verifyNoInteractions(cancelPublicBookingUseCase);
+
+        verifyNoInteractions(
+                context.getBean(JwtDecoder.class)
+        );
+    }
+
+    @Test
+    void shouldRejectPublicRescheduleWithoutCredential()
+            throws Exception {
+
+        mockMvc.perform(
+                        post(
+                                "/api/v1/public/spa-da-lu/bookings/"
+                                        + UUID.randomUUID()
+                                        + "/reschedule"
+                        )
+                                .header(
+                                        "Idempotency-Key",
+                                        UUID.randomUUID().toString()
+                                )
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "expectedStart": "2026-12-10T14:00:00Z",
+                                            "start": "2026-12-10T16:00:00Z"
+                                        }
+                                        """)
+                )
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(reschedulePublicBookingUseCase);
+
+        verifyNoInteractions(
+                context.getBean(JwtDecoder.class)
+        );
+    }
+
+    @Test
+    void shouldRejectJwtOnPublicRescheduleRoute()
+            throws Exception {
+
+        mockMvc.perform(
+                        post(
+                                "/api/v1/public/spa-da-lu/bookings/"
+                                        + UUID.randomUUID()
+                                        + "/reschedule"
+                        )
+                                .header(
+                                        HttpHeaders.AUTHORIZATION,
+                                        "Bearer header.payload.signature"
+                                )
+                                .header(
+                                        "Idempotency-Key",
+                                        UUID.randomUUID().toString()
+                                )
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "expectedStart": "2026-12-10T14:00:00Z",
+                                            "start": "2026-12-10T16:00:00Z"
+                                        }
+                                        """)
+                )
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(reschedulePublicBookingUseCase);
+
+        verifyNoInteractions(
+                context.getBean(JwtDecoder.class)
+        );
+    }
+
+    @Test
+    void shouldRejectPublicRescheduleWithoutIdempotencyKey()
+            throws Exception {
+
+        mockMvc.perform(
+                        post(
+                                "/api/v1/public/spa-da-lu/bookings/"
+                                        + UUID.randomUUID()
+                                        + "/reschedule"
+                        )
+                                .header(
+                                        HttpHeaders.AUTHORIZATION,
+                                        "Bearer " + "A".repeat(43)
+                                )
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "expectedStart": "2026-12-10T14:00:00Z",
+                                            "start": "2026-12-10T16:00:00Z"
+                                        }
+                                        """)
+                )
+                .andExpect(status().isBadRequest());
+
+        verifyNoInteractions(reschedulePublicBookingUseCase);
+
+        verifyNoInteractions(
+                context.getBean(JwtDecoder.class)
+        );
+    }
+
+    @Test
+    void shouldAllowOpaqueBearerOnPublicRescheduleRoute()
+            throws Exception {
+
+        UUID bookingId = UUID.randomUUID();
+
+        UUID key = UUID.randomUUID();
+
+        String token = "A".repeat(43);
+
+        Instant expectedStart =
+                Instant.parse("2026-12-10T14:00:00Z");
+
+        Instant newStart =
+                Instant.parse("2026-12-10T16:00:00Z");
+
+        Instant newEnd = newStart.plusSeconds(3600);
+
+        String reason = "Alteração de horário";
+
+        when(reschedulePublicBookingUseCase.execute(
+                "spa-da-lu",
+                bookingId,
+                token,
+                key,
+                expectedStart,
+                newStart,
+                reason
+        )).thenReturn(
+                new ReschedulePublicBookingUseCase.Result(
+                        bookingId,
+                        newStart,
+                        newEnd,
+                        BookingStatus.CONFIRMED,
+                        new PublicBookingActions(true, true),
+                        false
+                )
+        );
+
+        mockMvc.perform(
+                        post(
+                                "/api/v1/public/spa-da-lu/bookings/"
+                                        + bookingId
+                                        + "/reschedule"
+                        )
+                                .header(
+                                        HttpHeaders.AUTHORIZATION,
+                                        "Bearer " + token
+                                )
+                                .header(
+                                        "Idempotency-Key",
+                                        key.toString()
+                                )
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {
+                                            "expectedStart": "%s",
+                                            "start": "%s",
+                                            "reason": "%s"
+                                        }
+                                        """.formatted(
+                                        expectedStart,
+                                        newStart,
+                                        reason
+                                ))
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.bookingId")
+                        .value(bookingId.toString()))
+                .andExpect(jsonPath("$.status")
+                        .value("CONFIRMED"))
+                .andExpect(jsonPath("$.replayed")
+                        .value(false))
+                .andExpect(jsonPath("$.actions.canCancel")
+                        .value(true))
+                .andExpect(jsonPath("$.actions.canReschedule")
+                        .value(true))
+                .andExpect(header().string(
+                        "Cache-Control",
+                        "no-store"
+                ));
+
+        verify(reschedulePublicBookingUseCase).execute(
+                "spa-da-lu",
+                bookingId,
+                token,
+                key,
+                expectedStart,
+                newStart,
+                reason
+        );
+
+        verifyNoInteractions(
+                context.getBean(JwtDecoder.class)
+        );
     }
 
     @Configuration

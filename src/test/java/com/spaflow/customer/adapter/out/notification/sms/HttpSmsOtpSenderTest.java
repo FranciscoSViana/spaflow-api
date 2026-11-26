@@ -24,20 +24,15 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 class HttpSmsOtpSenderTest {
 
-    private static final String BASE_URL =
-            "http://127.0.0.1:8091";
+    private static final String BASE_URL = "http://127.0.0.1:8091";
 
-    private static final String ENDPOINT =
-            BASE_URL + "/v1/messages";
+    private static final String ENDPOINT = BASE_URL + "/v1/messages";
 
-    private static final String PHONE =
-            "+5511999999999";
+    private static final String PHONE = "+5511999999999";
 
-    private static final String CODE =
-            "123456";
+    private static final String CODE = "123456";
 
-    private static final String TOKEN =
-            "test-token";
+    private static final String TOKEN = "test-token";
 
     private MockRestServiceServer server;
 

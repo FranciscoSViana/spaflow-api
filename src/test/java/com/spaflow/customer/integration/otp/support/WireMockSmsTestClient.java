@@ -16,11 +16,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 public final class WireMockSmsTestClient {
 
-    private static final String MESSAGES_PATH =
-            "/v1/messages";
+    private static final String MESSAGES_PATH = "/v1/messages";
 
-    private static final Pattern OTP_PATTERN =
-            Pattern.compile("(?<![0-9])[0-9]{6}(?![0-9])");
+    private static final Pattern OTP_PATTERN = Pattern.compile("(?<![0-9])[0-9]{6}(?![0-9])");
 
     private final HttpClient client;
     private final JsonMapper mapper = new JsonMapper();

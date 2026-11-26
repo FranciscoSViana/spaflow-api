@@ -52,7 +52,7 @@ class RateLimitServiceTest {
                 // Criação pública de agendamento
                 "PUBLIC_BOOKING_CREATE_IP",
 
-                // Recuperação de acesso ao agendamento
+                // Recuperação e consulta de agendamento
                 "BOOKING_ACCESS_READ_IP",
                 "BOOKING_ACCESS_READ_BOOKING",
                 "BOOKING_ACCESS_START_IP",
@@ -72,23 +72,43 @@ class RateLimitServiceTest {
                             Duration.ofMinutes(10)
                     )
             );
-
-            policies.put(
-                    "BOOKING_ACCESS_CANCEL_IP",
-                    new RateLimitProperties.Rule(
-                            10,
-                            Duration.ofMinutes(10)
-                    )
-            );
-
-            policies.put(
-                    "BOOKING_ACCESS_CANCEL_BOOKING",
-                    new RateLimitProperties.Rule(
-                            5,
-                            Duration.ofMinutes(15)
-                    )
-            );
         }
+
+        // Cancelamento público por IP
+        policies.put(
+                "BOOKING_ACCESS_CANCEL_IP",
+                new RateLimitProperties.Rule(
+                        10,
+                        Duration.ofMinutes(10)
+                )
+        );
+
+        // Cancelamento público por agendamento
+        policies.put(
+                "BOOKING_ACCESS_CANCEL_BOOKING",
+                new RateLimitProperties.Rule(
+                        5,
+                        Duration.ofMinutes(15)
+                )
+        );
+
+        // Reagendamento público por IP
+        policies.put(
+                "BOOKING_ACCESS_RESCHEDULE_IP",
+                new RateLimitProperties.Rule(
+                        10,
+                        Duration.ofMinutes(10)
+                )
+        );
+
+        // Reagendamento público por agendamento
+        policies.put(
+                "BOOKING_ACCESS_RESCHEDULE_BOOKING",
+                new RateLimitProperties.Rule(
+                        5,
+                        Duration.ofMinutes(15)
+                )
+        );
 
         var properties = new RateLimitProperties(
                 Base64.getEncoder()

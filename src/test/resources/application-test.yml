@@ -1,0 +1,15 @@
+spaflow:
+  booking:
+    expiration:
+      enabled: false
+
+  public-booking:
+    verification:
+      outbox:
+        enabled: false
+        scheduler-enabled: false
+
+  security:
+    rate-limit:
+      cleanup:
+        enabled: false

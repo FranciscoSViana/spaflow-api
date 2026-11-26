@@ -17,8 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class SmtpFailureClassifierTest {
 
-    private final SmtpFailureClassifier classifier =
-            new SmtpFailureClassifier();
+    private final SmtpFailureClassifier classifier = new SmtpFailureClassifier();
 
     @Test
     void shouldClassifyAuthenticationFailureAsPermanent() {

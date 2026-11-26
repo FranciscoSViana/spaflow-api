@@ -7,8 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class OtpSmsTemplateTest {
 
-    private final OtpSmsTemplate template =
-            new OtpSmsTemplate();
+    private final OtpSmsTemplate template = new OtpSmsTemplate();
 
     @Test
     void shouldGenerateOtpMessage() {

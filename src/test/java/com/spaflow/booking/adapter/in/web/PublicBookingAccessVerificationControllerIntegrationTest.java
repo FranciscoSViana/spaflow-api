@@ -16,8 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-class PublicBookingAccessVerificationControllerIntegrationTest
-        extends PublicBookingIntegrationTestSupport {
+class PublicBookingAccessVerificationControllerIntegrationTest extends PublicBookingIntegrationTestSupport {
 
     @Autowired
     private OtpPayloadCryptoService payloadCrypto;

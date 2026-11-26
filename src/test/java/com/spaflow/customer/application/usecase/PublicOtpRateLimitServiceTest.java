@@ -14,17 +14,13 @@ import static org.mockito.Mockito.*;
 
 class PublicOtpRateLimitServiceTest {
 
-    private static final UUID TENANT_ID =
-            UUID.randomUUID();
+    private static final UUID TENANT_ID = UUID.randomUUID();
 
-    private static final UUID VERIFICATION_ID =
-            UUID.randomUUID();
+    private static final UUID VERIFICATION_ID = UUID.randomUUID();
 
-    private static final String EMAIL =
-            "cliente@example.com";
+    private static final String EMAIL = "cliente@example.com";
 
-    private static final String PHONE =
-            "+5511999999999";
+    private static final String PHONE = "+5511999999999";
 
     private RateLimitService rateLimitService;
 

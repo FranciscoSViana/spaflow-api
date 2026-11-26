@@ -27,16 +27,13 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class OtpNotificationWorkerTest {
 
-    private static final Duration LEASE =
-            Duration.ofSeconds(30);
+    private static final Duration LEASE = Duration.ofSeconds(30);
 
     private static final String CODE = "123456";
 
-    private static final String EMAIL =
-            "cliente@example.com";
+    private static final String EMAIL = "cliente@example.com";
 
-    private static final String PHONE =
-            "+5511999999999";
+    private static final String PHONE = "+5511999999999";
 
     @Mock
     private OtpNotificationDispatchPort dispatch;

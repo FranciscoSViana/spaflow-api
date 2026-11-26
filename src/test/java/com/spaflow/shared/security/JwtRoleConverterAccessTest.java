@@ -9,8 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JwtRoleConverterAccessTest {
 
-    private final JwtRoleConverter converter =
-            new JwtRoleConverter();
+    private final JwtRoleConverter converter = new JwtRoleConverter();
 
     private Jwt token(String role) {
 

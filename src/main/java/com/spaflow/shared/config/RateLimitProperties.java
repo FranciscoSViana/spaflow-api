@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 
 @ConfigurationProperties(prefix = "spaflow.security.rate-limit")
 public record RateLimitProperties(
@@ -39,7 +40,9 @@ public record RateLimitProperties(
                     "BOOKING_ACCESS_START_BOOKING",
                     "BOOKING_ACCESS_VERIFY_CHALLENGE",
                     "BOOKING_ACCESS_RESEND_CHALLENGE",
-                    "BOOKING_ACCESS_SEND_TENANT_DESTINATION"
+                    "BOOKING_ACCESS_SEND_TENANT_DESTINATION",
+                    "BOOKING_ACCESS_RESCHEDULE_IP",
+                    "BOOKING_ACCESS_RESCHEDULE_BOOKING"
             );
 
     public RateLimitProperties {
@@ -48,10 +51,15 @@ public record RateLimitProperties(
 
         policies = Map.copyOf(policies);
 
-        if (!policies.keySet().containsAll(REQUIRED_POLICIES)) {
+        var missingPolicies = new TreeSet<>(REQUIRED_POLICIES);
+
+        missingPolicies.removeAll(policies.keySet());
+
+        if (!missingPolicies.isEmpty()) {
 
             throw new IllegalArgumentException(
-                    "Políticas obrigatórias de rate limiting ausentes."
+                    "Políticas obrigatórias de rate limiting ausentes: "
+                            + missingPolicies
             );
         }
 

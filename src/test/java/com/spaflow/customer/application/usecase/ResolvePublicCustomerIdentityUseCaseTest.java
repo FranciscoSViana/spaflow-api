@@ -26,11 +26,9 @@ class ResolvePublicCustomerIdentityUseCaseTest {
 
     private final UUID customerId = UUID.randomUUID();
 
-    private static final String EMAIL =
-            "cliente@example.com";
+    private static final String EMAIL = "cliente@example.com";
 
-    private static final String PHONE =
-            "+5511999990001";
+    private static final String PHONE = "+5511999990001";
 
     @BeforeEach
     void setUp() {

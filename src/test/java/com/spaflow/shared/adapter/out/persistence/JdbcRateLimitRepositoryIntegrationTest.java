@@ -3,6 +3,7 @@ package com.spaflow.shared.adapter.out.persistence;
 import com.spaflow.shared.application.port.out.RateLimitRepositoryPort;
 import com.spaflow.shared.domain.ratelimit.RateLimitDecision;
 import com.spaflow.shared.domain.ratelimit.RateLimitPolicy;
+import com.spaflow.support.TestSecurityProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,8 +41,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class JdbcRateLimitRepositoryIntegrationTest {
 
     @Container
-    static final PostgreSQLContainer<?> POSTGRES =
-            new PostgreSQLContainer<>("postgres:17-alpine");
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
 
     private static final String SUBJECT = "a".repeat(64);
 
@@ -53,9 +53,7 @@ class JdbcRateLimitRepositoryIntegrationTest {
             );
 
     @DynamicPropertySource
-    static void properties(
-            DynamicPropertyRegistry registry
-    ) {
+    static void properties(DynamicPropertyRegistry registry) {
 
         registry.add(
                 "spring.datasource.url",
@@ -71,6 +69,8 @@ class JdbcRateLimitRepositoryIntegrationTest {
                 "spring.datasource.password",
                 POSTGRES::getPassword
         );
+
+        TestSecurityProperties.register(registry);
     }
 
     @Autowired

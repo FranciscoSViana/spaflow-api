@@ -7,8 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class OtpEmailTemplateTest {
 
-    private final OtpEmailTemplate template =
-            new OtpEmailTemplate();
+    private final OtpEmailTemplate template = new OtpEmailTemplate();
 
     @Test
     void shouldGenerateSubject() {

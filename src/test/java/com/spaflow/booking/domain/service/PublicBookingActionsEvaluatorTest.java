@@ -16,11 +16,9 @@ import static org.mockito.Mockito.when;
 
 class PublicBookingActionsEvaluatorTest {
 
-    private static final Instant NOW =
-            Instant.parse("2026-11-25T12:00:00Z");
+    private static final Instant NOW = Instant.parse("2026-11-25T12:00:00Z");
 
-    private final BookingPolicy policy =
-            BookingPolicy.defaults();
+    private final BookingPolicy policy = BookingPolicy.defaults();
 
     @Test
     void shouldAllowBothActionsWithSufficientNotice() {

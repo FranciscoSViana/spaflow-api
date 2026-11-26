@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
+import org.springframework.test.annotation.DirtiesContext;
 
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -21,19 +22,18 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 @DisplayName("SMTP OTP - Resilience Integration Tests")
 @Timeout(value = 20, unit = TimeUnit.SECONDS)
+@DirtiesContext(
+        classMode = DirtiesContext.ClassMode.AFTER_CLASS
+)
 class SmtpEmailOtpSenderResilienceIntegrationTest {
 
-    private static final String HOST =
-            "127.0.0.1";
+    private static final String HOST = "127.0.0.1";
 
-    private static final String FROM =
-            "no-reply@spaflow.local";
+    private static final String FROM = "no-reply@spaflow.local";
 
-    private static final String DESTINATION =
-            "cliente@example.com";
+    private static final String DESTINATION = "cliente@example.com";
 
-    private static final String CODE =
-            "123456";
+    private static final String CODE = "123456";
 
     // CT01
 

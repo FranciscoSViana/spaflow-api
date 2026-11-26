@@ -19,8 +19,7 @@ import static org.mockito.Mockito.*;
 
 class AuthorizePublicBookingAccessUseCaseTest {
 
-    private static final Instant NOW =
-            Instant.parse("2026-11-25T15:00:00Z");
+    private static final Instant NOW = Instant.parse("2026-11-25T15:00:00Z");
 
     private final UUID tenantId = UUID.randomUUID();
 

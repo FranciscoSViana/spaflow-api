@@ -40,18 +40,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class PublicOtpRateLimitHttpIntegrationTest {
 
-    private static final String PREFIX =
-            "spaflow.security.rate-limit.";
+    private static final String PREFIX = "spaflow.security.rate-limit.";
 
-    private static final String BASE_URL =
-            "/api/v1/public/rate-limit-test/customer-verifications";
+    private static final String BASE_URL = "/api/v1/public/rate-limit-test/customer-verifications";
 
-    private static final String TEST_KEY =
-            Base64.getEncoder().encodeToString(new byte[32]);
+    private static final String TEST_KEY = Base64.getEncoder().encodeToString(new byte[32]);
 
     @Container
-    static final PostgreSQLContainer<?> postgres =
-            new PostgreSQLContainer<>("postgres:17-alpine");
+    static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:17-alpine");
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {

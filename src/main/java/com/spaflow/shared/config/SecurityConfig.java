@@ -34,9 +34,7 @@ public class SecurityConfig {
 
     @Bean
     @Order(1)
-    SecurityFilterChain authSecurityFilterChain(
-            HttpSecurity http
-    ) throws Exception {
+    SecurityFilterChain authSecurityFilterChain(HttpSecurity http) throws Exception {
 
         http
                 .securityMatcher("/api/v1/auth/**")
@@ -102,9 +100,7 @@ public class SecurityConfig {
 
     @Bean
     @Order(2)
-    SecurityFilterChain publicBookingManagementSecurityFilterChain(
-            HttpSecurity http
-    ) throws Exception {
+    SecurityFilterChain publicBookingManagementSecurityFilterChain(HttpSecurity http) throws Exception {
 
         var builder = PathPatternRequestMatcher.withDefaults();
 
@@ -118,6 +114,11 @@ public class SecurityConfig {
                 builder.matcher(
                         HttpMethod.POST,
                         "/api/v1/public/*/bookings/*/cancel"
+                ),
+
+                builder.matcher(
+                        HttpMethod.POST,
+                        "/api/v1/public/*/bookings/*/reschedule"
                 )
         );
 

@@ -8,11 +8,9 @@ import java.util.List;
 
 public final class RateLimitTestSupport {
 
-    private static final String PREFIX =
-            "spaflow.security.rate-limit.";
+    private static final String PREFIX = "spaflow.security.rate-limit.";
 
-    private static final String HMAC_KEY =
-            generateKey();
+    private static final String HMAC_KEY = generateKey();
 
     private static final List<String> POLICIES = List.of(
             "OTP_START_IP",

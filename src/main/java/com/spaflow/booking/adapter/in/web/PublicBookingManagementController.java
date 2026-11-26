@@ -2,8 +2,11 @@ package com.spaflow.booking.adapter.in.web;
 
 import com.spaflow.booking.adapter.in.web.dto.CancelPublicBookingRequest;
 import com.spaflow.booking.adapter.in.web.dto.PublicBookingManagementResponse;
+import com.spaflow.booking.adapter.in.web.dto.ReschedulePublicBookingRequest;
+import com.spaflow.booking.adapter.in.web.dto.ReschedulePublicBookingResponse;
 import com.spaflow.booking.application.usecase.CancelPublicBookingUseCase;
 import com.spaflow.booking.application.usecase.GetPublicBookingUseCase;
+import com.spaflow.booking.application.usecase.ReschedulePublicBookingUseCase;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
@@ -22,15 +25,19 @@ public class PublicBookingManagementController {
 
     private final PublicBookingBearerTokenResolver tokenResolver;
 
+    private final ReschedulePublicBookingUseCase rescheduleBooking;
+
     public PublicBookingManagementController(
             GetPublicBookingUseCase getBooking,
             CancelPublicBookingUseCase cancelBooking,
-            PublicBookingBearerTokenResolver tokenResolver
+            PublicBookingBearerTokenResolver tokenResolver,
+            ReschedulePublicBookingUseCase rescheduleBooking
     ) {
 
         this.getBooking = getBooking;
         this.cancelBooking = cancelBooking;
         this.tokenResolver = tokenResolver;
+        this.rescheduleBooking = rescheduleBooking;
     }
 
     @GetMapping
@@ -76,5 +83,43 @@ public class PublicBookingManagementController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(result);
+    }
+
+    @PostMapping("/reschedule")
+    public ResponseEntity<ReschedulePublicBookingResponse> reschedule(
+
+            @PathVariable String slug,
+
+            @PathVariable UUID bookingId,
+
+            @RequestHeader("Idempotency-Key")
+            UUID idempotencyKey,
+
+            @Valid
+            @RequestBody
+            ReschedulePublicBookingRequest body,
+
+            HttpServletRequest request
+
+    ) {
+
+        String rawToken = tokenResolver.resolve(request);
+
+        var result = rescheduleBooking.execute(
+                slug,
+                bookingId,
+                rawToken,
+                idempotencyKey,
+                body.expectedStart(),
+                body.start(),
+                body.reason()
+        );
+
+        return ResponseEntity
+                .ok()
+                .cacheControl(CacheControl.noStore())
+                .body(
+                        ReschedulePublicBookingResponse.from(result)
+                );
     }
 }

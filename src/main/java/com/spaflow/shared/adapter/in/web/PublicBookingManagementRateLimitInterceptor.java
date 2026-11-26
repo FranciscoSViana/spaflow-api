@@ -11,8 +11,7 @@ import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerInterceptor;
 
 @Component
-public class PublicBookingManagementRateLimitInterceptor
-        implements HandlerInterceptor {
+public class PublicBookingManagementRateLimitInterceptor implements HandlerInterceptor {
 
     private final RateLimitService rateLimit;
 
@@ -58,6 +57,8 @@ public class PublicBookingManagementRateLimitInterceptor
             case "cancel" -> "POST".equals(request.getMethod())
                     ? "BOOKING_ACCESS_CANCEL_IP"
                     : null;
+
+            case "reschedule" -> "BOOKING_ACCESS_RESCHEDULE_IP";
 
             default -> null;
         };

@@ -23,14 +23,11 @@ import static org.awaitility.Awaitility.await;
 @DirtiesContext(
         classMode = DirtiesContext.ClassMode.AFTER_CLASS
 )
-class OtpSchedulerIntegrationTest
-        extends OtpIntegrationTestSupport {
+class OtpSchedulerIntegrationTest extends OtpIntegrationTestSupport {
 
-    private static final Duration TIMEOUT =
-            Duration.ofSeconds(20);
+    private static final Duration TIMEOUT = Duration.ofSeconds(20);
 
-    private static final Duration POLL_INTERVAL =
-            Duration.ofMillis(250);
+    private static final Duration POLL_INTERVAL = Duration.ofMillis(250);
 
     // CT01 — Envio automático por e-mail
 

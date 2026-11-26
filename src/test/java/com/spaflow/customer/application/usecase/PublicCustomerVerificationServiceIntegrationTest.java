@@ -11,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -40,6 +41,9 @@ import static org.mockito.Mockito.*;
         "spaflow.public-booking.verification.otp-ttl=PT5M",
         "spaflow.public-booking.verification.token-ttl=PT10M"
 })
+@DirtiesContext(
+        classMode = DirtiesContext.ClassMode.AFTER_CLASS
+)
 class PublicCustomerVerificationServiceIntegrationTest {
 
     private static final String SLUG = "spa-atomicidade";
@@ -49,8 +53,7 @@ class PublicCustomerVerificationServiceIntegrationTest {
     private static final String PHONE = "+5511999999999";
 
     @Container
-    static final PostgreSQLContainer<?> POSTGRES =
-            new PostgreSQLContainer<>("postgres:17-alpine");
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {

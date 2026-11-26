@@ -23,8 +23,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-class JdbcPublicBookingAccessTokenRepositoryAdapterIntegrationTest
-        extends PublicBookingIntegrationTestSupport {
+class JdbcPublicBookingAccessTokenRepositoryAdapterIntegrationTest extends PublicBookingIntegrationTestSupport {
 
     @Autowired
     private PublicBookingAccessTokenRepositoryPort repository;

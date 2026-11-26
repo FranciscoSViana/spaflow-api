@@ -17,8 +17,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class SmsFailureClassifierTest {
 
-    private final SmsFailureClassifier classifier =
-            new SmsFailureClassifier();
+    private final SmsFailureClassifier classifier = new SmsFailureClassifier();
 
     @ParameterizedTest
     @CsvSource({

@@ -48,14 +48,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 public abstract class PublicBookingIntegrationTestSupport {
 
     @Container
-    protected static final PostgreSQLContainer<?> POSTGRES =
-            new PostgreSQLContainer<>("postgres:17-alpine");
+    protected static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
 
-    protected static final ZoneId ZONE =
-            ZoneId.of("America/Sao_Paulo");
+    protected static final ZoneId ZONE = ZoneId.of("America/Sao_Paulo");
 
-    private static final SecureRandom RANDOM =
-            new SecureRandom();
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     private static final String OTP_KEY = generateKey();
     private static final String OUTBOX_KEY = generateKey();

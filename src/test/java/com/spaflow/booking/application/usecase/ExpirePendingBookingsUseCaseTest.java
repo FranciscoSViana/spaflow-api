@@ -23,8 +23,7 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class ExpirePendingBookingsUseCaseTest {
 
-    private static final Instant NOW =
-            Instant.parse("2026-11-22T12:00:00Z");
+    private static final Instant NOW = Instant.parse("2026-11-22T12:00:00Z");
 
     @Mock
     private BookingExpirationRepositoryPort repository;

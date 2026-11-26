@@ -10,8 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class PublicBookingAccessTokenTest {
 
-    private static final Instant CREATED =
-            Instant.parse("2026-11-25T15:00:00Z");
+    private static final Instant CREATED = Instant.parse("2026-11-25T15:00:00Z");
 
     private static final Instant EXPIRES =
             CREATED.plusSeconds(1800);

@@ -1,6 +1,7 @@
 package com.spaflow.booking.adapter.in.web;
 
 import com.spaflow.booking.application.port.out.BookingPolicyOverrideAuditPort;
+import com.spaflow.support.TestSecurityProperties;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -9,6 +10,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -42,6 +44,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
         properties = "spaflow.booking.expiration.enabled=false"
 )
 @AutoConfigureMockMvc
+@DirtiesContext(
+        classMode = DirtiesContext.ClassMode.AFTER_CLASS
+)
 class BookingPolicyOverrideRollbackIntegrationTest {
 
     @Container
@@ -50,18 +55,23 @@ class BookingPolicyOverrideRollbackIntegrationTest {
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
+
         registry.add(
                 "spring.datasource.url",
                 postgres::getJdbcUrl
         );
+
         registry.add(
                 "spring.datasource.username",
                 postgres::getUsername
         );
+
         registry.add(
                 "spring.datasource.password",
                 postgres::getPassword
         );
+
+        TestSecurityProperties.register(registry);
     }
 
     @Autowired

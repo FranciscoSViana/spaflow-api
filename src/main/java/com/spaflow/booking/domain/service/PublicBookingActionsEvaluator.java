@@ -20,48 +20,43 @@ public final class PublicBookingActionsEvaluator {
             Instant now,
             long rescheduleCount
     ) {
+
         Objects.requireNonNull(booking);
         Objects.requireNonNull(policy);
         Objects.requireNonNull(now);
 
         if (rescheduleCount < 0) {
+
             throw new IllegalArgumentException(
                     "Quantidade de reagendamentos inválida."
             );
         }
 
         if (!booking.status().occupiesSchedule()) {
+
             return PublicBookingActions.unavailable();
         }
 
         if (!booking.start().isAfter(now)) {
+
             return PublicBookingActions.unavailable();
         }
 
         if (booking.status() == BookingStatus.PENDING_CONFIRMATION
-                && booking.expiresAt() != null
-                && !booking.expiresAt().isAfter(now)) {
+                && (booking.expiresAt() == null
+                || !booking.expiresAt().isAfter(now))) {
 
             return PublicBookingActions.unavailable();
         }
 
-        boolean canCancel = canCancel(
-                booking,
-                policy,
-                now
-        );
-
-        boolean canReschedule =
-                rescheduleCount < policy.maximumReschedulesPerBooking()
-                        && canReschedule(
+        return new PublicBookingActions(
+                canCancel(booking, policy, now),
+                canReschedule(
                         booking,
                         policy,
-                        now
-                );
-
-        return new PublicBookingActions(
-                canCancel,
-                canReschedule
+                        now,
+                        rescheduleCount
+                )
         );
     }
 
@@ -70,9 +65,6 @@ public final class PublicBookingActionsEvaluator {
             BookingPolicy policy,
             Instant now
     ) {
-        if (!booking.status().canCancel()) {
-            return false;
-        }
 
         try {
 
@@ -94,15 +86,17 @@ public final class PublicBookingActionsEvaluator {
     private static boolean canReschedule(
             Booking booking,
             BookingPolicy policy,
-            Instant now
+            Instant now,
+            long rescheduleCount
     ) {
+
         try {
 
-            BookingPolicyValidator.validateRescheduleNotice(
+            BookingRescheduleValidator.validatePublicEligibility(
+                    booking,
                     policy,
-                    booking.start(),
                     now,
-                    false
+                    rescheduleCount
             );
 
             return true;

@@ -7,8 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ClientIpResolverTest {
 
-    private final ClientIpResolver resolver =
-            new ClientIpResolver();
+    private final ClientIpResolver resolver = new ClientIpResolver();
 
     @Test
     void shouldResolveRemoteAddress() {

@@ -9,8 +9,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class SmsRetryAfterParserTest {
 
-    private static final Instant NOW =
-            Instant.parse("2026-11-24T16:00:00Z");
+    private static final Instant NOW = Instant.parse("2026-11-24T16:00:00Z");
 
     @Test
     void shouldParseSeconds() {

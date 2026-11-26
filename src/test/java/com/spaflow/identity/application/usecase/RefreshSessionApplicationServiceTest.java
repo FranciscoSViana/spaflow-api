@@ -31,8 +31,7 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class RefreshSessionApplicationServiceTest {
 
-    private static final Instant NOW =
-            Instant.parse("2026-11-18T18:00:00Z");
+    private static final Instant NOW = Instant.parse("2026-11-18T18:00:00Z");
 
     private static final String OLD_TOKEN = "A".repeat(43);
     private static final String NEW_TOKEN = "B".repeat(43);

@@ -106,6 +106,17 @@ public class PublicBookingAccessRateLimitService {
         );
     }
 
+    public void enforceReschedule(
+            UUID tenantId,
+            UUID bookingId
+    ) {
+
+        rateLimit.enforce(
+                "BOOKING_ACCESS_RESCHEDULE_BOOKING",
+                tenantId + ":" + bookingId
+        );
+    }
+
     private String challengeSubject(
             UUID tenantId,
             UUID bookingId,

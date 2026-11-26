@@ -33,14 +33,11 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class IssueLoginSessionApplicationServiceTest {
 
-    private static final Instant NOW =
-            Instant.parse("2026-11-18T18:00:00Z");
+    private static final Instant NOW = Instant.parse("2026-11-18T18:00:00Z");
 
-    private static final String REFRESH_TOKEN =
-            "A".repeat(43);
+    private static final String REFRESH_TOKEN = "A".repeat(43);
 
-    private static final String TOKEN_HASH =
-            "a".repeat(64);
+    private static final String TOKEN_HASH = "a".repeat(64);
 
     @Mock
     private LoginUseCase loginUseCase;
