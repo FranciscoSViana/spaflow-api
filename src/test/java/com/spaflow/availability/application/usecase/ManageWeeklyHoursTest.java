@@ -44,6 +44,9 @@ class ManageWeeklyHoursTest {
     @Mock
     private WeeklyHoursBookingProtectionService bookingProtection;
 
+    @Mock
+    private TimeBlockBookingProtectionService timeBlockBookingProtection;
+
     private AvailabilityApplicationService service;
 
     private UUID tenantId;
@@ -58,7 +61,8 @@ class ManageWeeklyHoursTest {
         service = new AvailabilityApplicationService(
                 repository,
                 scheduleLock,
-                bookingProtection
+                bookingProtection,
+                timeBlockBookingProtection
         );
 
         tenantId = UUID.randomUUID();

@@ -1,5 +1,6 @@
 package com.spaflow.shared.adapter.in.web;
 
+import com.spaflow.availability.domain.exception.TimeBlockBookingConflictException;
 import com.spaflow.booking.domain.exception.BookingConflictException;
 import com.spaflow.booking.domain.exception.BookingNotFoundException;
 import com.spaflow.customer.application.exception.CustomerAlreadyExistsException;
@@ -329,6 +330,41 @@ public class GlobalExceptionHandler {
                 .header(HttpHeaders.RETRY_AFTER, "30")
                 .cacheControl(CacheControl.noStore())
                 .body(body);
+    }
+
+    @ExceptionHandler(TimeBlockBookingConflictException.class)
+    public ResponseEntity<ProblemDetail> handleTimeBlockBookingConflict(
+            TimeBlockBookingConflictException exception
+    ) {
+
+        ProblemDetail problem =
+                ProblemDetail.forStatusAndDetail(
+                        HttpStatus.CONFLICT,
+                        exception.getMessage()
+                );
+
+        problem.setTitle(
+                "Conflito de bloqueio de agenda"
+        );
+
+        problem.setProperty(
+                "code",
+                "TIME_BLOCK_BOOKING_CONFLICT"
+        );
+
+        problem.setProperty(
+                "affectedBookingCount",
+                exception.getAffectedBookingCount()
+        );
+
+        problem.setProperty(
+                "affectedBookingIds",
+                exception.getAffectedBookingIds()
+        );
+
+        return ResponseEntity
+                .status(HttpStatus.CONFLICT)
+                .body(problem);
     }
 
     private ResponseEntity<ProblemDetail> problem(

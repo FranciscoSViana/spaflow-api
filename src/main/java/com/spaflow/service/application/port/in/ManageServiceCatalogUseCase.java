@@ -26,10 +26,15 @@ public interface ManageServiceCatalogUseCase {
             String name,
             String description,
             int durationMinutes,
+            Integer bufferBeforeMinutes,
+            Integer bufferAfterMinutes,
             BigDecimal price
     );
 
-    SpaService getService(UUID tenantId, UUID serviceId);
+    SpaService getService(
+            UUID tenantId,
+            UUID serviceId
+    );
 
     Page<SpaService> listServices(
             UUID tenantId,
@@ -46,6 +51,8 @@ public interface ManageServiceCatalogUseCase {
             String name,
             String description,
             int durationMinutes,
+            Integer bufferBeforeMinutes,
+            Integer bufferAfterMinutes,
             BigDecimal price
     );
 

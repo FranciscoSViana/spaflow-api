@@ -8,6 +8,7 @@ import com.spaflow.professional.domain.model.Professional;
 import com.spaflow.professional.domain.model.ProfessionalService;
 import com.spaflow.professional.domain.model.ProfessionalStatus;
 import com.spaflow.service.application.port.out.SpaServiceRepositoryPort;
+import com.spaflow.service.domain.model.ServiceCategory;
 import com.spaflow.service.domain.model.SpaService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,22 +23,39 @@ import static org.mockito.Mockito.*;
 
 class ProfessionalApplicationServiceTest {
 
+    private static final BigDecimal SERVICE_PRICE = new BigDecimal("180.00");
+
+    private static final BigDecimal CUSTOM_PRICE = new BigDecimal("220.00");
+
     private ProfessionalRepositoryPort professionals;
     private ProfessionalServiceRepositoryPort associations;
     private SpaServiceRepositoryPort services;
+
     private ProfessionalApplicationService useCase;
 
     private UUID tenantId;
     private Professional professional;
+    private ServiceCategory category;
 
     @BeforeEach
     void setup() {
-        professionals = mock(ProfessionalRepositoryPort.class);
-        associations = mock(ProfessionalServiceRepositoryPort.class);
-        services = mock(SpaServiceRepositoryPort.class);
+
+        professionals = mock(
+                ProfessionalRepositoryPort.class
+        );
+
+        associations = mock(
+                ProfessionalServiceRepositoryPort.class
+        );
+
+        services = mock(
+                SpaServiceRepositoryPort.class
+        );
 
         useCase = new ProfessionalApplicationService(
-                professionals, associations, services
+                professionals,
+                associations,
+                services
         );
 
         tenantId = UUID.randomUUID();
@@ -49,12 +67,25 @@ class ProfessionalApplicationServiceTest {
                 "11999999999",
                 "Massoterapeuta"
         );
+
+        category = ServiceCategory.create(
+                tenantId,
+                "Massagens",
+                "Procedimentos corporais"
+        );
     }
+
+    // =========================================================
+    // CRIAÇÃO DE PROFISSIONAIS
+    // =========================================================
 
     @Test
     void shouldCreateProfessional() {
+
         when(professionals.save(any(Professional.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+                .thenAnswer(invocation ->
+                        invocation.getArgument(0)
+                );
 
         Professional result = useCase.create(
                 tenantId,
@@ -65,32 +96,58 @@ class ProfessionalApplicationServiceTest {
         );
 
         assertEquals(tenantId, result.tenantId());
-        assertEquals(ProfessionalStatus.ACTIVE, result.status());
+
+        assertEquals(
+                ProfessionalStatus.ACTIVE,
+                result.status()
+        );
+
         assertTrue(result.canReceiveAppointments());
+
+        verify(professionals).save(result);
     }
+
+    // =========================================================
+    // ISOLAMENTO ENTRE TENANTS
+    // =========================================================
 
     @Test
     void shouldNotAccessAnotherTenantProfessional() {
+
+        UUID anotherTenantId = UUID.randomUUID();
+
         when(professionals.findByIdAndTenantId(
-                professional.id(), UUID.randomUUID()
+                professional.id(),
+                anotherTenantId
         )).thenReturn(Optional.empty());
 
         assertThrows(
                 ProfessionalNotFoundException.class,
                 () -> useCase.get(
-                        UUID.randomUUID(), professional.id()
+                        anotherTenantId,
+                        professional.id()
                 )
+        );
+
+        verify(professionals).findByIdAndTenantId(
+                professional.id(),
+                anotherTenantId
         );
     }
 
+    // =========================================================
+    // ALTERAÇÃO DE STATUS
+    // =========================================================
+
     @Test
     void shouldDeactivateProfessional() {
-        when(professionals.findByIdAndTenantId(
-                professional.id(), tenantId
-        )).thenReturn(Optional.of(professional));
+
+        mockActiveProfessional();
 
         when(professionals.save(any(Professional.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+                .thenAnswer(invocation ->
+                        invocation.getArgument(0)
+                );
 
         Professional result = useCase.changeStatus(
                 tenantId,
@@ -98,67 +155,195 @@ class ProfessionalApplicationServiceTest {
                 ProfessionalStatus.INACTIVE
         );
 
-        assertEquals(ProfessionalStatus.INACTIVE, result.status());
+        assertEquals(
+                ProfessionalStatus.INACTIVE,
+                result.status()
+        );
+
         assertFalse(result.canReceiveAppointments());
+
+        assertEquals(
+                professional.id(),
+                result.id()
+        );
+
+        assertEquals(
+                tenantId,
+                result.tenantId()
+        );
+
+        verify(professionals).save(result);
     }
+
+    // =========================================================
+    // ASSOCIAÇÃO ENTRE PROFISSIONAL E SERVIÇO
+    // =========================================================
 
     @Test
     void shouldAssignService() {
-        UUID serviceId = UUID.randomUUID();
 
-        SpaService spaService = SpaService.create(
-                tenantId,
-                UUID.randomUUID(),
-                "Massagem Relaxante",
-                null,
-                60,
-                new BigDecimal("180.00")
-        );
+        SpaService spaService = createSpaService(0, 0);
 
-        when(professionals.findByIdAndTenantId(
-                professional.id(), tenantId
-        )).thenReturn(Optional.of(professional));
-
-        when(services.findByIdAndTenantId(
-                serviceId, tenantId
-        )).thenReturn(Optional.of(spaService));
-
-        when(associations.save(any(ProfessionalService.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+        mockActiveProfessional();
+        mockExistingService(spaService);
+        mockAssociationSave();
 
         ProfessionalService result = useCase.assignService(
                 tenantId,
                 professional.id(),
-                serviceId,
-                new BigDecimal("220.00"),
+                spaService.id(),
+                CUSTOM_PRICE,
                 75
         );
 
-        assertEquals(serviceId, result.serviceId());
         assertEquals(
-                new BigDecimal("220.00"),
+                spaService.id(),
+                result.serviceId()
+        );
+
+        assertEquals(
+                CUSTOM_PRICE,
                 result.customPrice()
         );
-        assertEquals(75, result.customDurationMinutes());
+
+        assertEquals(
+                75,
+                result.customDurationMinutes()
+        );
+
+        verify(services).findByIdAndTenantId(
+                spaService.id(),
+                tenantId
+        );
+
+        verify(associations).save(result);
+    }
+
+    @Test
+    void shouldAssignServiceWithoutCustomization() {
+
+        SpaService spaService = createSpaService(0, 0);
+
+        mockActiveProfessional();
+        mockExistingService(spaService);
+        mockAssociationSave();
+
+        ProfessionalService result = useCase.assignService(
+                tenantId,
+                professional.id(),
+                spaService.id(),
+                null,
+                null
+        );
+
+        assertEquals(
+                spaService.id(),
+                result.serviceId()
+        );
+
+        assertNull(result.customPrice());
+
+        assertNull(result.customDurationMinutes());
+
+        verify(associations).save(result);
+    }
+
+    @Test
+    void shouldAssignServiceWithConfiguredBuffers() {
+
+        SpaService spaService = createSpaService(10, 15);
+
+        mockActiveProfessional();
+        mockExistingService(spaService);
+        mockAssociationSave();
+
+        ProfessionalService result = useCase.assignService(
+                tenantId,
+                professional.id(),
+                spaService.id(),
+                CUSTOM_PRICE,
+                75
+        );
+
+        assertEquals(
+                spaService.id(),
+                result.serviceId()
+        );
+
+        assertEquals(
+                CUSTOM_PRICE,
+                result.customPrice()
+        );
+
+        assertEquals(
+                75,
+                result.customDurationMinutes()
+        );
+
+        assertEquals(
+                10,
+                spaService.bufferBeforeMinutes()
+        );
+
+        assertEquals(
+                15,
+                spaService.bufferAfterMinutes()
+        );
+
+        assertEquals(
+                60,
+                spaService.durationMinutes()
+        );
+
+        verify(associations).save(result);
+
+        verify(services, never()).save(any());
     }
 
     @Test
     void shouldRejectServiceFromAnotherTenant() {
-        UUID serviceId = UUID.randomUUID();
 
-        when(professionals.findByIdAndTenantId(
-                professional.id(), tenantId
-        )).thenReturn(Optional.of(professional));
+        UUID anotherTenantId = UUID.randomUUID();
+
+        ServiceCategory anotherCategory =
+                ServiceCategory.create(
+                        anotherTenantId,
+                        "Tratamentos",
+                        null
+                );
+
+        SpaService anotherService = SpaService.create(
+                anotherTenantId,
+                anotherCategory.id(),
+                "Massagem Terapêutica",
+                null,
+                60,
+                10,
+                15,
+                SERVICE_PRICE
+        );
+
+        mockActiveProfessional();
+
+        when(services.findByIdAndTenantId(
+                anotherService.id(),
+                tenantId
+        )).thenReturn(Optional.empty());
 
         assertThrows(
                 ProfessionalDomainException.class,
                 () -> useCase.assignService(
                         tenantId,
                         professional.id(),
-                        serviceId,
+                        anotherService.id(),
                         null,
                         null
                 )
+        );
+
+        verify(services).findByIdAndTenantId(
+                anotherService.id(),
+                tenantId
         );
 
         verify(associations, never()).save(any());
@@ -166,12 +351,14 @@ class ProfessionalApplicationServiceTest {
 
     @Test
     void shouldRejectServiceForInactiveProfessional() {
+
         Professional inactive = professional.changeStatus(
                 ProfessionalStatus.INACTIVE
         );
 
         when(professionals.findByIdAndTenantId(
-                professional.id(), tenantId
+                professional.id(),
+                tenantId
         )).thenReturn(Optional.of(inactive));
 
         assertThrows(
@@ -186,5 +373,52 @@ class ProfessionalApplicationServiceTest {
         );
 
         verifyNoInteractions(services);
+
+        verify(associations, never()).save(any());
+    }
+
+    // =========================================================
+    // MÉTODOS AUXILIARES
+    // =========================================================
+
+    private SpaService createSpaService(
+            int bufferBefore,
+            int bufferAfter
+    ) {
+
+        return SpaService.create(
+                tenantId,
+                category.id(),
+                "Massagem Relaxante",
+                "Tratamento corporal",
+                60,
+                bufferBefore,
+                bufferAfter,
+                SERVICE_PRICE
+        );
+    }
+
+    private void mockActiveProfessional() {
+
+        when(professionals.findByIdAndTenantId(
+                professional.id(),
+                tenantId
+        )).thenReturn(Optional.of(professional));
+    }
+
+    private void mockExistingService(SpaService spaService) {
+
+        when(services.findByIdAndTenantId(
+                spaService.id(),
+                tenantId
+        )).thenReturn(Optional.of(spaService));
+    }
+
+    private void mockAssociationSave() {
+
+        when(associations.save(any(ProfessionalService.class)))
+                .thenAnswer(invocation ->
+                        invocation.getArgument(0)
+                );
     }
 }

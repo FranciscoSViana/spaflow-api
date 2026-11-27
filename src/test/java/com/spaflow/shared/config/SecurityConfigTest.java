@@ -230,7 +230,7 @@ class SecurityConfigTest {
 
         String headerName = csrfBody
                 .get("headerName")
-                .asText();
+                .stringValue();
 
         String csrfToken = csrfBody
                 .get("token")

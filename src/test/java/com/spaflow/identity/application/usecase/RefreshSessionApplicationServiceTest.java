@@ -11,6 +11,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.TransactionStatus;
@@ -114,7 +115,7 @@ class RefreshSessionApplicationServiceTest {
 
     private void simulateTransaction() {
         when(transactionTemplate.execute(
-                any(TransactionCallback.class)
+                ArgumentMatchers.<TransactionCallback<Object>>any()
         )).thenAnswer(invocation -> {
 
             TransactionCallback<?> callback =

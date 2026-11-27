@@ -59,10 +59,8 @@ class BookingFinalizationUseCasesTest {
         );
 
         when(repository.findById(tenantId, bookingId))
-                .thenReturn(
-                        Optional.of(confirmed),
-                        Optional.of(completed)
-                );
+                .thenReturn(Optional.of(confirmed))
+                .thenReturn(Optional.of(completed));
 
         when(repository.updateStatusIfCurrentAndTimeReached(
                 eq(tenantId),
@@ -145,19 +143,11 @@ class BookingFinalizationUseCasesTest {
     @Test
     void shouldMarkNoShowAfterGracePeriod() {
 
-        Clock clock = fixedClock(
-                "2026-11-23T13:16:00Z"
-        );
+        Clock clock = fixedClock("2026-11-23T13:16:00Z");
 
         when(repository.findById(tenantId, bookingId))
-                .thenReturn(
-                        Optional.of(
-                                booking(BookingStatus.CONFIRMED)
-                        ),
-                        Optional.of(
-                                booking(BookingStatus.NO_SHOW)
-                        )
-                );
+                .thenReturn(Optional.of(booking(BookingStatus.CONFIRMED)))
+                .thenReturn(Optional.of(booking(BookingStatus.NO_SHOW)));
 
         when(repository.updateStatusIfCurrentAndTimeReached(
                 eq(tenantId),

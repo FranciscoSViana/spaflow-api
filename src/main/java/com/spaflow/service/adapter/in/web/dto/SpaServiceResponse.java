@@ -13,11 +13,14 @@ public record SpaServiceResponse(
         String name,
         String description,
         int durationMinutes,
+        int bufferBeforeMinutes,
+        int bufferAfterMinutes,
         BigDecimal price,
         ServiceStatus status,
         Instant createdAt,
         Instant updatedAt
 ) {
+
     public static SpaServiceResponse from(SpaService service) {
         return new SpaServiceResponse(
                 service.id(),
@@ -25,6 +28,8 @@ public record SpaServiceResponse(
                 service.name(),
                 service.description(),
                 service.durationMinutes(),
+                service.bufferBeforeMinutes(),
+                service.bufferAfterMinutes(),
                 service.price(),
                 service.status(),
                 service.createdAt(),

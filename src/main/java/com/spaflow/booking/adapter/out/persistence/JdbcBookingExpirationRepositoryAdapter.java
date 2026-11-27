@@ -78,7 +78,7 @@ public class JdbcBookingExpirationRepositoryAdapter implements BookingExpiration
     }
 
     @Override
-    @Transactional(propagation =  Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.MANDATORY)
     public List<ExpiredBookingCandidate> findDueForProfessionalForUpdate(
             UUID tenantId,
             UUID professionalId,
@@ -125,12 +125,14 @@ public class JdbcBookingExpirationRepositoryAdapter implements BookingExpiration
             Instant occupiedStart,
             Instant occupiedEnd
     ) {
+
         Objects.requireNonNull(tenantId);
         Objects.requireNonNull(professionalId);
         Objects.requireNonNull(occupiedStart);
         Objects.requireNonNull(occupiedEnd);
 
         if (!occupiedStart.isBefore(occupiedEnd)) {
+
             throw new IllegalArgumentException(
                     "Intervalo de ocupação inválido."
             );
@@ -147,7 +149,7 @@ public class JdbcBookingExpirationRepositoryAdapter implements BookingExpiration
                            AND occupied_start_at < ?
                            AND occupied_end_at > ?
                          ORDER BY expires_at ASC, id ASC
-                         FOR UPDATE SKIP LOCKED
+                         FOR UPDATE
                         """,
                 (rs, rowNum) -> new ExpiredBookingCandidate(
                         rs.getObject("tenant_id", UUID.class),

@@ -21,4 +21,21 @@ public interface ProtectedBookingQueryPort {
             UUID professionalId,
             Instant referenceTime
     );
+
+    /**
+     * Consulta agendamentos ativos que conflitam
+     * com um intervalo de bloqueio.
+     * <p>
+     * professionalId nulo representa um bloqueio
+     * geral do estabelecimento.
+     * <p>
+     * Reservas pendentes expiradas não são protegidas.
+     */
+    List<ProtectedBooking> findConflictingBookings(
+            UUID tenantId,
+            UUID professionalId,
+            Instant start,
+            Instant end,
+            Instant referenceTime
+    );
 }

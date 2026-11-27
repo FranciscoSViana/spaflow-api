@@ -30,6 +30,12 @@ public class SpaServiceJpaEntity {
     @Column(name = "duration_minutes", nullable = false)
     private int durationMinutes;
 
+    @Column(name = "buffer_before_minutes", nullable = false)
+    private int bufferBeforeMinutes;
+
+    @Column(name = "buffer_after_minutes", nullable = false)
+    private int bufferAfterMinutes;
+
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal price;
 
@@ -50,12 +56,15 @@ public class SpaServiceJpaEntity {
         id = service.id();
         tenantId = service.tenantId();
         createdAt = service.createdAt();
+
         update(service);
     }
 
     public void update(SpaService service) {
+
         if (!id.equals(service.id())
                 || !tenantId.equals(service.tenantId())) {
+
             throw new IllegalArgumentException(
                     "Não é permitido alterar a identidade do serviço."
             );
@@ -65,6 +74,10 @@ public class SpaServiceJpaEntity {
         name = service.name();
         description = service.description();
         durationMinutes = service.durationMinutes();
+
+        bufferBeforeMinutes = service.bufferBeforeMinutes();
+        bufferAfterMinutes = service.bufferAfterMinutes();
+
         price = service.price();
         status = service.status();
         updatedAt = service.updatedAt();
@@ -78,6 +91,8 @@ public class SpaServiceJpaEntity {
                 name,
                 description,
                 durationMinutes,
+                bufferBeforeMinutes,
+                bufferAfterMinutes,
                 price,
                 status,
                 createdAt,

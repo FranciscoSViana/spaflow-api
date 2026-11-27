@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.util.UUID;
 
 public record SpaServiceRequest(
+
         @NotNull
         UUID categoryId,
 
@@ -19,6 +20,14 @@ public record SpaServiceRequest(
         @Min(5)
         @Max(1440)
         Integer durationMinutes,
+
+        @Min(0)
+        @Max(240)
+        Integer bufferBeforeMinutes,
+
+        @Min(0)
+        @Max(240)
+        Integer bufferAfterMinutes,
 
         @NotNull
         @DecimalMin("0.00")

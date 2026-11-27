@@ -11,9 +11,10 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.UUID;
 
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
 
 class JdbcBookingOccupancyAdapterTest {
 
@@ -50,7 +51,7 @@ class JdbcBookingOccupancyAdapterTest {
         verify(jdbc).query(
                 argThat((String sql) ->
                         sql.contains("id <> ?")),
-                any(org.springframework.jdbc.core.RowMapper.class),
+                ArgumentMatchers.<RowMapper<OccupiedInterval>>any(),
                 eq(tenantId),
                 eq(professionalId),
                 eq(Timestamp.from(to)),
@@ -77,5 +78,72 @@ class JdbcBookingOccupancyAdapterTest {
                 eq(Timestamp.from(to)),
                 eq(Timestamp.from(from))
         );
+    }
+
+    @Test
+    void shouldConsiderOnlyLogicallyActiveBookings() {
+
+        adapter.findOccupiedIntervals(
+                tenantId,
+                professionalId,
+                from,
+                to
+        );
+
+        verify(jdbc).query(
+                argThat((String sql) ->
+                        sql.contains("status = 'CONFIRMED'")
+                                && sql.contains(
+                                "status = 'PENDING_CONFIRMATION'"
+                        )
+                                && sql.contains(
+                                "expires_at > statement_timestamp()"
+                        )
+                ),
+                ArgumentMatchers.<RowMapper<OccupiedInterval>>any(),
+                eq(tenantId),
+                eq(professionalId),
+                eq(Timestamp.from(to)),
+                eq(Timestamp.from(from))
+        );
+    }
+
+    @Test
+    void shouldUseHalfOpenIntervalOverlap() {
+
+        adapter.findOccupiedIntervals(
+                tenantId,
+                professionalId,
+                from,
+                to
+        );
+
+        verify(jdbc).query(
+                argThat((String sql) ->
+                        sql.contains("occupied_start_at < ?")
+                                && sql.contains("occupied_end_at > ?")
+                ),
+                ArgumentMatchers.<RowMapper<OccupiedInterval>>any(),
+                eq(tenantId),
+                eq(professionalId),
+                eq(Timestamp.from(to)),
+                eq(Timestamp.from(from))
+        );
+    }
+
+    @Test
+    void shouldRejectInvalidQueryInterval() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> adapter.findOccupiedIntervals(
+                        tenantId,
+                        professionalId,
+                        to,
+                        from
+                )
+        );
+
+        verifyNoInteractions(jdbc);
     }
 }

@@ -16,7 +16,9 @@ public class JdbcBookingOccupancyAdapter implements BookingOccupancyPort {
 
     private final JdbcTemplate jdbcTemplate;
 
-    public JdbcBookingOccupancyAdapter(JdbcTemplate jdbcTemplate) {
+    public JdbcBookingOccupancyAdapter(
+            JdbcTemplate jdbcTemplate
+    ) {
         this.jdbcTemplate = jdbcTemplate;
     }
 
@@ -27,6 +29,7 @@ public class JdbcBookingOccupancyAdapter implements BookingOccupancyPort {
             Instant from,
             Instant to
     ) {
+
         return queryOccupiedIntervals(
                 tenantId,
                 professionalId,
@@ -44,6 +47,7 @@ public class JdbcBookingOccupancyAdapter implements BookingOccupancyPort {
             Instant to,
             UUID excludedBookingId
     ) {
+
         Objects.requireNonNull(
                 excludedBookingId,
                 "Agendamento excluído obrigatório."
@@ -65,17 +69,37 @@ public class JdbcBookingOccupancyAdapter implements BookingOccupancyPort {
             Instant to,
             UUID excludedBookingId
     ) {
-        Objects.requireNonNull(tenantId);
-        Objects.requireNonNull(professionalId);
-        Objects.requireNonNull(from);
-        Objects.requireNonNull(to);
+
+        Objects.requireNonNull(
+                tenantId,
+                "Tenant obrigatório."
+        );
+
+        Objects.requireNonNull(
+                professionalId,
+                "Profissional obrigatório."
+        );
+
+        Objects.requireNonNull(
+                from,
+                "Início obrigatório."
+        );
+
+        Objects.requireNonNull(
+                to,
+                "Fim obrigatório."
+        );
 
         if (!from.isBefore(to)) {
+
             throw new IllegalArgumentException(
                     "Intervalo de consulta inválido."
             );
         }
 
+        // Ocupação lógica:
+        // reservas confirmadas e reservas pendentes
+        // que ainda estão dentro do prazo de confirmação.
         String sql = """
                 SELECT
                     occupied_start_at,
@@ -83,15 +107,19 @@ public class JdbcBookingOccupancyAdapter implements BookingOccupancyPort {
                 FROM appointments
                 WHERE tenant_id = ?
                   AND professional_id = ?
-                  AND status IN (
-                      'PENDING_CONFIRMATION',
-                      'CONFIRMED'
+                  AND (
+                      status = 'CONFIRMED'
+                      OR (
+                          status = 'PENDING_CONFIRMATION'
+                          AND expires_at > statement_timestamp()
+                      )
                   )
                   AND occupied_start_at < ?
                   AND occupied_end_at > ?
                 """;
 
         if (excludedBookingId != null) {
+
             sql += " AND id <> ?";
         }
 
@@ -115,8 +143,10 @@ public class JdbcBookingOccupancyAdapter implements BookingOccupancyPort {
         return jdbcTemplate.query(
                 sql,
                 (rs, rowNum) -> new OccupiedInterval(
-                        rs.getTimestamp("occupied_start_at").toInstant(),
-                        rs.getTimestamp("occupied_end_at").toInstant()
+                        rs.getTimestamp("occupied_start_at")
+                                .toInstant(),
+                        rs.getTimestamp("occupied_end_at")
+                                .toInstant()
                 ),
                 parameters
         );

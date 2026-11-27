@@ -56,6 +56,8 @@ public class SpaServiceController {
                 request.name(),
                 request.description(),
                 request.durationMinutes(),
+                request.bufferBeforeMinutes(),
+                request.bufferAfterMinutes(),
                 request.price()
         );
 
@@ -140,10 +142,14 @@ public class SpaServiceController {
                 request.name(),
                 request.description(),
                 request.durationMinutes(),
+                request.bufferBeforeMinutes(),
+                request.bufferAfterMinutes(),
                 request.price()
         );
 
-        return ResponseEntity.ok(SpaServiceResponse.from(service));
+        return ResponseEntity.ok(
+                SpaServiceResponse.from(service)
+        );
     }
 
     @PatchMapping("/{id}/status")

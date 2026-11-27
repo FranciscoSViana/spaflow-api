@@ -1,9 +1,15 @@
 package com.spaflow.service.application.usecase;
 
-import com.spaflow.service.application.exception.*;
+import com.spaflow.service.application.exception.ServiceAlreadyExistsException;
+import com.spaflow.service.application.exception.ServiceCategoryNotFoundException;
+import com.spaflow.service.application.exception.ServiceNotFoundException;
 import com.spaflow.service.application.port.in.ManageServiceCatalogUseCase;
-import com.spaflow.service.application.port.out.*;
-import com.spaflow.service.domain.model.*;
+import com.spaflow.service.application.port.out.ServiceCategoryRepositoryPort;
+import com.spaflow.service.application.port.out.SpaServiceRepositoryPort;
+import com.spaflow.service.domain.exception.ServiceDomainException;
+import com.spaflow.service.domain.model.ServiceCategory;
+import com.spaflow.service.domain.model.ServiceStatus;
+import com.spaflow.service.domain.model.SpaService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -14,8 +20,9 @@ import java.util.List;
 import java.util.UUID;
 
 @Service
-public class ServiceCatalogApplicationService
-        implements ManageServiceCatalogUseCase {
+public class ServiceCatalogApplicationService implements ManageServiceCatalogUseCase {
+
+    private static final int DEFAULT_BUFFER_MINUTES = 0;
 
     private final ServiceCategoryRepositoryPort categories;
     private final SpaServiceRepositoryPort services;
@@ -36,11 +43,14 @@ public class ServiceCatalogApplicationService
             String description
     ) {
         ServiceCategory category = ServiceCategory.create(
-                tenantId, name, description
+                tenantId,
+                name,
+                description
         );
 
         if (categories.existsByTenantIdAndNameIgnoreCase(
-                tenantId, category.name()
+                tenantId,
+                category.name()
         )) {
             throw new ServiceAlreadyExistsException(
                     "Já existe uma categoria com esse nome."
@@ -64,9 +74,22 @@ public class ServiceCatalogApplicationService
             String name,
             String description,
             int durationMinutes,
+            Integer bufferBeforeMinutes,
+            Integer bufferAfterMinutes,
             BigDecimal price
     ) {
+
         requireActiveCategory(tenantId, categoryId);
+
+        int resolvedBufferBefore = resolveBuffer(
+                bufferBeforeMinutes,
+                DEFAULT_BUFFER_MINUTES
+        );
+
+        int resolvedBufferAfter = resolveBuffer(
+                bufferAfterMinutes,
+                DEFAULT_BUFFER_MINUTES
+        );
 
         SpaService service = SpaService.create(
                 tenantId,
@@ -74,11 +97,14 @@ public class ServiceCatalogApplicationService
                 name,
                 description,
                 durationMinutes,
+                resolvedBufferBefore,
+                resolvedBufferAfter,
                 price
         );
 
         if (services.existsByTenantIdAndNameIgnoreCase(
-                tenantId, service.name()
+                tenantId,
+                service.name()
         )) {
             throw new ServiceAlreadyExistsException(
                     "Já existe um serviço com esse nome."
@@ -94,8 +120,10 @@ public class ServiceCatalogApplicationService
             UUID tenantId,
             UUID serviceId
     ) {
-        return services.findByIdAndTenantId(serviceId, tenantId)
-                .orElseThrow(ServiceNotFoundException::new);
+        return services.findByIdAndTenantId(
+                serviceId,
+                tenantId
+        ).orElseThrow(ServiceNotFoundException::new);
     }
 
     @Override
@@ -125,22 +153,42 @@ public class ServiceCatalogApplicationService
             String name,
             String description,
             int durationMinutes,
+            Integer bufferBeforeMinutes,
+            Integer bufferAfterMinutes,
             BigDecimal price
     ) {
-        SpaService current = getService(tenantId, serviceId);
+
+        SpaService current = getService(
+                tenantId,
+                serviceId
+        );
 
         requireActiveCategory(tenantId, categoryId);
+
+        int resolvedBufferBefore = resolveBuffer(
+                bufferBeforeMinutes,
+                current.bufferBeforeMinutes()
+        );
+
+        int resolvedBufferAfter = resolveBuffer(
+                bufferAfterMinutes,
+                current.bufferAfterMinutes()
+        );
 
         SpaService updated = current.update(
                 categoryId,
                 name,
                 description,
                 durationMinutes,
+                resolvedBufferBefore,
+                resolvedBufferAfter,
                 price
         );
 
         if (services.existsByTenantIdAndNameIgnoreCaseAndIdNot(
-                tenantId, updated.name(), serviceId
+                tenantId,
+                updated.name(),
+                serviceId
         )) {
             throw new ServiceAlreadyExistsException(
                     "Já existe outro serviço com esse nome."
@@ -157,25 +205,43 @@ public class ServiceCatalogApplicationService
             UUID serviceId,
             ServiceStatus status
     ) {
-        SpaService current = getService(tenantId, serviceId);
+
+        SpaService current = getService(
+                tenantId,
+                serviceId
+        );
 
         if (status == null) {
-            throw new com.spaflow.service.domain.exception
-                    .ServiceDomainException(
+            throw new ServiceDomainException(
                     "O status é obrigatório."
             );
         }
 
-        return services.save(current.changeStatus(status));
+        return services.save(
+                current.changeStatus(status)
+        );
     }
 
     private void requireActiveCategory(
             UUID tenantId,
             UUID categoryId
     ) {
-        ServiceCategory category = categories
-                .findByIdAndTenantId(categoryId, tenantId)
+        categories.findByIdAndTenantId(
+                        categoryId,
+                        tenantId
+                )
                 .filter(ServiceCategory::active)
-                .orElseThrow(ServiceCategoryNotFoundException::new);
+                .orElseThrow(
+                        ServiceCategoryNotFoundException::new
+                );
+    }
+
+    private int resolveBuffer(
+            Integer requestedValue,
+            int fallbackValue
+    ) {
+        return requestedValue == null
+                ? fallbackValue
+                : requestedValue;
     }
 }

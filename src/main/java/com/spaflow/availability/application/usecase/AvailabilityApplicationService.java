@@ -26,14 +26,17 @@ public class AvailabilityApplicationService {
 
     private final WeeklyHoursBookingProtectionService bookingProtection;
 
+    private final TimeBlockBookingProtectionService timeBlockBookingProtection;
+
     public AvailabilityApplicationService(
             AvailabilityRepositoryPort repository,
             ScheduleLockPort scheduleLock,
-            WeeklyHoursBookingProtectionService bookingProtection
+            WeeklyHoursBookingProtectionService bookingProtection, TimeBlockBookingProtectionService timeBlockBookingProtection
     ) {
         this.repository = repository;
         this.scheduleLock = scheduleLock;
         this.bookingProtection = bookingProtection;
+        this.timeBlockBookingProtection = timeBlockBookingProtection;
     }
 
     @Transactional
@@ -263,6 +266,7 @@ public class AvailabilityApplicationService {
                 "Tenant obrigatório."
         );
 
+        // 1. Construir e validar o bloqueio.
         TimeBlock block = new TimeBlock(
                 UUID.randomUUID(),
                 tenantId,
@@ -272,13 +276,21 @@ public class AvailabilityApplicationService {
                 reason
         );
 
+        // 2. Serializar operações que modificam a agenda.
         scheduleLock.acquire(tenantId);
 
+        // 3. Validar o profissional dentro do tenant.
         checkProfessional(
                 tenantId,
                 professionalId
         );
 
+        // 4. Proteger os agendamentos existentes.
+        timeBlockBookingProtection.validateCreation(
+                block
+        );
+
+        // 5. Persistir somente se não houver conflitos.
         repository.saveBlock(block);
 
         return block;

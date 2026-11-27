@@ -158,6 +158,9 @@ public class JdbcBookingRepositoryAdapter implements BookingRepositoryPort {
                                 s.duration_minutes
                             ) AS duration_minutes,
                         
+                            s.buffer_before_minutes,
+                            s.buffer_after_minutes,
+                        
                             COALESCE(
                                 ps.custom_price,
                                 s.price
@@ -183,8 +186,8 @@ public class JdbcBookingRepositoryAdapter implements BookingRepositoryPort {
                         rs.getObject("id", UUID.class),
                         rs.getString("name"),
                         rs.getInt("duration_minutes"),
-                        0,
-                        0,
+                        rs.getInt("buffer_before_minutes"),
+                        rs.getInt("buffer_after_minutes"),
                         rs.getBigDecimal("price")
                 ),
                 tenantId,
