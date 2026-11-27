@@ -12,6 +12,7 @@ import com.spaflow.booking.domain.model.Booking;
 import com.spaflow.booking.domain.model.BookingPolicy;
 import com.spaflow.booking.domain.model.BookingStatus;
 import com.spaflow.booking.domain.service.BookingPolicyValidator;
+import com.spaflow.shared.application.port.out.ScheduleLockPort;
 import com.spaflow.tenant.application.port.out.TenantSettingsRepositoryPort;
 import com.spaflow.tenant.domain.model.TenantSettings;
 import org.springframework.stereotype.Service;
@@ -41,6 +42,7 @@ public class CreateBookingUseCase {
     private final ExpireProfessionalPendingBookingsUseCase expireProfessionalPendingBookings;
     private final BookingPolicyRepositoryPort bookingPolicyRepository;
     private final RecordBookingPolicyOverrideAuditUseCase overrideAuditUseCase;
+    private final ScheduleLockPort scheduleLock;
 
     public CreateBookingUseCase(
             TenantSettingsRepositoryPort tenantSettingsRepository,
@@ -50,7 +52,7 @@ public class CreateBookingUseCase {
             Clock clock,
             RecordBookingStatusHistoryUseCase historyUseCase,
             ExpireProfessionalPendingBookingsUseCase
-                    expireProfessionalPendingBookings, BookingPolicyRepositoryPort bookingPolicyRepository, RecordBookingPolicyOverrideAuditUseCase overrideAuditUseCase
+                    expireProfessionalPendingBookings, BookingPolicyRepositoryPort bookingPolicyRepository, RecordBookingPolicyOverrideAuditUseCase overrideAuditUseCase, ScheduleLockPort scheduleLock
     ) {
         this.tenantSettingsRepository = tenantSettingsRepository;
         this.repository = repository;
@@ -61,6 +63,7 @@ public class CreateBookingUseCase {
         this.expireProfessionalPendingBookings = expireProfessionalPendingBookings;
         this.bookingPolicyRepository = bookingPolicyRepository;
         this.overrideAuditUseCase = overrideAuditUseCase;
+        this.scheduleLock = scheduleLock;
     }
 
     @Transactional
@@ -102,6 +105,9 @@ public class CreateBookingUseCase {
         Objects.requireNonNull(serviceId, "Serviço obrigatório.");
         Objects.requireNonNull(requestedStart, "Data de início obrigatória.");
         Objects.requireNonNull(override, "Exceção administrativa obrigatória.");
+
+        // Serializar operações que modificam a agenda.
+        scheduleLock.acquire(tenantId);
 
         // 1. Validar horário solicitado
         Instant now = clock.instant();

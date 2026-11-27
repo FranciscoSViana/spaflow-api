@@ -9,6 +9,7 @@ import com.spaflow.booking.application.port.out.ServiceSnapshot;
 import com.spaflow.booking.domain.exception.BookingConflictException;
 import com.spaflow.booking.domain.model.Booking;
 import com.spaflow.booking.domain.model.BookingStatus;
+import com.spaflow.shared.application.port.out.ScheduleLockPort;
 import com.spaflow.tenant.application.port.out.TenantSettingsRepositoryPort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -58,6 +59,9 @@ class CreateBookingUseCaseTest {
     @Mock
     private RecordBookingPolicyOverrideAuditUseCase overrideAuditUseCase;
 
+    @Mock
+    private ScheduleLockPort scheduleLock;
+
     private final UUID tenantId = UUID.randomUUID();
     private final UUID customerId = UUID.randomUUID();
     private final UUID professionalId = UUID.randomUUID();
@@ -70,9 +74,16 @@ class CreateBookingUseCaseTest {
     void setUp() {
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         useCase = new CreateBookingUseCase(
-                tenantSettingsRepository, repository, findAvailableSlots,
-                timezonePort, clock, historyUseCase, expireProfessionalPendingBookings,
-                bookingPolicyRepository, overrideAuditUseCase
+                tenantSettingsRepository,
+                repository,
+                findAvailableSlots,
+                timezonePort,
+                clock,
+                historyUseCase,
+                expireProfessionalPendingBookings,
+                bookingPolicyRepository,
+                overrideAuditUseCase,
+                scheduleLock
         );
     }
 

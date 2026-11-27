@@ -11,6 +11,7 @@ import com.spaflow.booking.domain.exception.BookingNotFoundException;
 import com.spaflow.booking.domain.model.Booking;
 import com.spaflow.booking.domain.model.BookingPolicy;
 import com.spaflow.booking.domain.model.BookingStatus;
+import com.spaflow.shared.application.port.out.ScheduleLockPort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -77,6 +78,9 @@ class RescheduleBookingUseCaseTest {
     @Mock
     private RecordBookingPolicyOverrideAuditUseCase overrideAuditUseCase;
 
+    @Mock
+    private ScheduleLockPort scheduleLock;
+
     @BeforeEach
     void setUp() {
 
@@ -94,7 +98,8 @@ class RescheduleBookingUseCaseTest {
                 bookingPolicyRepository,
                 rescheduleService,
                 overrideAuditUseCase,
-                clock
+                clock,
+                scheduleLock
         );
     }
 

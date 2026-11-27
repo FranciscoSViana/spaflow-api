@@ -14,8 +14,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Repository
-public class JdbcCustomerVerificationAdapter
-        implements CustomerVerificationRepositoryPort {
+public class JdbcCustomerVerificationAdapter implements CustomerVerificationRepositoryPort {
 
     private final JdbcTemplate jdbc;
 
@@ -342,6 +341,26 @@ public class JdbcCustomerVerificationAdapter
         );
 
         return updated == 1;
+    }
+
+    @Override
+    public Optional<Verification> findByTokenHash(
+            UUID tenantId,
+            String tokenHash
+    ) {
+
+        return jdbc.query(
+                """
+                        SELECT *
+                        FROM public_customer_verifications
+                        WHERE tenant_id = ?
+                          AND verification_token_hash = ?
+                          AND purpose = 'BOOKING_CREATION'
+                        """,
+                MAPPER,
+                tenantId,
+                tokenHash
+        ).stream().findFirst();
     }
 
     @Override

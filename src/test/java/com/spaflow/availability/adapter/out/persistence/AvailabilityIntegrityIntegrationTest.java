@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 
 import java.sql.SQLException;
 import java.sql.Time;
@@ -24,6 +25,8 @@ class AvailabilityIntegrityIntegrationTest extends PublicBookingIntegrationTestS
 
     private static final String EXCLUSION_VIOLATION = "23P01";
     private static final String FOREIGN_KEY_VIOLATION = "23503";
+    private static final String DEADLOCK_DETECTED = "40P01";
+    private static final int MAX_CONCURRENT_INSERT_ATTEMPTS = 3;
 
     private Fixture fixture;
 
@@ -686,44 +689,90 @@ class AvailabilityIntegrityIntegrationTest extends PublicBookingIntegrationTestS
             ready.countDown();
 
             if (!release.await(10, TimeUnit.SECONDS)) {
+
                 throw new IllegalStateException(
                         "Timeout aguardando início concorrente"
                 );
             }
 
-            try {
+            for (int attempt = 1;
+                 attempt <= MAX_CONCURRENT_INSERT_ATTEMPTS;
+                 attempt++) {
 
-                transactions.executeWithoutResult(status -> {
+                try {
 
-                    jdbc.execute("""
-                            SET LOCAL lock_timeout = '10s'
-                            """);
+                    transactions.executeWithoutResult(status -> {
 
-                    jdbc.execute("""
-                            SET LOCAL statement_timeout = '15s'
-                            """);
+                        jdbc.execute("""
+                                SET LOCAL lock_timeout = '10s'
+                                """);
 
-                    insertHours(
-                            fixture.tenantId(),
-                            professionalId,
-                            MONDAY,
-                            start,
-                            end
+                        jdbc.execute("""
+                                SET LOCAL statement_timeout = '15s'
+                                """);
+
+                        insertHours(
+                                fixture.tenantId(),
+                                professionalId,
+                                MONDAY,
+                                start,
+                                end
+                        );
+                    });
+
+                    return true;
+
+                } catch (DataIntegrityViolationException exception) {
+
+                    assertSqlViolation(
+                            exception,
+                            EXCLUSION_VIOLATION,
+                            expectedConstraint
                     );
-                });
+
+                    return false;
+
+                } catch (PessimisticLockingFailureException exception) {
+
+                    boolean deadlock = hasSqlState(
+                            exception,
+                            DEADLOCK_DETECTED
+                    );
+
+                    if (!deadlock
+                            || attempt == MAX_CONCURRENT_INSERT_ATTEMPTS) {
+
+                        throw exception;
+                    }
+                }
+            }
+
+            throw new IllegalStateException(
+                    "Tentativas de inserção concorrente esgotadas."
+            );
+        };
+    }
+
+    private boolean hasSqlState(
+            Throwable exception,
+            String expectedSqlState
+    ) {
+
+        Throwable current = exception;
+
+        while (current != null) {
+
+            if (current instanceof SQLException sqlException
+                    && expectedSqlState.equals(
+                    sqlException.getSQLState()
+            )) {
 
                 return true;
-
-            } catch (DataIntegrityViolationException exception) {
-
-                assertSqlViolation(
-                        exception,
-                        EXCLUSION_VIOLATION,
-                        expectedConstraint
-                );
-
-                return false;
             }
-        };
+
+            current = current.getCause();
+        }
+
+        return false;
     }
 }

@@ -5,6 +5,7 @@ import com.spaflow.booking.application.port.out.BookingIdempotencyPort;
 import com.spaflow.booking.application.port.out.BookingRepositoryPort;
 import com.spaflow.booking.domain.exception.BookingConflictException;
 import com.spaflow.booking.domain.model.Booking;
+import com.spaflow.shared.application.port.out.ScheduleLockPort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,15 +23,17 @@ public class CreateIdempotentBookingUseCase {
     private final BookingIdempotencyPort idempotency;
     private final BookingRepositoryPort repository;
     private final CreateBookingUseCase createBooking;
+    private final ScheduleLockPort scheduleLock;
 
     public CreateIdempotentBookingUseCase(
             BookingIdempotencyPort idempotency,
             BookingRepositoryPort repository,
-            CreateBookingUseCase createBooking
+            CreateBookingUseCase createBooking, ScheduleLockPort scheduleLock
     ) {
         this.idempotency = idempotency;
         this.repository = repository;
         this.createBooking = createBooking;
+        this.scheduleLock = scheduleLock;
     }
 
     public record Result(Booking booking, boolean replayed) {
@@ -89,7 +92,19 @@ public class CreateIdempotentBookingUseCase {
                 override
         );
 
-        boolean claimed = idempotency.claim(tenantId, key, hash);
+        Objects.requireNonNull(
+                tenantId,
+                "Tenant obrigatório."
+        );
+
+        // Adquirir o lock antes de modificar registros de idempotência.
+        scheduleLock.acquire(tenantId);
+
+        boolean claimed = idempotency.claim(
+                tenantId,
+                key,
+                hash
+        );
 
         if (!claimed) {
             var existing = idempotency.find(tenantId, key)

@@ -80,6 +80,11 @@ public interface CustomerVerificationRepositoryPort {
             Instant resendAllowedBefore
     );
 
+    Optional<Verification> findByTokenHash(
+            UUID tenantId,
+            String tokenHash
+    );
+
     Optional<Verification> findByTokenHashForUpdate(
             UUID tenantId,
             String tokenHash

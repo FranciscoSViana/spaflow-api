@@ -3,6 +3,7 @@ package com.spaflow.booking.support;
 import com.spaflow.customer.application.port.out.CustomerVerificationRepositoryPort;
 import com.spaflow.customer.application.usecase.OtpCryptoService;
 import com.spaflow.customer.domain.model.VerificationChannel;
+import com.spaflow.shared.support.TestJwtKeys;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -136,6 +137,8 @@ public abstract class PublicBookingIntegrationTestSupport {
                 "spaflow.security.rate-limit.hmac-secret-base64",
                 () -> RATE_LIMIT_KEY
         );
+
+        TestJwtKeys.register(registry);
     }
 
     private static String generateKey() {
@@ -348,9 +351,7 @@ public abstract class PublicBookingIntegrationTestSupport {
         return createPublicBooking(createFixture());
     }
 
-    protected PublicBookingFixture createPublicBooking(
-            Fixture fixture
-    ) throws Exception {
+    protected PublicBookingFixture createPublicBooking(Fixture fixture) throws Exception {
 
         VerifiedToken verification =
                 createVerifiedToken(fixture);

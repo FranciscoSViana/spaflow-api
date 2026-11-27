@@ -1,0 +1,1807 @@
+﻿================================================================================
+ARQUIVO: src\main\java\com\spaflow\booking\adapter\in\web\PublicBookingController.java
+================================================================================
+package com.spaflow.booking.adapter.in.web;
+
+import com.spaflow.booking.adapter.in.web.dto.CreatePublicBookingRequest;
+import com.spaflow.booking.adapter.in.web.dto.PublicBookingResponse;
+import com.spaflow.booking.application.usecase.CreatePublicBookingUseCase;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.UUID;
+
+@RestController
+@RequestMapping(
+        value = "/api/v1/public/{slug}/bookings",
+        produces = MediaType.APPLICATION_JSON_VALUE
+)
+@Tag(
+        name = "Public Booking",
+        description = "Agendamento pÃºblico de clientes verificados"
+)
+public class PublicBookingController {
+
+    private final CreatePublicBookingUseCase createBooking;
+
+    public PublicBookingController(
+            CreatePublicBookingUseCase createBooking
+    ) {
+        this.createBooking = createBooking;
+    }
+
+    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+    @Operation(
+            summary = "Criar agendamento pÃºblico"
+    )
+    @ApiResponse(
+            responseCode = "201",
+            description = "Agendamento criado"
+    )
+    @ApiResponse(
+            responseCode = "200",
+            description = "RepetiÃ§Ã£o idempotente"
+    )
+    @ApiResponse(
+            responseCode = "400",
+            description = "SolicitaÃ§Ã£o ou verificaÃ§Ã£o invÃ¡lida"
+    )
+    @ApiResponse(
+            responseCode = "404",
+            description = "Estabelecimento indisponÃ­vel"
+    )
+    @ApiResponse(
+            responseCode = "409",
+            description = "Conflito de agendamento ou identidade"
+    )
+    public ResponseEntity<PublicBookingResponse> create(
+            @PathVariable String slug,
+            @RequestHeader("Idempotency-Key") UUID key,
+            @Valid @RequestBody CreatePublicBookingRequest request
+    ) {
+
+        var command = new CreatePublicBookingUseCase.Command(
+                request.verificationToken(),
+                request.serviceId(),
+                request.professionalId(),
+                request.start(),
+                request.customerMessage()
+        );
+
+        var result = createBooking.execute(
+                slug,
+                key,
+                command
+        );
+
+        return ResponseEntity
+                .status(
+                        result.replayed()
+                                ? HttpStatus.OK
+                                : HttpStatus.CREATED
+                )
+                .cacheControl(CacheControl.noStore())
+                .body(
+                        PublicBookingResponse.from(
+                                result.booking()
+                        )
+                );
+    }
+}
+
+
+================================================================================
+ARQUIVO: src\main\java\com\spaflow\booking\adapter\in\web\PublicBookingManagementController.java
+================================================================================
+package com.spaflow.booking.adapter.in.web;
+
+import com.spaflow.booking.adapter.in.web.dto.*;
+import com.spaflow.booking.application.usecase.CancelPublicBookingUseCase;
+import com.spaflow.booking.application.usecase.FindPublicBookingRescheduleAvailabilityUseCase;
+import com.spaflow.booking.application.usecase.GetPublicBookingUseCase;
+import com.spaflow.booking.application.usecase.ReschedulePublicBookingUseCase;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDate;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1/public/{slug}/bookings/{bookingId}")
+public class PublicBookingManagementController {
+
+    private final GetPublicBookingUseCase getBooking;
+
+    private final CancelPublicBookingUseCase cancelBooking;
+
+    private final PublicBookingBearerTokenResolver tokenResolver;
+
+    private final ReschedulePublicBookingUseCase rescheduleBooking;
+
+    private final FindPublicBookingRescheduleAvailabilityUseCase rescheduleAvailability;
+
+    public PublicBookingManagementController(
+            GetPublicBookingUseCase getBooking,
+            CancelPublicBookingUseCase cancelBooking,
+            PublicBookingBearerTokenResolver tokenResolver,
+            ReschedulePublicBookingUseCase rescheduleBooking, FindPublicBookingRescheduleAvailabilityUseCase rescheduleAvailability
+    ) {
+
+        this.getBooking = getBooking;
+        this.cancelBooking = cancelBooking;
+        this.tokenResolver = tokenResolver;
+        this.rescheduleBooking = rescheduleBooking;
+        this.rescheduleAvailability = rescheduleAvailability;
+    }
+
+    @GetMapping
+    public ResponseEntity<PublicBookingManagementResponse> find(
+            @PathVariable String slug,
+            @PathVariable UUID bookingId,
+            HttpServletRequest request
+    ) {
+
+        String rawToken = tokenResolver.resolve(request);
+
+        var result = getBooking.execute(
+                slug,
+                bookingId,
+                rawToken
+        );
+
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(
+                        PublicBookingManagementResponse.from(result)
+                );
+    }
+
+    @PostMapping("/cancel")
+    public ResponseEntity<CancelPublicBookingUseCase.Result> cancel(
+            @PathVariable String slug,
+            @PathVariable UUID bookingId,
+            @Valid @RequestBody(required = false)
+            CancelPublicBookingRequest body,
+            HttpServletRequest request
+    ) {
+
+        String rawToken = tokenResolver.resolve(request);
+
+        var result = cancelBooking.execute(
+                slug,
+                bookingId,
+                rawToken,
+                body == null ? null : body.reason()
+        );
+
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(result);
+    }
+
+    @GetMapping("/availability")
+    public ResponseEntity<PublicBookingRescheduleAvailabilityResponse>
+    findRescheduleAvailability(
+
+            @PathVariable String slug,
+
+            @PathVariable UUID bookingId,
+
+            @RequestParam
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+            LocalDate from,
+
+            @RequestParam
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+            LocalDate to,
+
+            HttpServletRequest request
+    ) {
+
+        String rawToken = tokenResolver.resolve(request);
+
+        var result = rescheduleAvailability.execute(
+                slug,
+                bookingId,
+                rawToken,
+                from,
+                to
+        );
+
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(
+                        PublicBookingRescheduleAvailabilityResponse
+                                .from(result)
+                );
+    }
+
+    @PostMapping("/reschedule")
+    public ResponseEntity<ReschedulePublicBookingResponse> reschedule(
+
+            @PathVariable String slug,
+
+            @PathVariable UUID bookingId,
+
+            @RequestHeader("Idempotency-Key")
+            UUID idempotencyKey,
+
+            @Valid
+            @RequestBody
+            ReschedulePublicBookingRequest body,
+
+            HttpServletRequest request
+
+    ) {
+
+        String rawToken = tokenResolver.resolve(request);
+
+        var result = rescheduleBooking.execute(
+                slug,
+                bookingId,
+                rawToken,
+                idempotencyKey,
+                body.expectedStart(),
+                body.expectedScheduleRevision(),
+                body.start(),
+                body.reason()
+        );
+
+        return ResponseEntity
+                .ok()
+                .cacheControl(CacheControl.noStore())
+                .body(
+                        ReschedulePublicBookingResponse.from(result)
+                );
+    }
+}
+
+
+================================================================================
+ARQUIVO: src\main\java\com\spaflow\booking\adapter\out\persistence\JdbcPublicBookingAccessTokenRepositoryAdapter.java
+================================================================================
+package com.spaflow.booking.adapter.out.persistence;
+
+import com.spaflow.booking.application.port.out.PublicBookingAccessTokenRepositoryPort;
+import com.spaflow.booking.domain.model.PublicBookingAccessToken;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+
+@Repository
+@Transactional(propagation = Propagation.MANDATORY)
+public class JdbcPublicBookingAccessTokenRepositoryAdapter implements PublicBookingAccessTokenRepositoryPort {
+
+    private final JdbcTemplate jdbc;
+
+    public JdbcPublicBookingAccessTokenRepositoryAdapter(
+            JdbcTemplate jdbc
+    ) {
+        this.jdbc = jdbc;
+    }
+
+    private static final RowMapper<PublicBookingAccessToken> MAPPER =
+            (rs, rowNum) -> {
+
+                Timestamp revokedAt =
+                        rs.getTimestamp("revoked_at");
+
+                return new PublicBookingAccessToken(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("tenant_id", UUID.class),
+                        rs.getObject("booking_id", UUID.class),
+                        rs.getString("token_hash"),
+                        rs.getTimestamp("created_at").toInstant(),
+                        rs.getTimestamp("expires_at").toInstant(),
+                        revokedAt == null
+                                ? null
+                                : revokedAt.toInstant()
+                );
+            };
+
+    @Override
+    public void save(PublicBookingAccessToken token) {
+
+        int inserted = jdbc.update(
+                """
+                        INSERT INTO public_booking_access_tokens (
+                            id,
+                            tenant_id,
+                            booking_id,
+                            token_hash,
+                            created_at,
+                            expires_at,
+                            revoked_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                        """,
+                token.id(),
+                token.tenantId(),
+                token.bookingId(),
+                token.tokenHash(),
+                Timestamp.from(token.createdAt()),
+                Timestamp.from(token.expiresAt()),
+                token.revokedAt() == null
+                        ? null
+                        : Timestamp.from(token.revokedAt())
+        );
+
+        if (inserted != 1) {
+
+            throw new IllegalStateException(
+                    "NÃ£o foi possÃ­vel persistir a credencial."
+            );
+        }
+    }
+
+    @Override
+    public Optional<PublicBookingAccessToken> find(
+            UUID tenantId,
+            UUID bookingId,
+            String tokenHash
+    ) {
+
+        return jdbc.query(
+                """
+                        SELECT
+                            id,
+                            tenant_id,
+                            booking_id,
+                            token_hash,
+                            created_at,
+                            expires_at,
+                            revoked_at
+                        FROM public_booking_access_tokens
+                        WHERE tenant_id = ?
+                          AND booking_id = ?
+                          AND token_hash = ?
+                        """,
+                MAPPER,
+                tenantId,
+                bookingId,
+                tokenHash
+        ).stream().findFirst();
+    }
+
+    @Override
+    public boolean revoke(
+            UUID tenantId,
+            UUID bookingId,
+            UUID tokenId,
+            Instant revokedAt
+    ) {
+
+        return jdbc.update(
+                """
+                        UPDATE public_booking_access_tokens
+                        SET revoked_at = ?
+                        WHERE tenant_id = ?
+                          AND booking_id = ?
+                          AND id = ?
+                          AND revoked_at IS NULL
+                        """,
+                Timestamp.from(revokedAt),
+                tenantId,
+                bookingId,
+                tokenId
+        ) == 1;
+    }
+
+    @Override
+    public int revokeAll(
+            UUID tenantId,
+            UUID bookingId,
+            Instant revokedAt
+    ) {
+
+        return jdbc.update(
+                """
+                        UPDATE public_booking_access_tokens
+                        SET revoked_at = ?
+                        WHERE tenant_id = ?
+                          AND booking_id = ?
+                          AND revoked_at IS NULL
+                        """,
+                Timestamp.from(revokedAt),
+                tenantId,
+                bookingId
+        );
+    }
+
+    @Override
+    public Optional<PublicBookingAccessToken> findForUpdate(
+            UUID tenantId,
+            UUID bookingId,
+            String tokenHash
+    ) {
+
+        return jdbc.query(
+                """
+                        SELECT
+                            id,
+                            tenant_id,
+                            booking_id,
+                            token_hash,
+                            created_at,
+                            expires_at,
+                            revoked_at
+                        FROM public_booking_access_tokens
+                        WHERE tenant_id = ?
+                          AND booking_id = ?
+                          AND token_hash = ?
+                        FOR UPDATE
+                        """,
+                MAPPER,
+                tenantId,
+                bookingId,
+                tokenHash
+        ).stream().findFirst();
+    }
+}
+
+
+================================================================================
+ARQUIVO: src\main\java\com\spaflow\booking\application\port\out\PublicBookingAccessTokenRepositoryPort.java
+================================================================================
+package com.spaflow.booking.application.port.out;
+
+import com.spaflow.booking.domain.model.PublicBookingAccessToken;
+
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+
+public interface PublicBookingAccessTokenRepositoryPort {
+
+    void save(PublicBookingAccessToken token);
+
+    Optional<PublicBookingAccessToken> find(
+            UUID tenantId,
+            UUID bookingId,
+            String tokenHash
+    );
+
+    boolean revoke(
+            UUID tenantId,
+            UUID bookingId,
+            UUID tokenId,
+            Instant revokedAt
+    );
+
+    int revokeAll(
+            UUID tenantId,
+            UUID bookingId,
+            Instant revokedAt
+    );
+
+    Optional<PublicBookingAccessToken> findForUpdate(
+            UUID tenantId,
+            UUID bookingId,
+            String tokenHash
+    );
+}
+
+
+================================================================================
+ARQUIVO: src\main\java\com\spaflow\booking\application\usecase\AuthorizePublicBookingAccessUseCase.java
+================================================================================
+package com.spaflow.booking.application.usecase;
+
+import com.spaflow.booking.application.port.out.PublicBookingAccessTokenRepositoryPort;
+import com.spaflow.booking.domain.model.PublicBookingAccessToken;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.Clock;
+import java.util.UUID;
+
+@Service
+public class AuthorizePublicBookingAccessUseCase {
+
+    private final PublicBookingAccessTokenRepositoryPort repository;
+
+    private final PublicBookingAccessTokenCryptoService crypto;
+
+    private final Clock clock;
+
+    public AuthorizePublicBookingAccessUseCase(
+            PublicBookingAccessTokenRepositoryPort repository,
+            PublicBookingAccessTokenCryptoService crypto,
+            Clock clock
+    ) {
+        this.repository = repository;
+        this.crypto = crypto;
+        this.clock = clock;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public PublicBookingAccessToken execute(
+            UUID tenantId,
+            UUID bookingId,
+            String rawToken
+    ) {
+
+        if (tenantId == null
+                || bookingId == null
+                || !crypto.isValidFormat(rawToken)) {
+
+            throw unauthorized();
+        }
+
+        String hash = crypto.hashToken(rawToken);
+
+        PublicBookingAccessToken token = repository.find(
+                tenantId,
+                bookingId,
+                hash
+        ).orElseThrow(this::unauthorized);
+
+        if (!tenantId.equals(token.tenantId())
+                || !bookingId.equals(token.bookingId())
+                || !token.isActiveAt(clock.instant())) {
+
+            throw unauthorized();
+        }
+
+        return token;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public PublicBookingAccessToken executeForUpdate(
+            UUID tenantId,
+            UUID bookingId,
+            String rawToken
+    ) {
+
+        if (tenantId == null
+                || bookingId == null
+                || !crypto.isValidFormat(rawToken)) {
+
+            throw unauthorized();
+        }
+
+        String hash = crypto.hashToken(rawToken);
+
+        PublicBookingAccessToken token =
+                repository.findForUpdate(
+                        tenantId,
+                        bookingId,
+                        hash
+                ).orElseThrow(this::unauthorized);
+
+        if (!tenantId.equals(token.tenantId())
+                || !bookingId.equals(token.bookingId())
+                || !token.isActiveAt(clock.instant())) {
+
+            throw unauthorized();
+        }
+
+        return token;
+    }
+
+    private ResponseStatusException unauthorized() {
+
+        return new ResponseStatusException(
+                HttpStatus.UNAUTHORIZED,
+                "Credencial de agendamento invÃ¡lida ou expirada."
+        );
+    }
+}
+
+
+================================================================================
+ARQUIVO: src\main\java\com\spaflow\booking\application\usecase\CreatePublicBookingUseCase.java
+================================================================================
+package com.spaflow.booking.application.usecase;
+
+import com.spaflow.booking.application.model.BookingPolicyOverride;
+import com.spaflow.booking.application.port.out.PublicBookingIdempotencyPort;
+import com.spaflow.booking.domain.exception.BookingConflictException;
+import com.spaflow.booking.domain.model.Booking;
+import com.spaflow.customer.application.port.in.ManageCustomersUseCase;
+import com.spaflow.customer.application.port.out.CustomerVerificationRepositoryPort;
+import com.spaflow.customer.application.usecase.OtpCryptoService;
+import com.spaflow.customer.application.usecase.ResolvePublicCustomerIdentityUseCase;
+import com.spaflow.service.application.usecase.PublicCatalogApplicationService;
+import com.spaflow.shared.application.port.out.ScheduleLockPort;
+import com.spaflow.tenant.application.usecase.FindPublicTenantUseCase;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.Base64;
+import java.util.UUID;
+
+@Service
+public class CreatePublicBookingUseCase {
+
+    private final FindPublicTenantUseCase tenantFinder;
+    private final CustomerVerificationRepositoryPort verifications;
+    private final OtpCryptoService crypto;
+    private final ResolvePublicCustomerIdentityUseCase identityResolver;
+    private final ManageCustomersUseCase customers;
+    private final PublicCatalogApplicationService catalog;
+    private final CreateIdempotentBookingUseCase createBooking;
+    private final PublicBookingIdempotencyPort idempotency;
+    private final ScheduleLockPort scheduleLock;
+
+    public CreatePublicBookingUseCase(
+            FindPublicTenantUseCase tenantFinder,
+            CustomerVerificationRepositoryPort verifications,
+            OtpCryptoService crypto,
+            ResolvePublicCustomerIdentityUseCase identityResolver,
+            ManageCustomersUseCase customers,
+            PublicCatalogApplicationService catalog,
+            CreateIdempotentBookingUseCase createBooking,
+            PublicBookingIdempotencyPort idempotency, ScheduleLockPort scheduleLock
+    ) {
+        this.tenantFinder = tenantFinder;
+        this.verifications = verifications;
+        this.crypto = crypto;
+        this.identityResolver = identityResolver;
+        this.customers = customers;
+        this.catalog = catalog;
+        this.createBooking = createBooking;
+        this.idempotency = idempotency;
+        this.scheduleLock = scheduleLock;
+    }
+
+    public record Command(
+            String verificationToken,
+            UUID serviceId,
+            UUID professionalId,
+            Instant start,
+            String customerMessage
+    ) {
+
+        @Override
+        public String toString() {
+            return "Command[" +
+                    "verificationToken=[REDACTED]" +
+                    ", serviceId=" + serviceId +
+                    ", professionalId=" + professionalId +
+                    ", start=" + start +
+                    ", customerMessage=[REDACTED]" +
+                    "]";
+        }
+    }
+
+    public record Result(
+            Booking booking,
+            boolean replayed
+    ) {
+    }
+
+    @Transactional
+    public Result execute(
+            String slug,
+            UUID idempotencyKey,
+            Command command
+    ) {
+
+        validateCommand(idempotencyKey, command);
+
+        UUID tenantId = tenantFinder.execute(slug).id();
+
+        String tokenHash = crypto.hashToken(
+                command.verificationToken()
+        );
+
+        scheduleLock.acquire(tenantId);
+
+        var verification = verifications
+                .findByTokenHashForUpdate(
+                        tenantId,
+                        tokenHash
+                )
+                .orElseThrow(this::invalidVerification);
+
+        validateVerification(
+                tenantId,
+                verification,
+                Instant.now()
+        );
+
+        String requestHash = fingerprint(
+                verification.id(),
+                command
+        );
+
+        var existing = idempotency.find(
+                tenantId,
+                idempotencyKey
+        );
+
+        if (existing.isPresent()) {
+
+            var entry = existing.get();
+
+            if (!entry.verificationId().equals(
+                    verification.id()
+            ) || !entry.requestHash().equals(requestHash)) {
+
+                throw new BookingConflictException(
+                        "Chave de idempotÃªncia jÃ¡ utilizada."
+                );
+            }
+
+            if (verification.consumedAt() == null) {
+                throw new IllegalStateException(
+                        "Estado inconsistente da verificaÃ§Ã£o."
+                );
+            }
+
+            return replay(
+                    tenantId,
+                    entry
+            );
+        }
+
+        if (verification.consumedAt() != null) {
+            throw invalidVerification();
+        }
+
+        validatePublicCatalog(slug, command);
+
+        var decision = identityResolver.execute(
+                tenantId,
+                verification
+        );
+
+        UUID customerId = switch (decision.type()) {
+
+            case EXISTING_CUSTOMER -> decision.customerId();
+
+            case NEW_CUSTOMER -> customers.create(
+                    tenantId,
+                    verification.fullName(),
+                    verification.phone(),
+                    verification.email(),
+                    null
+            ).getId();
+
+            case CONFLICT -> throw new BookingConflictException(
+                    "NÃ£o foi possÃ­vel identificar " +
+                            "o cadastro do cliente."
+            );
+        };
+
+        Booking booking = createBooking.execute(
+                tenantId,
+                internalKey(verification.id()),
+                customerId,
+                command.professionalId(),
+                command.serviceId(),
+                command.start(),
+                command.customerMessage(),
+                null,
+                BookingPolicyOverride.none()
+        ).booking();
+
+        boolean consumed = verifications.consumeToken(
+                tenantId,
+                tokenHash,
+                Instant.now()
+        );
+
+        if (!consumed) {
+            throw invalidVerification();
+        }
+
+        idempotency.save(
+                tenantId,
+                idempotencyKey,
+                verification.id(),
+                requestHash,
+                booking.id()
+        );
+
+        return new Result(booking, false);
+    }
+
+    private void validateCommand(
+            UUID idempotencyKey,
+            Command command
+    ) {
+
+        if (idempotencyKey == null || command == null) {
+            throw new IllegalArgumentException(
+                    "SolicitaÃ§Ã£o de agendamento invÃ¡lida."
+            );
+        }
+
+        if (command.verificationToken() == null
+                || !command.verificationToken()
+                .matches("^[A-Za-z0-9_-]{43}$")) {
+
+            throw invalidVerification();
+        }
+
+        if (command.serviceId() == null
+                || command.professionalId() == null
+                || command.start() == null) {
+
+            throw new IllegalArgumentException(
+                    "ServiÃ§o, profissional e horÃ¡rio sÃ£o obrigatÃ³rios."
+            );
+        }
+
+        if (command.customerMessage() != null
+                && command.customerMessage().length() > 1000) {
+
+            throw new IllegalArgumentException(
+                    "Mensagem do cliente excede o limite permitido."
+            );
+        }
+    }
+
+    private void validateVerification(
+            UUID tenantId,
+            CustomerVerificationRepositoryPort.Verification verification,
+            Instant now
+    ) {
+
+        if (!tenantId.equals(verification.tenantId())
+                || verification.channel() == null
+                || verification.verifiedAt() == null
+                || verification.verifiedAt().isAfter(now)
+                || verification.tokenHash() == null
+                || verification.tokenExpiresAt() == null
+                || !verification.tokenExpiresAt().isAfter(now)) {
+
+            throw invalidVerification();
+        }
+    }
+
+    private void validatePublicCatalog(
+            String slug,
+            Command command
+    ) {
+
+        boolean serviceAvailable = catalog.listServices(slug)
+                .stream()
+                .anyMatch(service ->
+                        service.id().equals(command.serviceId())
+                );
+
+        if (!serviceAvailable) {
+
+            throw new IllegalArgumentException(
+                    "ServiÃ§o indisponÃ­vel para agendamento pÃºblico."
+            );
+        }
+
+        boolean professionalAvailable = catalog.listProfessionals(
+                        slug,
+                        command.serviceId()
+                )
+                .stream()
+                .anyMatch(professional ->
+                        professional.id().equals(
+                                command.professionalId()
+                        )
+                );
+
+        if (!professionalAvailable) {
+
+            throw new IllegalArgumentException(
+                    "Profissional indisponÃ­vel para agendamento pÃºblico."
+            );
+        }
+    }
+
+    private String fingerprint(
+            UUID verificationId,
+            Command command
+    ) {
+
+        String encodedMessage =
+                command.customerMessage() == null
+                        ? "-"
+                        : Base64.getEncoder().encodeToString(
+                        command.customerMessage()
+                                .getBytes(StandardCharsets.UTF_8)
+                );
+
+        String payload = String.join(
+                ":",
+                "SPAFLOW_PUBLIC_BOOKING_V1",
+                verificationId.toString(),
+                command.serviceId().toString(),
+                command.professionalId().toString(),
+                command.start().toString(),
+                encodedMessage
+        );
+
+        return crypto.hashToken(payload);
+    }
+
+    private String internalKey(UUID verificationId) {
+        return "public-booking:" + verificationId;
+    }
+
+    private IllegalArgumentException invalidVerification() {
+        return new IllegalArgumentException(
+                "VerificaÃ§Ã£o de cliente invÃ¡lida ou expirada."
+        );
+    }
+
+    private Result replay(
+            UUID tenantId,
+            PublicBookingIdempotencyPort.Entry entry
+    ) {
+
+        Booking booking = createBooking.findExistingBooking(
+                tenantId,
+                entry.bookingId()
+        );
+
+        return new Result(booking, true);
+    }
+}
+
+
+================================================================================
+ARQUIVO: src\main\java\com\spaflow\booking\application\usecase\ReschedulePublicBookingUseCase.java
+================================================================================
+package com.spaflow.booking.application.usecase;
+
+import com.spaflow.booking.application.port.out.BookingPolicyRepositoryPort;
+import com.spaflow.booking.application.port.out.BookingRepositoryPort;
+import com.spaflow.booking.application.port.out.BookingRescheduleHistoryRepositoryPort;
+import com.spaflow.booking.application.port.out.PublicBookingRescheduleIdempotencyRepositoryPort;
+import com.spaflow.booking.application.service.BookingRescheduleService;
+import com.spaflow.booking.application.service.PublicBookingRescheduleFingerprintService;
+import com.spaflow.booking.domain.exception.BookingConflictException;
+import com.spaflow.booking.domain.exception.BookingNotFoundException;
+import com.spaflow.booking.domain.model.*;
+import com.spaflow.booking.domain.service.BookingRescheduleValidator;
+import com.spaflow.booking.domain.service.PublicBookingActionsEvaluator;
+import com.spaflow.shared.application.port.out.ScheduleLockPort;
+import com.spaflow.tenant.application.usecase.FindPublicTenantUseCase;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Objects;
+import java.util.UUID;
+
+@Service
+public class ReschedulePublicBookingUseCase {
+
+    private final FindPublicTenantUseCase tenantFinder;
+
+    private final AuthorizePublicBookingAccessUseCase authorization;
+
+    private final BookingRepositoryPort bookings;
+
+    private final BookingPolicyRepositoryPort policies;
+
+    private final BookingRescheduleHistoryRepositoryPort reschedules;
+
+    private final BookingRescheduleService rescheduleService;
+
+    private final PublicBookingRescheduleIdempotencyRepositoryPort idempotencyRepository;
+
+    private final PublicBookingRescheduleFingerprintService fingerprintService;
+
+    private final Clock clock;
+
+    private final PublicBookingAccessRateLimitService rateLimit;
+
+    private final ScheduleLockPort scheduleLock;
+
+    public ReschedulePublicBookingUseCase(
+            FindPublicTenantUseCase tenantFinder,
+            AuthorizePublicBookingAccessUseCase authorization,
+            BookingRepositoryPort bookings,
+            BookingPolicyRepositoryPort policies,
+            BookingRescheduleHistoryRepositoryPort reschedules,
+            BookingRescheduleService rescheduleService,
+            PublicBookingRescheduleIdempotencyRepositoryPort idempotencyRepository,
+            PublicBookingRescheduleFingerprintService fingerprintService,
+            Clock clock, PublicBookingAccessRateLimitService rateLimit, ScheduleLockPort scheduleLock
+    ) {
+
+        this.tenantFinder = tenantFinder;
+        this.authorization = authorization;
+        this.bookings = bookings;
+        this.policies = policies;
+        this.reschedules = reschedules;
+        this.rescheduleService = rescheduleService;
+        this.idempotencyRepository = idempotencyRepository;
+        this.fingerprintService = fingerprintService;
+        this.clock = clock;
+        this.rateLimit = rateLimit;
+        this.scheduleLock = scheduleLock;
+    }
+
+    @Transactional
+    public Result execute(
+            String slug,
+            UUID bookingId,
+            String rawToken,
+            UUID idempotencyKey,
+            Instant expectedStart,
+            long expectedScheduleRevision,
+            Instant requestedStart,
+            String reason
+    ) {
+
+        Objects.requireNonNull(
+                bookingId,
+                "Agendamento obrigatÃ³rio."
+        );
+
+        Objects.requireNonNull(
+                idempotencyKey,
+                "Chave de idempotÃªncia obrigatÃ³ria."
+        );
+
+        Objects.requireNonNull(
+                expectedStart,
+                "HorÃ¡rio original obrigatÃ³rio."
+        );
+
+        Objects.requireNonNull(
+                requestedStart,
+                "Novo horÃ¡rio obrigatÃ³rio."
+        );
+
+        if (expectedScheduleRevision < 0) {
+
+            throw new IllegalArgumentException(
+                    "A revisÃ£o esperada nÃ£o pode ser negativa."
+            );
+        }
+
+        String normalizedReason = normalizeReason(reason);
+
+        // 1. Resolver o tenant.
+        UUID tenantId = tenantFinder
+                .execute(slug)
+                .id();
+
+        scheduleLock.acquire(tenantId);
+
+        // 2. Autorizar e bloquear a credencial.
+        var credential = authorization.executeForUpdate(
+                tenantId,
+                bookingId,
+                rawToken
+        );
+
+        // 3. Consumir a cota do agendamento autorizado.
+        rateLimit.enforceReschedule(
+                tenantId,
+                bookingId
+        );
+
+        // 4. Bloquear o agendamento.
+        Booking current = bookings.findByIdForUpdate(
+                tenantId,
+                bookingId
+        ).orElseThrow(
+                BookingNotFoundException::new
+        );
+
+        Instant now = clock.instant();
+
+        // 5. Revalidar a credencial apÃ³s a espera pelos locks.
+        if (!credential.isActiveAt(now)) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "Credencial de agendamento invÃ¡lida ou expirada."
+            );
+        }
+
+        // 6. Gerar fingerprint V2.
+        String requestHash = fingerprintService.generate(
+                tenantId,
+                bookingId,
+                expectedStart,
+                expectedScheduleRevision,
+                requestedStart,
+                normalizedReason
+        );
+
+        // 7. Consultar resultado idempotente.
+        var previous = idempotencyRepository.find(
+                tenantId,
+                bookingId,
+                idempotencyKey
+        );
+
+        if (previous.isPresent()) {
+
+            PublicBookingRescheduleIdempotency saved =
+                    previous.get();
+
+            if (!saved.matchesRequest(requestHash)) {
+
+                throw new BookingConflictException(
+                        "A chave de idempotÃªncia jÃ¡ foi utilizada "
+                                + "com outros parÃ¢metros."
+                );
+            }
+
+            return toResult(saved, true);
+        }
+
+        // 8. Proteger contra intenÃ§Ãµes obsoletas e problema ABA.
+        if (!current.start().equals(expectedStart)
+                || current.scheduleRevision()
+                != expectedScheduleRevision) {
+
+            throw new BookingConflictException(
+                    "O agendamento foi alterado por outra operaÃ§Ã£o. "
+                            + "Consulte os dados atualizados e tente novamente."
+            );
+        }
+
+        // 9. Consultar polÃ­tica.
+        BookingPolicy policy = policies
+                .findByTenantId(tenantId)
+                .orElseGet(BookingPolicy::defaults);
+
+        // 10. Contabilizar alteraÃ§Ãµes anteriores.
+        long rescheduleCount = reschedules.countByBookingId(
+                tenantId,
+                bookingId
+        );
+
+        // 11. Validar regras pÃºblicas.
+        BookingRescheduleValidator.validatePublic(
+                current,
+                policy,
+                requestedStart,
+                now,
+                rescheduleCount
+        );
+
+        // 12. Executar reagendamento.
+        Booking updated = rescheduleService.execute(
+                tenantId,
+                bookingId,
+                current,
+                requestedStart,
+                now,
+                BookingActor.customer(current.customerId()),
+                normalizedReason
+        );
+
+        // 13. Reavaliar aÃ§Ãµes disponÃ­veis.
+        Instant resultTime = clock.instant();
+
+        PublicBookingActions actions =
+                PublicBookingActionsEvaluator.evaluate(
+                        updated,
+                        policy,
+                        resultTime,
+                        rescheduleCount + 1
+                );
+
+        // 14. Persistir resultado idempotente original.
+        PublicBookingRescheduleIdempotency saved =
+                new PublicBookingRescheduleIdempotency(
+                        tenantId,
+                        bookingId,
+                        idempotencyKey,
+                        requestHash,
+                        updated.start(),
+                        updated.end(),
+                        updated.status(),
+                        updated.scheduleRevision(),
+                        actions.canCancel(),
+                        actions.canReschedule(),
+                        resultTime
+                );
+
+        idempotencyRepository.save(saved);
+
+        // 15. Retornar resultado.
+        return toResult(saved, false);
+    }
+
+    private Result toResult(
+            PublicBookingRescheduleIdempotency saved,
+            boolean replayed
+    ) {
+
+        return new Result(
+                saved.bookingId(),
+                saved.resultStart(),
+                saved.resultEnd(),
+                saved.resultStatus(),
+                saved.resultScheduleRevision(),
+                saved.actions(),
+                replayed
+        );
+    }
+
+    private String normalizeReason(String reason) {
+
+        if (reason == null || reason.isBlank()) {
+
+            return null;
+        }
+
+        String normalized = reason.strip();
+
+        if (normalized.length() > 500) {
+
+            throw new IllegalArgumentException(
+                    "O motivo deve conter no mÃ¡ximo 500 caracteres."
+            );
+        }
+
+        return normalized;
+    }
+
+    public record Result(
+            UUID bookingId,
+            Instant start,
+            Instant end,
+            BookingStatus status,
+            long scheduleRevision,
+            PublicBookingActions actions,
+            boolean replayed
+    ) {
+    }
+}
+
+
+================================================================================
+ARQUIVO: src\main\java\com\spaflow\customer\application\port\out\CustomerVerificationRepositoryPort.java
+================================================================================
+package com.spaflow.customer.application.port.out;
+
+import com.spaflow.customer.domain.model.VerificationChannel;
+
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+
+public interface CustomerVerificationRepositoryPort {
+
+    record Verification(
+            UUID id,
+            UUID tenantId,
+            String fullName,
+            String email,
+            String phone,
+            VerificationChannel channel,
+            String codeHash,
+            Instant verifiedAt,
+            int attempts,
+            int resendCount,
+            Instant expiresAt,
+            Instant lastSentAt,
+            String tokenHash,
+            Instant tokenExpiresAt,
+            Instant consumedAt
+    ) {
+    }
+
+    void create(
+            UUID id,
+            UUID tenantId,
+            String fullName,
+            String email,
+            String phone,
+            VerificationChannel channel,
+            String codeHash,
+            Instant expiresAt
+    );
+
+    Optional<Verification> find(
+            UUID tenantId,
+            UUID verificationId
+    );
+
+    Optional<Verification> findForUpdate(
+            UUID tenantId,
+            UUID verificationId
+    );
+
+    boolean registerFailedAttempt(
+            UUID tenantId,
+            UUID verificationId,
+            int maxAttempts
+    );
+
+    boolean markVerified(
+            UUID tenantId,
+            UUID verificationId,
+            VerificationChannel channel,
+            Instant verifiedAt,
+            String tokenHash,
+            Instant tokenExpiresAt
+    );
+
+    boolean consumeToken(
+            UUID tenantId,
+            String tokenHash,
+            Instant now
+    );
+
+    boolean replaceCode(
+            UUID tenantId,
+            UUID verificationId,
+            VerificationChannel channel,
+            String newCodeHash,
+            Instant newExpiresAt,
+            Instant now,
+            int maxResends,
+            Instant resendAllowedBefore
+    );
+
+    Optional<Verification> findByTokenHashForUpdate(
+            UUID tenantId,
+            String tokenHash
+    );
+}
+
+
+================================================================================
+ARQUIVO: src\main\java\com\spaflow\shared\application\usecase\RateLimitService.java
+================================================================================
+package com.spaflow.shared.application.usecase;
+
+import com.spaflow.shared.application.exception.RateLimitExceededException;
+import com.spaflow.shared.application.exception.RateLimitUnavailableException;
+import com.spaflow.shared.application.port.out.RateLimitRepositoryPort;
+import com.spaflow.shared.config.RateLimitProperties;
+import com.spaflow.shared.domain.ratelimit.RateLimitDecision;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionException;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.util.Base64;
+import java.util.HexFormat;
+
+@Service
+public class RateLimitService {
+
+    private static final Logger log =
+            LoggerFactory.getLogger(RateLimitService.class);
+
+    private final RateLimitRepositoryPort repository;
+    private final RateLimitProperties properties;
+    private final SecretKeySpec secretKey;
+
+    public RateLimitService(
+            RateLimitRepositoryPort repository,
+            RateLimitProperties properties
+    ) {
+
+        this.repository = repository;
+        this.properties = properties;
+
+        byte[] secret;
+
+        try {
+
+            secret = Base64.getDecoder().decode(
+                    properties.hmacSecretBase64()
+            );
+
+        } catch (IllegalArgumentException
+                 | NullPointerException exception) {
+
+            throw new IllegalStateException(
+                    "Chave HMAC de rate limiting invÃ¡lida."
+            );
+        }
+
+        if (secret.length < 32) {
+
+            throw new IllegalStateException(
+                    "Chave HMAC deve possuir pelo menos 256 bits."
+            );
+        }
+
+        this.secretKey = new SecretKeySpec(
+                secret,
+                "HmacSHA256"
+        );
+    }
+
+    public void enforce(
+            String policyName,
+            String subject
+    ) {
+
+        var policy = properties.policy(policyName);
+
+        String subjectHash = hashSubject(
+                policyName,
+                subject
+        );
+
+        RateLimitDecision decision;
+
+        try {
+
+            decision = repository.consume(
+                    policy,
+                    subjectHash
+            );
+
+        } catch (DataAccessException
+                 | TransactionException exception) {
+
+            log.error(
+                    "Rate limiting indisponÃ­vel. exceptionType={}",
+                    exception.getClass().getSimpleName()
+            );
+
+            throw new RateLimitUnavailableException();
+        }
+
+        if (!decision.allowed()) {
+
+            throw new RateLimitExceededException(
+                    decision.retryAfter()
+            );
+        }
+    }
+
+    private String hashSubject(
+            String policy,
+            String subject
+    ) {
+
+        if (subject == null
+                || subject.isBlank()
+                || subject.length() > 1024) {
+
+            throw new IllegalArgumentException(
+                    "Identificador de rate limiting invÃ¡lido."
+            );
+        }
+
+        String payload =
+                "SPAFLOW_RATE_LIMIT_V1:"
+                        + policy
+                        + ":"
+                        + subject;
+
+        try {
+
+            Mac mac = Mac.getInstance("HmacSHA256");
+
+            mac.init(secretKey);
+
+            return HexFormat.of().formatHex(
+                    mac.doFinal(
+                            payload.getBytes(
+                                    StandardCharsets.UTF_8
+                            )
+                    )
+            );
+
+        } catch (GeneralSecurityException exception) {
+
+            throw new IllegalStateException(
+                    "Falha na proteÃ§Ã£o do identificador."
+            );
+        }
+    }
+}
+
+
+================================================================================
+ARQUIVO: src\test\java\com\spaflow\booking\application\usecase\CreatePublicBookingUseCaseTest.java
+================================================================================
+package com.spaflow.booking.application.usecase;
+
+import com.spaflow.booking.application.port.out.PublicBookingIdempotencyPort;
+import com.spaflow.customer.application.port.in.ManageCustomersUseCase;
+import com.spaflow.customer.application.port.out.CustomerVerificationRepositoryPort;
+import com.spaflow.customer.application.usecase.OtpCryptoService;
+import com.spaflow.customer.application.usecase.ResolvePublicCustomerIdentityUseCase;
+import com.spaflow.service.application.usecase.PublicCatalogApplicationService;
+import com.spaflow.shared.application.port.out.ScheduleLockPort;
+import com.spaflow.tenant.application.usecase.FindPublicTenantUseCase;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class CreatePublicBookingUseCaseTest {
+
+    @Mock
+    private FindPublicTenantUseCase tenantFinder;
+
+    @Mock
+    private CustomerVerificationRepositoryPort verifications;
+
+    @Mock
+    private OtpCryptoService crypto;
+
+    @Mock
+    private ResolvePublicCustomerIdentityUseCase identityResolver;
+
+    @Mock
+    private ManageCustomersUseCase customers;
+
+    @Mock
+    private PublicCatalogApplicationService catalog;
+
+    @Mock
+    private CreateIdempotentBookingUseCase createBooking;
+
+    @Mock
+    private PublicBookingIdempotencyPort idempotency;
+
+    @Mock
+    private ScheduleLockPort scheduleLock;
+
+    @InjectMocks
+    private CreatePublicBookingUseCase useCase;
+
+    private final UUID tenantId = UUID.randomUUID();
+
+    private final UUID key = UUID.randomUUID();
+
+    private final String token = "A".repeat(43);
+
+    private final String tokenHash = "a".repeat(64);
+
+    private final String slug = "spa-test";
+
+    private CreatePublicBookingUseCase.Command command(
+            String verificationToken
+    ) {
+
+        return new CreatePublicBookingUseCase.Command(
+                verificationToken,
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                Instant.now().plusSeconds(86400),
+                "Teste de agendamento"
+        );
+    }
+
+    private void mockTenant() {
+
+        when(tenantFinder.execute(slug))
+                .thenReturn(
+                        new FindPublicTenantUseCase.PublicTenant(
+                                tenantId,
+                                slug,
+                                "Spa Test",
+                                null,
+                                "#65734B",
+                                "#F5F0E6",
+                                "America/Sao_Paulo"
+                        )
+                );
+    }
+
+    @Test
+    void shouldRejectInvalidTokenFormat() {
+
+        assertThatThrownBy(() ->
+                useCase.execute(
+                        slug,
+                        key,
+                        command("invalid")
+                )
+        ).isInstanceOf(IllegalArgumentException.class);
+
+        verifyNoInteractions(
+                tenantFinder,
+                crypto,
+                scheduleLock,
+                verifications,
+                identityResolver,
+                customers,
+                catalog,
+                createBooking,
+                idempotency
+        );
+    }
+
+    @Test
+    void shouldRejectMissingIdempotencyKey() {
+
+        assertThatThrownBy(() ->
+                useCase.execute(
+                        slug,
+                        null,
+                        command(token)
+                )
+        ).isInstanceOf(IllegalArgumentException.class);
+
+        verifyNoInteractions(
+                tenantFinder,
+                crypto,
+                scheduleLock,
+                verifications,
+                identityResolver,
+                customers,
+                catalog,
+                createBooking,
+                idempotency
+        );
+    }
+
+    @Test
+    void shouldRejectUnknownToken() {
+
+        mockTenant();
+
+        when(crypto.hashToken(token))
+                .thenReturn(tokenHash);
+
+        when(verifications.findByTokenHashForUpdate(
+                tenantId,
+                tokenHash
+        )).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() ->
+                useCase.execute(
+                        slug,
+                        key,
+                        command(token)
+                )
+        ).isInstanceOf(IllegalArgumentException.class);
+
+        var order = inOrder(
+                tenantFinder,
+                crypto,
+                scheduleLock,
+                verifications
+        );
+
+        order.verify(tenantFinder)
+                .execute(slug);
+
+        order.verify(crypto)
+                .hashToken(token);
+
+        order.verify(scheduleLock)
+                .acquire(tenantId);
+
+        order.verify(verifications)
+                .findByTokenHashForUpdate(
+                        tenantId,
+                        tokenHash
+                );
+
+        verifyNoInteractions(
+                identityResolver,
+                customers,
+                catalog,
+                createBooking,
+                idempotency
+        );
+
+        verify(verifications, never())
+                .consumeToken(
+                        any(),
+                        anyString(),
+                        any()
+                );
+    }
+
+    @Test
+    void shouldNotCreateBookingWhenScheduleLockAcquisitionFails() {
+
+        mockTenant();
+
+        when(crypto.hashToken(token))
+                .thenReturn(tokenHash);
+
+        doThrow(new IllegalTransactionStateException(
+                "NÃ£o foi possÃ­vel adquirir o lock da agenda."
+        )).when(scheduleLock).acquire(tenantId);
+
+        assertThatThrownBy(() ->
+                useCase.execute(
+                        slug,
+                        key,
+                        command(token)
+                )
+        ).isInstanceOf(
+                IllegalTransactionStateException.class
+        );
+
+        verify(scheduleLock).acquire(tenantId);
+
+        verifyNoInteractions(
+                verifications,
+                identityResolver,
+                customers,
+                catalog,
+                createBooking,
+                idempotency
+        );
+    }
+
+    @Test
+    void shouldNotAcquireScheduleLockWhenTenantIsNotFound() {
+
+        when(tenantFinder.execute(slug))
+                .thenThrow(
+                        new ResponseStatusException(
+                                HttpStatus.NOT_FOUND,
+                                "Estabelecimento nÃ£o encontrado."
+                        )
+                );
+
+        assertThatThrownBy(() ->
+                useCase.execute(
+                        slug,
+                        key,
+                        command(token)
+                )
+        ).isInstanceOfSatisfying(
+                ResponseStatusException.class,
+                exception -> org.assertj.core.api.Assertions
+                        .assertThat(exception.getStatusCode())
+                        .isEqualTo(HttpStatus.NOT_FOUND)
+        );
+
+        verify(tenantFinder).execute(slug);
+
+        verifyNoInteractions(
+                crypto,
+                scheduleLock,
+                verifications,
+                identityResolver,
+                customers,
+                catalog,
+                createBooking,
+                idempotency
+        );
+    }
+}
+
+

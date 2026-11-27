@@ -1370,6 +1370,176 @@ class PublicBookingHttpIntegrationTest {
                 .isTrue();
     }
 
+    @Test
+    void shouldFindVerificationByTokenHash() {
+
+        VerifiedToken verification = verifiedToken(primary);
+
+        String tokenHash = crypto.hashToken(
+                verification.token()
+        );
+
+        var result = verifications.findByTokenHash(
+                primary.tenantId(),
+                tokenHash
+        );
+
+        assertThat(result).isPresent();
+
+        var found = result.orElseThrow();
+
+        assertThat(found.id())
+                .isEqualTo(verification.verificationId());
+
+        assertThat(found.tenantId())
+                .isEqualTo(primary.tenantId());
+
+        assertThat(found.tokenHash())
+                .isEqualTo(tokenHash);
+
+        assertThat(found.verifiedAt())
+                .isNotNull();
+
+        assertThat(found.consumedAt())
+                .isNull();
+    }
+
+    @Test
+    void shouldNotFindVerificationWithUnknownTokenHash() {
+
+        String unknownHash = crypto.hashToken(
+                crypto.generateToken()
+        );
+
+        assertThat(
+                verifications.findByTokenHash(
+                        primary.tenantId(),
+                        unknownHash
+                )
+        ).isEmpty();
+    }
+
+    @Test
+    void shouldNotFindVerificationFromAnotherTenant() {
+
+        Fixture secondary = fixture();
+
+        VerifiedToken verification = verifiedToken(
+                secondary
+        );
+
+        String tokenHash = crypto.hashToken(
+                verification.token()
+        );
+
+        assertThat(
+                verifications.findByTokenHash(
+                        primary.tenantId(),
+                        tokenHash
+                )
+        ).isEmpty();
+
+        assertThat(
+                verifications.findByTokenHash(
+                        secondary.tenantId(),
+                        tokenHash
+                )
+        ).isPresent();
+    }
+
+    @Test
+    void shouldFindConsumedVerificationForIdempotentReplay()
+            throws Exception {
+
+        VerifiedToken verification = verifiedToken(primary);
+
+        UUID key = UUID.randomUUID();
+
+        String tokenHash = crypto.hashToken(
+                verification.token()
+        );
+
+        mvc.perform(
+                        request(
+                                primary,
+                                verification,
+                                key,
+                                "Agendamento idempotente"
+                        )
+                )
+                .andExpect(status().isCreated());
+
+        var found = verifications.findByTokenHash(
+                primary.tenantId(),
+                tokenHash
+        ).orElseThrow();
+
+        assertThat(found.id())
+                .isEqualTo(verification.verificationId());
+
+        assertThat(found.consumedAt())
+                .isNotNull();
+
+        mvc.perform(
+                        request(
+                                primary,
+                                verification,
+                                key,
+                                "Agendamento idempotente"
+                        )
+                )
+                .andExpect(status().isOk());
+
+        assertCounts(primary, 1, 1, 1);
+    }
+
+    @Test
+    void shouldFindExpiredVerificationWithoutAuthorizingBooking()
+            throws Exception {
+
+        VerifiedToken verification = verifiedToken(primary);
+
+        String tokenHash = crypto.hashToken(
+                verification.token()
+        );
+
+        jdbc.update("""
+                    UPDATE public_customer_verifications
+                    SET token_expires_at = ?
+                    WHERE tenant_id = ?
+                      AND id = ?
+                    """,
+                Timestamp.from(
+                        Instant.now().minusSeconds(1)
+                ),
+                primary.tenantId(),
+                verification.verificationId()
+        );
+
+        var found = verifications.findByTokenHash(
+                primary.tenantId(),
+                tokenHash
+        ).orElseThrow();
+
+        assertThat(found.tokenExpiresAt())
+                .isBefore(Instant.now());
+
+        mvc.perform(
+                        request(
+                                primary,
+                                verification,
+                                UUID.randomUUID(),
+                                "Token expirado"
+                        )
+                )
+                .andExpect(status().isBadRequest());
+
+        assertCounts(primary, 0, 0, 0);
+
+        assertThat(consumed(primary, verification))
+                .isFalse();
+    }
+
     private void installPublicIdempotencyFailure() {
 
         jdbc.execute("""

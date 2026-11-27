@@ -4,11 +4,13 @@ import com.spaflow.booking.application.model.BookingPolicyOverride;
 import com.spaflow.booking.application.port.out.BookingPolicyRepositoryPort;
 import com.spaflow.booking.application.port.out.BookingRepositoryPort;
 import com.spaflow.booking.application.service.BookingRescheduleService;
+import com.spaflow.booking.domain.exception.BookingConflictException;
 import com.spaflow.booking.domain.exception.BookingNotFoundException;
 import com.spaflow.booking.domain.model.Booking;
 import com.spaflow.booking.domain.model.BookingActor;
 import com.spaflow.booking.domain.model.BookingPolicy;
 import com.spaflow.booking.domain.service.BookingPolicyValidator;
+import com.spaflow.shared.application.port.out.ScheduleLockPort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,12 +32,14 @@ public class RescheduleBookingUseCase {
 
     private final Clock clock;
 
+    private final ScheduleLockPort scheduleLock;
+
     public RescheduleBookingUseCase(
             BookingRepositoryPort repository,
             BookingPolicyRepositoryPort bookingPolicyRepository,
             BookingRescheduleService rescheduleService,
             RecordBookingPolicyOverrideAuditUseCase overrideAuditUseCase,
-            Clock clock
+            Clock clock, ScheduleLockPort scheduleLock
     ) {
 
         this.repository = repository;
@@ -43,6 +47,7 @@ public class RescheduleBookingUseCase {
         this.rescheduleService = rescheduleService;
         this.overrideAuditUseCase = overrideAuditUseCase;
         this.clock = clock;
+        this.scheduleLock = scheduleLock;
     }
 
     @Transactional
@@ -106,7 +111,19 @@ public class RescheduleBookingUseCase {
             );
         }
 
-        // 1. Buscar o estado atual.
+        // 1. Capturar o estado observado pela solicitação.
+// Não utilizar FOR UPDATE nesta primeira leitura.
+        Booking observed = repository.findById(
+                tenantId,
+                bookingId
+        ).orElseThrow(
+                BookingNotFoundException::new
+        );
+
+        // 2. Serializar as alterações da agenda.
+        scheduleLock.acquire(tenantId);
+
+        // 3. Consultar novamente o estado persistido.
         Booking current = repository.findById(
                 tenantId,
                 bookingId
@@ -114,6 +131,10 @@ public class RescheduleBookingUseCase {
                 BookingNotFoundException::new
         );
 
+        // 4. Rejeitar alterações concorrentes.
+        validateUnchangedBooking(observed, current);
+
+        // 5. Capturar o horário após a espera pelo lock.
         Instant now = clock.instant();
 
         // 2. Recuperar a política do estabelecimento.
@@ -151,5 +172,35 @@ public class RescheduleBookingUseCase {
         );
 
         return updated;
+    }
+
+    private void validateUnchangedBooking(
+            Booking observed,
+            Booking current
+    ) {
+
+        boolean changed =
+                observed.scheduleRevision()
+                        != current.scheduleRevision()
+
+                        || observed.status()
+                        != current.status()
+
+                        || !Objects.equals(
+                        observed.start(),
+                        current.start()
+                )
+
+                        || !Objects.equals(
+                        observed.updatedAt(),
+                        current.updatedAt()
+                );
+
+        if (changed) {
+            throw new BookingConflictException(
+                    "O agendamento foi alterado por outra operação. "
+                            + "Consulte os dados atualizados e tente novamente."
+            );
+        }
     }
 }

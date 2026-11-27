@@ -3,6 +3,8 @@ package com.spaflow.booking.application.usecase;
 import com.spaflow.booking.application.port.out.BookingRepositoryPort;
 import com.spaflow.booking.domain.exception.BookingConflictException;
 import com.spaflow.booking.domain.model.Booking;
+import com.spaflow.booking.support.ScheduleConcurrencyTestSupport;
+import com.spaflow.shared.application.port.out.ScheduleLockPort;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -12,6 +14,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -25,7 +28,6 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -48,12 +50,21 @@ class BookingScheduleConflictIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
     @Autowired
     private CreateBookingUseCase createBooking;
+
     @Autowired
     private RescheduleBookingUseCase rescheduleBooking;
+
     @Autowired
     private BookingRepositoryPort bookingRepository;
+
+    @Autowired
+    private ScheduleLockPort scheduleLock;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private final List<UUID> tenants = new ArrayList<>();
     private UUID tenantId;
@@ -145,32 +156,86 @@ class BookingScheduleConflictIntegrationTest {
     }
 
     @Test
-    void concurrentReschedulesMustHaveOneWinnerAndOneHistory() throws Exception {
+    void concurrentReschedulesMustHaveOneWinnerAndOneHistory()
+            throws Exception {
+
         Instant targetA = requestedStart.plusSeconds(3600);
+
         Instant targetB = requestedStart.plusSeconds(7200);
-        CountDownLatch ready = new CountDownLatch(2);
-        CountDownLatch release = new CountDownLatch(1);
-        try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
-            Callable<Instant> taskA = () -> attemptReschedule(targetA, ready, release);
-            Callable<Instant> taskB = () -> attemptReschedule(targetB, ready, release);
-            Future<Instant> first = executor.submit(taskA);
-            Future<Instant> second = executor.submit(taskB);
-            try {
-                assertTrue(ready.await(10, TimeUnit.SECONDS));
-            } finally {
-                release.countDown();
-            }
-            Instant outcomeA = first.get(30, TimeUnit.SECONDS);
-            Instant outcomeB = second.get(30, TimeUnit.SECONDS);
-            assertEquals(1, (outcomeA != null ? 1 : 0) + (outcomeB != null ? 1 : 0),
-                    "Somente um reagendamento concorrente pode vencer");
-            assertEquals(outcomeA != null ? outcomeA : outcomeB, persisted().start());
-        } finally {
-            release.countDown();
-        }
-        assertEquals(1, count("appointment_reschedule_history", tenantId));
-        assertEquals(1, count("appointments", tenantId));
-        assertEquals(1, count("appointment_status_history", tenantId));
+
+        Booking original = persisted();
+
+        var results =
+                ScheduleConcurrencyTestSupport.executeCompetingOperations(
+                        tenantId,
+                        scheduleLock,
+                        transactionManager,
+                        jdbc,
+                        () -> attemptReschedule(targetA),
+                        () -> attemptReschedule(targetB)
+                );
+
+        Instant outcomeA = results.first();
+
+        Instant outcomeB = results.second();
+
+        assertTrue(
+                (outcomeA != null) ^ (outcomeB != null),
+                "Somente um reagendamento concorrente pode vencer."
+        );
+
+        Instant winningStart = outcomeA != null
+                ? outcomeA
+                : outcomeB;
+
+        Booking persisted = persisted();
+
+        assertAll(
+                () -> assertEquals(
+                        winningStart,
+                        persisted.start()
+                ),
+                () -> assertEquals(
+                        original.scheduleRevision() + 1,
+                        persisted.scheduleRevision()
+                ),
+                () -> assertEquals(
+                        original.status(),
+                        persisted.status()
+                ),
+                () -> assertEquals(
+                        original.durationMinutesSnapshot(),
+                        persisted.durationMinutesSnapshot()
+                ),
+                () -> assertEquals(
+                        original.customerId(),
+                        persisted.customerId()
+                ),
+                () -> assertEquals(
+                        original.professionalId(),
+                        persisted.professionalId()
+                ),
+                () -> assertEquals(
+                        original.serviceId(),
+                        persisted.serviceId()
+                )
+        );
+
+        assertEquals(
+                1,
+                count("appointment_reschedule_history", tenantId),
+                "Somente um histórico de reagendamento deve existir."
+        );
+
+        assertEquals(
+                1,
+                count("appointments", tenantId)
+        );
+
+        assertEquals(
+                1,
+                count("appointment_status_history", tenantId)
+        );
     }
 
     @Test
@@ -204,16 +269,20 @@ class BookingScheduleConflictIntegrationTest {
         assertEquals(2, count("appointments", tenantId));
     }
 
-    private Instant attemptReschedule(Instant target, CountDownLatch ready,
-                                      CountDownLatch release) throws InterruptedException {
-        ready.countDown();
-        if (!release.await(10, TimeUnit.SECONDS)) {
-            throw new IllegalStateException("Timeout aguardando inicio simultaneo");
-        }
+    private Instant attemptReschedule(Instant target) {
+
         try {
-            return rescheduleBooking.execute(tenantId, bookingId, target,
-                    changedBy, "Reagendamento concorrente").start();
+
+            return rescheduleBooking.execute(
+                    tenantId,
+                    bookingId,
+                    target,
+                    changedBy,
+                    "Reagendamento concorrente"
+            ).start();
+
         } catch (BookingConflictException expected) {
+
             return null;
         }
     }

@@ -11,6 +11,7 @@ import com.spaflow.booking.domain.exception.BookingNotFoundException;
 import com.spaflow.booking.domain.model.*;
 import com.spaflow.booking.domain.service.BookingRescheduleValidator;
 import com.spaflow.booking.domain.service.PublicBookingActionsEvaluator;
+import com.spaflow.shared.application.port.out.ScheduleLockPort;
 import com.spaflow.tenant.application.usecase.FindPublicTenantUseCase;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -45,6 +46,8 @@ public class ReschedulePublicBookingUseCase {
 
     private final PublicBookingAccessRateLimitService rateLimit;
 
+    private final ScheduleLockPort scheduleLock;
+
     public ReschedulePublicBookingUseCase(
             FindPublicTenantUseCase tenantFinder,
             AuthorizePublicBookingAccessUseCase authorization,
@@ -54,7 +57,7 @@ public class ReschedulePublicBookingUseCase {
             BookingRescheduleService rescheduleService,
             PublicBookingRescheduleIdempotencyRepositoryPort idempotencyRepository,
             PublicBookingRescheduleFingerprintService fingerprintService,
-            Clock clock, PublicBookingAccessRateLimitService rateLimit
+            Clock clock, PublicBookingAccessRateLimitService rateLimit, ScheduleLockPort scheduleLock
     ) {
 
         this.tenantFinder = tenantFinder;
@@ -67,6 +70,7 @@ public class ReschedulePublicBookingUseCase {
         this.fingerprintService = fingerprintService;
         this.clock = clock;
         this.rateLimit = rateLimit;
+        this.scheduleLock = scheduleLock;
     }
 
     @Transactional
@@ -115,17 +119,27 @@ public class ReschedulePublicBookingUseCase {
                 .execute(slug)
                 .id();
 
-        // 2. Autorizar e bloquear a credencial.
-        var credential = authorization.executeForUpdate(
+        // 2. Autorizar preliminarmente sem bloquear a credencial.
+        authorization.execute(
                 tenantId,
                 bookingId,
                 rawToken
         );
 
-        // 3. Consumir a cota do agendamento autorizado.
+        // 3. Consumir a cota antes de disputar o lock da agenda.
         rateLimit.enforceReschedule(
                 tenantId,
                 bookingId
+        );
+
+        // 4. Adquirir o lock transacional do tenant.
+        scheduleLock.acquire(tenantId);
+
+        // 5. Autorizar novamente e bloquear a credencial.
+        var credential = authorization.executeForUpdate(
+                tenantId,
+                bookingId,
+                rawToken
         );
 
         // 4. Bloquear o agendamento.

@@ -8,6 +8,8 @@ import com.spaflow.booking.application.port.out.BookingRescheduleHistoryReposito
 import com.spaflow.booking.domain.exception.BookingConflictException;
 import com.spaflow.booking.domain.model.Booking;
 import com.spaflow.booking.domain.model.BookingRescheduleHistory;
+import com.spaflow.booking.support.PostgresConcurrencyTestSupport;
+import com.spaflow.shared.application.port.out.ScheduleLockPort;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,6 +29,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.math.BigDecimal;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -39,8 +42,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 @Testcontainers
 @SpringBootTest
@@ -82,6 +84,9 @@ class RescheduleBookingIntegrationTest {
 
     @Autowired
     private BookingRescheduleHistoryRepositoryPort historyRepository;
+
+    @Autowired
+    private ScheduleLockPort scheduleLock;
 
     @MockitoBean
     private FindAvailableSlotsUseCase findAvailableSlots;
@@ -607,19 +612,21 @@ class RescheduleBookingIntegrationTest {
                 ChronoUnit.HOURS
         );
 
-        CountDownLatch bothReachedAvailability =
-                new CountDownLatch(2);
-
-        CountDownLatch releaseAvailability =
-                new CountDownLatch(1);
-
-        AtomicInteger availabilityCalls =
-                new AtomicInteger();
-
         ZoneId zone = ZoneId.of("America/Sao_Paulo");
 
         when(timezonePort.timezone(tenantId))
                 .thenReturn(zone);
+
+        AvailableSlot slotA = mock(AvailableSlot.class);
+        AvailableSlot slotB = mock(AvailableSlot.class);
+
+        when(slotA.start()).thenReturn(
+                requestedStartA.atZone(zone).toOffsetDateTime()
+        );
+
+        when(slotB.start()).thenReturn(
+                requestedStartB.atZone(zone).toOffsetDateTime()
+        );
 
         when(findAvailableSlots.execute(
                 eq(tenantId),
@@ -630,80 +637,142 @@ class RescheduleBookingIntegrationTest {
                 eq(0),
                 eq(15),
                 eq(bookingId)
-        )).thenAnswer(invocation -> {
-
-            int call = availabilityCalls.incrementAndGet();
-
-            if (call > 2) {
-                throw new IllegalStateException(
-                        "Quantidade inesperada de consultas."
-                );
-            }
-
-            bothReachedAvailability.countDown();
-
-            if (!releaseAvailability.await(
-                    10,
-                    TimeUnit.SECONDS
-            )) {
-                throw new IllegalStateException(
-                        "Timeout aguardando liberação."
-                );
-            }
-
-            AvailableSlot slotA = mock(AvailableSlot.class);
-            AvailableSlot slotB = mock(AvailableSlot.class);
-
-            when(slotA.start()).thenReturn(
-                    requestedStartA.atZone(zone).toOffsetDateTime()
-            );
-
-            when(slotB.start()).thenReturn(
-                    requestedStartB.atZone(zone).toOffsetDateTime()
-            );
-
-            return List.of(slotA, slotB);
-        });
+        )).thenReturn(List.of(slotA, slotB));
 
         Booking original = bookingRepository
                 .findById(tenantId, bookingId)
                 .orElseThrow();
 
+        CountDownLatch lockAcquired =
+                new CountDownLatch(1);
+
+        CountDownLatch releaseLock =
+                new CountDownLatch(1);
+
+        CompletableFuture<Integer> blockerPid =
+                new CompletableFuture<>();
+
         try (ExecutorService executor =
-                     Executors.newFixedThreadPool(2)) {
+                     Executors.newFixedThreadPool(3)) {
 
-            Future<RescheduleAttempt> futureA =
-                    executor.submit(() -> attemptReschedule(
-                            requestedStartA,
-                            "Reagendamento A"
-                    ));
+            Future<?> blocker = executor.submit(() -> {
 
-            Future<RescheduleAttempt> futureB =
-                    executor.submit(() -> attemptReschedule(
-                            requestedStartB,
-                            "Reagendamento B"
-                    ));
+                TransactionTemplate transaction =
+                        new TransactionTemplate(transactionManager);
+
+                transaction.setTimeout(60);
+
+                transaction.executeWithoutResult(status -> {
+
+                    jdbc.execute(
+                            "SET LOCAL lock_timeout = '20s'"
+                    );
+
+                    jdbc.execute(
+                            "SET LOCAL statement_timeout = '30s'"
+                    );
+
+                    scheduleLock.acquire(tenantId);
+
+                    blockerPid.complete(
+                            PostgresConcurrencyTestSupport
+                                    .currentBackendPid(jdbc)
+                    );
+
+                    lockAcquired.countDown();
+
+                    PostgresConcurrencyTestSupport.awaitLatch(
+                            releaseLock,
+                            Duration.ofSeconds(45)
+                    );
+                });
+            });
+
+            Future<RescheduleAttempt> futureA;
+            Future<RescheduleAttempt> futureB;
 
             try {
+
                 assertTrue(
-                        bothReachedAvailability.await(
-                                10,
+                        lockAcquired.await(
+                                15,
                                 TimeUnit.SECONDS
                         ),
-                        "As duas operações devem alcançar " +
-                                "a consulta de disponibilidade."
+                        "O coordenador não adquiriu o lock."
                 );
+
+                int pid = blockerPid.get(
+                        5,
+                        TimeUnit.SECONDS
+                );
+
+                futureA = executor.submit(
+                        () -> attemptReschedule(
+                                requestedStartA,
+                                "Reagendamento A"
+                        )
+                );
+
+                futureB = executor.submit(
+                        () -> attemptReschedule(
+                                requestedStartB,
+                                "Reagendamento B"
+                        )
+                );
+
+                // As duas operações devem estar aguardando
+                // o lock mantido pelo coordenador.
+                PostgresConcurrencyTestSupport.awaitBlockedSessions(
+                        jdbc,
+                        pid,
+                        2,
+                        Duration.ofSeconds(15)
+                );
+
+                assertEquals(
+                        2,
+                        PostgresConcurrencyTestSupport
+                                .blockedSessionCount(jdbc, pid),
+                        "As duas operações devem aguardar o lock."
+                );
+
+                // Nenhum reagendamento pode ter sido
+                // persistido enquanto o lock estiver retido.
+                Booking beforeRelease = bookingRepository
+                        .findById(tenantId, bookingId)
+                        .orElseThrow();
+
+                assertEquals(
+                        original.scheduleRevision(),
+                        beforeRelease.scheduleRevision()
+                );
+
+                assertEquals(
+                        original.start(),
+                        beforeRelease.start()
+                );
+
+                assertTrue(
+                        historyRepository.findByBookingId(
+                                tenantId,
+                                bookingId
+                        ).isEmpty()
+                );
+
             } finally {
-                releaseAvailability.countDown();
+                releaseLock.countDown();
             }
 
+            // Garantir que a transação coordenadora terminou.
+            blocker.get(20, TimeUnit.SECONDS);
+
             RescheduleAttempt resultA = futureA.get(
-                    20,
+                    30,
                     TimeUnit.SECONDS
             );
 
             RescheduleAttempt resultB = futureB.get(
-                    20,
+                    30,
                     TimeUnit.SECONDS
             );
 
@@ -729,7 +798,27 @@ class RescheduleBookingIntegrationTest {
                     .findById(tenantId, bookingId)
                     .orElseThrow();
 
-            assertEquals(winningStart, persisted.start());
+            assertAll(
+                    () -> assertEquals(
+                            winningStart,
+                            persisted.start()
+                    ),
+                    () -> assertEquals(
+                            winningStart.plus(
+                                    75,
+                                    ChronoUnit.MINUTES
+                            ),
+                            persisted.end()
+                    ),
+                    () -> assertEquals(
+                            original.scheduleRevision() + 1,
+                            persisted.scheduleRevision()
+                    ),
+                    () -> assertEquals(
+                            original.status(),
+                            persisted.status()
+                    )
+            );
 
             List<BookingRescheduleHistory> histories =
                     historyRepository.findByBookingId(
@@ -743,7 +832,8 @@ class RescheduleBookingIntegrationTest {
                     "Somente a operação vencedora deve gerar histórico."
             );
 
-            BookingRescheduleHistory history = histories.getFirst();
+            BookingRescheduleHistory history =
+                    histories.getFirst();
 
             assertAll(
                     () -> assertEquals(
@@ -768,7 +858,26 @@ class RescheduleBookingIntegrationTest {
                     () -> assertEquals(
                             changedBy,
                             history.changedBy()
+                    ),
+                    () -> assertEquals(
+                            resultA.success()
+                                    ? "Reagendamento A"
+                                    : "Reagendamento B",
+                            history.reason()
                     )
+            );
+
+            // A operação perdedora deve ser rejeitada
+            // antes de consultar a disponibilidade.
+            verify(findAvailableSlots, times(1)).execute(
+                    eq(tenantId),
+                    eq(professionalId),
+                    any(LocalDate.class),
+                    eq(75),
+                    eq(0),
+                    eq(0),
+                    eq(15),
+                    eq(bookingId)
             );
         }
     }

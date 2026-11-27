@@ -9,6 +9,7 @@ import com.spaflow.customer.application.port.out.CustomerVerificationRepositoryP
 import com.spaflow.customer.application.usecase.OtpCryptoService;
 import com.spaflow.customer.application.usecase.ResolvePublicCustomerIdentityUseCase;
 import com.spaflow.service.application.usecase.PublicCatalogApplicationService;
+import com.spaflow.shared.application.port.out.ScheduleLockPort;
 import com.spaflow.tenant.application.usecase.FindPublicTenantUseCase;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,6 +30,7 @@ public class CreatePublicBookingUseCase {
     private final PublicCatalogApplicationService catalog;
     private final CreateIdempotentBookingUseCase createBooking;
     private final PublicBookingIdempotencyPort idempotency;
+    private final ScheduleLockPort scheduleLock;
 
     public CreatePublicBookingUseCase(
             FindPublicTenantUseCase tenantFinder,
@@ -38,7 +40,7 @@ public class CreatePublicBookingUseCase {
             ManageCustomersUseCase customers,
             PublicCatalogApplicationService catalog,
             CreateIdempotentBookingUseCase createBooking,
-            PublicBookingIdempotencyPort idempotency
+            PublicBookingIdempotencyPort idempotency, ScheduleLockPort scheduleLock
     ) {
         this.tenantFinder = tenantFinder;
         this.verifications = verifications;
@@ -48,6 +50,7 @@ public class CreatePublicBookingUseCase {
         this.catalog = catalog;
         this.createBooking = createBooking;
         this.idempotency = idempotency;
+        this.scheduleLock = scheduleLock;
     }
 
     public record Command(
@@ -91,6 +94,24 @@ public class CreatePublicBookingUseCase {
                 command.verificationToken()
         );
 
+        // 1. Validar a credencial sem bloquear a agenda.
+        var preliminaryVerification = verifications
+                .findByTokenHash(
+                        tenantId,
+                        tokenHash
+                )
+                .orElseThrow(this::invalidVerification);
+
+        validateVerification(
+                tenantId,
+                preliminaryVerification,
+                Instant.now()
+        );
+
+        // 2. Adquirir o lock transacional do tenant.
+        scheduleLock.acquire(tenantId);
+
+        // 3. Consultar novamente e bloquear a verificação.
         var verification = verifications
                 .findByTokenHashForUpdate(
                         tenantId,
@@ -98,6 +119,7 @@ public class CreatePublicBookingUseCase {
                 )
                 .orElseThrow(this::invalidVerification);
 
+        // 4. Revalidar a credencial após a espera pelo lock.
         validateVerification(
                 tenantId,
                 verification,
