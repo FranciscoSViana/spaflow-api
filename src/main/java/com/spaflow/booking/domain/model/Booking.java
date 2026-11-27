@@ -30,7 +30,9 @@ public record Booking(
 
         Instant expiresAt,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+
+        long scheduleRevision
 ) {
 
     public Booking {
@@ -97,6 +99,57 @@ public record Booking(
                     "Preço não pode ser negativo."
             );
         }
+
+        if (scheduleRevision < 0) {
+            throw new IllegalArgumentException(
+                    "A revisão do horário não pode ser negativa."
+            );
+        }
+    }
+
+    public Booking(
+            UUID id,
+            UUID tenantId,
+            UUID customerId,
+            UUID professionalId,
+            UUID serviceId,
+            Instant start,
+            Instant end,
+            Instant occupiedStart,
+            Instant occupiedEnd,
+            BookingStatus status,
+            String serviceNameSnapshot,
+            int durationMinutesSnapshot,
+            int bufferBeforeMinutesSnapshot,
+            int bufferAfterMinutesSnapshot,
+            BigDecimal priceSnapshot,
+            String customerMessage,
+            Instant expiresAt,
+            Instant createdAt,
+            Instant updatedAt
+    ) {
+        this(
+                id,
+                tenantId,
+                customerId,
+                professionalId,
+                serviceId,
+                start,
+                end,
+                occupiedStart,
+                occupiedEnd,
+                status,
+                serviceNameSnapshot,
+                durationMinutesSnapshot,
+                bufferBeforeMinutesSnapshot,
+                bufferAfterMinutesSnapshot,
+                priceSnapshot,
+                customerMessage,
+                expiresAt,
+                createdAt,
+                updatedAt,
+                0L
+        );
     }
 
     public Booking confirm(Instant now) {
@@ -139,10 +192,7 @@ public record Booking(
         return withStatus(BookingStatus.NO_SHOW, now);
     }
 
-    public Booking reschedule(
-            Instant newStart,
-            Instant now
-    ) {
+    public Booking reschedule(Instant newStart, Instant now) {
 
         Objects.requireNonNull(
                 newStart,
@@ -214,14 +264,12 @@ public record Booking(
                 customerMessage,
                 expiresAt,
                 createdAt,
-                now
+                now,
+                Math.incrementExact(scheduleRevision)
         );
     }
 
-    private Booking withStatus(
-            BookingStatus newStatus,
-            Instant now
-    ) {
+    private Booking withStatus(BookingStatus newStatus, Instant now) {
         return new Booking(
                 id,
                 tenantId,
@@ -241,7 +289,8 @@ public record Booking(
                 customerMessage,
                 expiresAt,
                 createdAt,
-                now
+                now,
+                scheduleRevision
         );
     }
 }

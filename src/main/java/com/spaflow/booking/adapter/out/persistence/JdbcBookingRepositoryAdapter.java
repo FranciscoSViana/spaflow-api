@@ -35,32 +35,33 @@ public class JdbcBookingRepositoryAdapter implements BookingRepositoryPort {
             jdbc.update(
                     """
                             INSERT INTO appointments (
-                                id,
-                                tenant_id,
-                                customer_id,
-                                professional_id,
-                                service_id,
-                                start_at,
-                                end_at,
-                                occupied_start_at,
-                                occupied_end_at,
-                                status,
-                                service_name_snapshot,
-                                duration_minutes_snapshot,
-                                buffer_before_minutes_snapshot,
-                                buffer_after_minutes_snapshot,
-                                price_snapshot,
-                                customer_message,
-                                expires_at,
-                                created_at,
-                                updated_at
-                            )
-                            VALUES (
-                                ?, ?, ?, ?, ?,
-                                ?, ?, ?, ?, ?,
-                                ?, ?, ?, ?, ?,
-                                ?, ?, ?, ?
-                            )
+                                 id,
+                                 tenant_id,
+                                 customer_id,
+                                 professional_id,
+                                 service_id,
+                                 start_at,
+                                 end_at,
+                                 occupied_start_at,
+                                 occupied_end_at,
+                                 status,
+                                 service_name_snapshot,
+                                 duration_minutes_snapshot,
+                                 buffer_before_minutes_snapshot,
+                                 buffer_after_minutes_snapshot,
+                                 price_snapshot,
+                                 customer_message,
+                                 expires_at,
+                                 created_at,
+                                 updated_at,
+                                 schedule_revision
+                             )
+                             VALUES (
+                                 ?, ?, ?, ?, ?,
+                                 ?, ?, ?, ?, ?,
+                                 ?, ?, ?, ?, ?,
+                                 ?, ?, ?, ?, ?
+                             )
                             """,
                     booking.id(),
                     booking.tenantId(),
@@ -82,7 +83,8 @@ public class JdbcBookingRepositoryAdapter implements BookingRepositoryPort {
                             ? null
                             : Timestamp.from(booking.expiresAt()),
                     Timestamp.from(booking.createdAt()),
-                    Timestamp.from(booking.updatedAt())
+                    Timestamp.from(booking.updatedAt()),
+                    booking.scheduleRevision()
             );
 
             return booking;
@@ -277,6 +279,7 @@ public class JdbcBookingRepositoryAdapter implements BookingRepositoryPort {
             BookingStatus expectedStatus,
             Instant expectedStart,
             Instant expectedUpdatedAt,
+            long expectedScheduleRevision,
             Instant newStart,
             Instant newEnd,
             Instant newOccupiedStart,
@@ -284,7 +287,14 @@ public class JdbcBookingRepositoryAdapter implements BookingRepositoryPort {
             Instant updatedAt
     ) {
 
+        if (expectedScheduleRevision < 0) {
+            throw new IllegalArgumentException(
+                    "A revisão esperada não pode ser negativa."
+            );
+        }
+
         try {
+
             int updatedRows = jdbc.update(
                     """
                             UPDATE appointments
@@ -292,16 +302,18 @@ public class JdbcBookingRepositoryAdapter implements BookingRepositoryPort {
                                    end_at = ?,
                                    occupied_start_at = ?,
                                    occupied_end_at = ?,
-                                   updated_at = ?
+                                   updated_at = ?,
+                                   schedule_revision = schedule_revision + 1
                              WHERE tenant_id = ?
                                AND id = ?
                                AND status = ?
                                AND start_at = ?
                                AND updated_at = ?
-                                AND (
-                                    status <> 'PENDING_CONFIRMATION'
-                                    OR expires_at > clock_timestamp()
-                                )
+                               AND schedule_revision = ?
+                               AND (
+                                   status <> 'PENDING_CONFIRMATION'
+                                   OR expires_at > clock_timestamp()
+                               )
                             """,
                     Timestamp.from(newStart),
                     Timestamp.from(newEnd),
@@ -312,7 +324,8 @@ public class JdbcBookingRepositoryAdapter implements BookingRepositoryPort {
                     bookingId,
                     expectedStatus.name(),
                     Timestamp.from(expectedStart),
-                    Timestamp.from(expectedUpdatedAt)
+                    Timestamp.from(expectedUpdatedAt),
+                    expectedScheduleRevision
             );
 
             return updatedRows == 1;
@@ -320,6 +333,7 @@ public class JdbcBookingRepositoryAdapter implements BookingRepositoryPort {
         } catch (DataIntegrityViolationException exception) {
 
             if (hasSqlState(exception, "23P01")) {
+
                 throw new BookingConflictException(
                         "O profissional já possui um agendamento nesse intervalo.",
                         exception
@@ -484,7 +498,8 @@ public class JdbcBookingRepositoryAdapter implements BookingRepositoryPort {
                 rs.getString("customer_message"),
                 expiresAt == null ? null : expiresAt.toInstant(),
                 rs.getTimestamp("created_at").toInstant(),
-                rs.getTimestamp("updated_at").toInstant()
+                rs.getTimestamp("updated_at").toInstant(),
+                rs.getLong("schedule_revision")
         );
     }
 

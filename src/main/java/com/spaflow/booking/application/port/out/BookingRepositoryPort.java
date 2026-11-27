@@ -45,6 +45,7 @@ public interface BookingRepositoryPort {
             BookingStatus expectedStatus,
             Instant expectedStart,
             Instant expectedUpdatedAt,
+            long expectedScheduleRevision,
             Instant newStart,
             Instant newEnd,
             Instant newOccupiedStart,

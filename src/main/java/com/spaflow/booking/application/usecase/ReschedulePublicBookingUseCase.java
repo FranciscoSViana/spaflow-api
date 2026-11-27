@@ -76,6 +76,7 @@ public class ReschedulePublicBookingUseCase {
             String rawToken,
             UUID idempotencyKey,
             Instant expectedStart,
+            long expectedScheduleRevision,
             Instant requestedStart,
             String reason
     ) {
@@ -100,6 +101,13 @@ public class ReschedulePublicBookingUseCase {
                 "Novo horário obrigatório."
         );
 
+        if (expectedScheduleRevision < 0) {
+
+            throw new IllegalArgumentException(
+                    "A revisão esperada não pode ser negativa."
+            );
+        }
+
         String normalizedReason = normalizeReason(reason);
 
         // 1. Resolver o tenant.
@@ -114,15 +122,13 @@ public class ReschedulePublicBookingUseCase {
                 rawToken
         );
 
+        // 3. Consumir a cota do agendamento autorizado.
         rateLimit.enforceReschedule(
                 tenantId,
                 bookingId
         );
 
-        // O rate limiting específico será inserido aqui,
-        // antes de disponibilizar o endpoint público.
-
-        // 3. Bloquear o agendamento.
+        // 4. Bloquear o agendamento.
         Booking current = bookings.findByIdForUpdate(
                 tenantId,
                 bookingId
@@ -132,7 +138,7 @@ public class ReschedulePublicBookingUseCase {
 
         Instant now = clock.instant();
 
-        // 4. Revalidar a credencial após a espera pelos locks.
+        // 5. Revalidar a credencial após a espera pelos locks.
         if (!credential.isActiveAt(now)) {
 
             throw new ResponseStatusException(
@@ -141,16 +147,17 @@ public class ReschedulePublicBookingUseCase {
             );
         }
 
-        // 5. Gerar fingerprint da solicitação.
+        // 6. Gerar fingerprint V2.
         String requestHash = fingerprintService.generate(
                 tenantId,
                 bookingId,
                 expectedStart,
+                expectedScheduleRevision,
                 requestedStart,
                 normalizedReason
         );
 
-        // 6. Consultar resultado idempotente.
+        // 7. Consultar resultado idempotente.
         var previous = idempotencyRepository.find(
                 tenantId,
                 bookingId,
@@ -173,27 +180,29 @@ public class ReschedulePublicBookingUseCase {
             return toResult(saved, true);
         }
 
-        // 7. Verificar se o horário esperado continua atual.
-        if (!current.start().equals(expectedStart)) {
+        // 8. Proteger contra intenções obsoletas e problema ABA.
+        if (!current.start().equals(expectedStart)
+                || current.scheduleRevision()
+                != expectedScheduleRevision) {
 
             throw new BookingConflictException(
-                    "O horário do agendamento foi alterado. "
+                    "O agendamento foi alterado por outra operação. "
                             + "Consulte os dados atualizados e tente novamente."
             );
         }
 
-        // 8. Consultar política.
+        // 9. Consultar política.
         BookingPolicy policy = policies
                 .findByTenantId(tenantId)
                 .orElseGet(BookingPolicy::defaults);
 
-        // 9. Contabilizar alterações anteriores.
+        // 10. Contabilizar alterações anteriores.
         long rescheduleCount = reschedules.countByBookingId(
                 tenantId,
                 bookingId
         );
 
-        // 10. Validar regras públicas.
+        // 11. Validar regras públicas.
         BookingRescheduleValidator.validatePublic(
                 current,
                 policy,
@@ -202,7 +211,7 @@ public class ReschedulePublicBookingUseCase {
                 rescheduleCount
         );
 
-        // 11. Executar reagendamento.
+        // 12. Executar reagendamento.
         Booking updated = rescheduleService.execute(
                 tenantId,
                 bookingId,
@@ -213,7 +222,7 @@ public class ReschedulePublicBookingUseCase {
                 normalizedReason
         );
 
-        // 12. Reavaliar ações disponíveis.
+        // 13. Reavaliar ações disponíveis.
         Instant resultTime = clock.instant();
 
         PublicBookingActions actions =
@@ -224,7 +233,7 @@ public class ReschedulePublicBookingUseCase {
                         rescheduleCount + 1
                 );
 
-        // 13. Persistir resultado idempotente.
+        // 14. Persistir resultado idempotente original.
         PublicBookingRescheduleIdempotency saved =
                 new PublicBookingRescheduleIdempotency(
                         tenantId,
@@ -234,6 +243,7 @@ public class ReschedulePublicBookingUseCase {
                         updated.start(),
                         updated.end(),
                         updated.status(),
+                        updated.scheduleRevision(),
                         actions.canCancel(),
                         actions.canReschedule(),
                         resultTime
@@ -241,7 +251,7 @@ public class ReschedulePublicBookingUseCase {
 
         idempotencyRepository.save(saved);
 
-        // 14. Retornar resultado.
+        // 15. Retornar resultado.
         return toResult(saved, false);
     }
 
@@ -255,6 +265,7 @@ public class ReschedulePublicBookingUseCase {
                 saved.resultStart(),
                 saved.resultEnd(),
                 saved.resultStatus(),
+                saved.resultScheduleRevision(),
                 saved.actions(),
                 replayed
         );
@@ -284,6 +295,7 @@ public class ReschedulePublicBookingUseCase {
             Instant start,
             Instant end,
             BookingStatus status,
+            long scheduleRevision,
             PublicBookingActions actions,
             boolean replayed
     ) {

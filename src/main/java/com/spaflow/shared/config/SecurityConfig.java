@@ -112,6 +112,11 @@ public class SecurityConfig {
                 ),
 
                 builder.matcher(
+                        HttpMethod.GET,
+                        "/api/v1/public/*/bookings/*/availability"
+                ),
+
+                builder.matcher(
                         HttpMethod.POST,
                         "/api/v1/public/*/bookings/*/cancel"
                 ),

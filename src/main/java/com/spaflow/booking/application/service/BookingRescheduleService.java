@@ -130,6 +130,7 @@ public class BookingRescheduleService {
                 current.status(),
                 current.start(),
                 current.updatedAt(),
+                current.scheduleRevision(),
                 updated.start(),
                 updated.end(),
                 updated.occupiedStart(),

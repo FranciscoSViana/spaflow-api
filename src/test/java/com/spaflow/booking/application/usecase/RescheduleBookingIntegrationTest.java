@@ -416,6 +416,7 @@ class RescheduleBookingIntegrationTest {
                         original.status(),
                         original.start(),
                         original.updatedAt(),
+                        original.scheduleRevision(),
                         requestedStart,
                         requestedStart.plus(
                                 75,
@@ -890,6 +891,7 @@ class RescheduleBookingIntegrationTest {
                 current.status(),
                 current.start(),
                 current.updatedAt(),
+                current.scheduleRevision(),
                 newStart,
                 newEnd,
                 occupiedStart,

@@ -125,10 +125,20 @@ class RescheduleBookingConcurrencyIntegrationTest {
         Instant firstTarget = requestedStart.plusSeconds(3600);
         Instant staleTarget = requestedStart.plusSeconds(7200);
         rescheduleBooking.execute(tenantId, bookingId, firstTarget, changedBy, "Primeira alteracao");
+
         boolean staleWrite = bookingRepository.updateScheduleIfCurrent(
-                tenantId, bookingId, before.status(), before.start(), before.updatedAt(),
-                staleTarget, staleTarget.plusSeconds(3600), staleTarget,
-                staleTarget.plusSeconds(3600), Instant.now());
+                tenantId,
+                bookingId,
+                before.status(),
+                before.start(),
+                before.updatedAt(),
+                before.scheduleRevision(),
+                staleTarget,
+                staleTarget.plusSeconds(3600),
+                staleTarget,
+                staleTarget.plusSeconds(3600),
+                Instant.now());
+
         assertFalse(staleWrite);
         assertEquals(firstTarget, persisted().start());
         assertEquals(1, count("appointment_reschedule_history", tenantId));

@@ -28,6 +28,8 @@ public record PublicBookingManagementResponse(
 
         BookingStatus status,
 
+        long scheduleRevision,
+
         BigDecimal price,
 
         String currency,
@@ -52,6 +54,7 @@ public record PublicBookingManagementResponse(
                 result.end(),
                 result.timezone(),
                 result.status(),
+                result.scheduleRevision(),
                 result.price(),
                 "BRL",
                 result.expiresAt(),

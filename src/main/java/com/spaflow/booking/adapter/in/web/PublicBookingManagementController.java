@@ -1,18 +1,18 @@
 package com.spaflow.booking.adapter.in.web;
 
-import com.spaflow.booking.adapter.in.web.dto.CancelPublicBookingRequest;
-import com.spaflow.booking.adapter.in.web.dto.PublicBookingManagementResponse;
-import com.spaflow.booking.adapter.in.web.dto.ReschedulePublicBookingRequest;
-import com.spaflow.booking.adapter.in.web.dto.ReschedulePublicBookingResponse;
+import com.spaflow.booking.adapter.in.web.dto.*;
 import com.spaflow.booking.application.usecase.CancelPublicBookingUseCase;
+import com.spaflow.booking.application.usecase.FindPublicBookingRescheduleAvailabilityUseCase;
 import com.spaflow.booking.application.usecase.GetPublicBookingUseCase;
 import com.spaflow.booking.application.usecase.ReschedulePublicBookingUseCase;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.util.UUID;
 
 @RestController
@@ -27,17 +27,20 @@ public class PublicBookingManagementController {
 
     private final ReschedulePublicBookingUseCase rescheduleBooking;
 
+    private final FindPublicBookingRescheduleAvailabilityUseCase rescheduleAvailability;
+
     public PublicBookingManagementController(
             GetPublicBookingUseCase getBooking,
             CancelPublicBookingUseCase cancelBooking,
             PublicBookingBearerTokenResolver tokenResolver,
-            ReschedulePublicBookingUseCase rescheduleBooking
+            ReschedulePublicBookingUseCase rescheduleBooking, FindPublicBookingRescheduleAvailabilityUseCase rescheduleAvailability
     ) {
 
         this.getBooking = getBooking;
         this.cancelBooking = cancelBooking;
         this.tokenResolver = tokenResolver;
         this.rescheduleBooking = rescheduleBooking;
+        this.rescheduleAvailability = rescheduleAvailability;
     }
 
     @GetMapping
@@ -85,6 +88,43 @@ public class PublicBookingManagementController {
                 .body(result);
     }
 
+    @GetMapping("/availability")
+    public ResponseEntity<PublicBookingRescheduleAvailabilityResponse>
+    findRescheduleAvailability(
+
+            @PathVariable String slug,
+
+            @PathVariable UUID bookingId,
+
+            @RequestParam
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+            LocalDate from,
+
+            @RequestParam
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+            LocalDate to,
+
+            HttpServletRequest request
+    ) {
+
+        String rawToken = tokenResolver.resolve(request);
+
+        var result = rescheduleAvailability.execute(
+                slug,
+                bookingId,
+                rawToken,
+                from,
+                to
+        );
+
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(
+                        PublicBookingRescheduleAvailabilityResponse
+                                .from(result)
+                );
+    }
+
     @PostMapping("/reschedule")
     public ResponseEntity<ReschedulePublicBookingResponse> reschedule(
 
@@ -111,6 +151,7 @@ public class PublicBookingManagementController {
                 rawToken,
                 idempotencyKey,
                 body.expectedStart(),
+                body.expectedScheduleRevision(),
                 body.start(),
                 body.reason()
         );

@@ -44,6 +44,7 @@ public class JdbcPublicBookingRescheduleIdempotencyRepositoryAdapter implements 
                     result_start_at,
                     result_end_at,
                     result_status,
+                    result_schedule_revision,
                     result_can_cancel,
                     result_can_reschedule,
                     created_at
@@ -76,11 +77,12 @@ public class JdbcPublicBookingRescheduleIdempotencyRepositoryAdapter implements 
                     result_start_at,
                     result_end_at,
                     result_status,
+                    result_schedule_revision,
                     result_can_cancel,
                     result_can_reschedule,
                     created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
 
         jdbc.update(
@@ -98,6 +100,7 @@ public class JdbcPublicBookingRescheduleIdempotencyRepositoryAdapter implements 
                         ZoneOffset.UTC
                 ),
                 idempotency.resultStatus().name(),
+                idempotency.resultScheduleRevision(),
                 idempotency.resultCanCancel(),
                 idempotency.resultCanReschedule(),
                 OffsetDateTime.ofInstant(
@@ -113,42 +116,24 @@ public class JdbcPublicBookingRescheduleIdempotencyRepositoryAdapter implements 
     ) throws SQLException {
 
         return new PublicBookingRescheduleIdempotency(
-
-                rs.getObject(
-                        "tenant_id",
-                        UUID.class
-                ),
-
-                rs.getObject(
-                        "booking_id",
-                        UUID.class
-                ),
-
-                rs.getObject(
-                        "idempotency_key",
-                        UUID.class
-                ),
-
+                rs.getObject("tenant_id", UUID.class),
+                rs.getObject("booking_id", UUID.class),
+                rs.getObject("idempotency_key", UUID.class),
                 rs.getString("request_hash"),
-
                 rs.getObject(
                         "result_start_at",
                         OffsetDateTime.class
                 ).toInstant(),
-
                 rs.getObject(
                         "result_end_at",
                         OffsetDateTime.class
                 ).toInstant(),
-
                 BookingStatus.valueOf(
                         rs.getString("result_status")
                 ),
-
+                rs.getLong("result_schedule_revision"),
                 rs.getBoolean("result_can_cancel"),
-
                 rs.getBoolean("result_can_reschedule"),
-
                 rs.getObject(
                         "created_at",
                         OffsetDateTime.class

@@ -32,6 +32,8 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class RescheduleBookingUseCaseTest {
 
+    private static final long EXPECTED_SCHEDULE_REVISION = 3L;
+
     @Mock
     private BookingRepositoryPort repository;
 
@@ -119,8 +121,17 @@ class RescheduleBookingUseCaseTest {
 
         verify(repository, never())
                 .updateScheduleIfCurrent(
-                        any(), any(), any(), any(), any(),
-                        any(), any(), any(), any(), any()
+                        any(),
+                        any(),
+                        any(),
+                        any(),
+                        any(),
+                        anyLong(),
+                        any(),
+                        any(),
+                        any(),
+                        any(),
+                        any()
                 );
 
         verifyNoInteractions(historyUseCase);
@@ -182,6 +193,7 @@ class RescheduleBookingUseCaseTest {
                 eq(BookingStatus.PENDING_CONFIRMATION),
                 eq(previousStart),
                 eq(previousUpdatedAt),
+                eq(EXPECTED_SCHEDULE_REVISION),
                 eq(requestedStart),
                 eq(newEnd),
                 eq(requestedStart),
@@ -218,6 +230,7 @@ class RescheduleBookingUseCaseTest {
                 any(),
                 any(),
                 any(),
+                anyLong(),
                 any(),
                 any(),
                 any(),
@@ -275,6 +288,7 @@ class RescheduleBookingUseCaseTest {
                 any(),
                 any(),
                 any(),
+                anyLong(),
                 any(),
                 any(),
                 any(),
@@ -301,6 +315,7 @@ class RescheduleBookingUseCaseTest {
                 eq(BookingStatus.PENDING_CONFIRMATION),
                 eq(previousStart),
                 eq(previousUpdatedAt),
+                eq(EXPECTED_SCHEDULE_REVISION),
                 eq(requestedStart),
                 eq(newEnd),
                 eq(requestedStart),
@@ -382,6 +397,9 @@ class RescheduleBookingUseCaseTest {
 
         when(current.updatedAt())
                 .thenReturn(previousUpdatedAt);
+
+        when(current.scheduleRevision())
+                .thenReturn(EXPECTED_SCHEDULE_REVISION);
 
         when(updated.start())
                 .thenReturn(requestedStart);

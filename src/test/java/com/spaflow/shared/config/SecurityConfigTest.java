@@ -3,10 +3,7 @@ package com.spaflow.shared.config;
 import com.spaflow.booking.adapter.in.web.PublicBookingBearerTokenResolver;
 import com.spaflow.booking.adapter.in.web.PublicBookingController;
 import com.spaflow.booking.adapter.in.web.PublicBookingManagementController;
-import com.spaflow.booking.application.usecase.CancelPublicBookingUseCase;
-import com.spaflow.booking.application.usecase.CreatePublicBookingUseCase;
-import com.spaflow.booking.application.usecase.GetPublicBookingUseCase;
-import com.spaflow.booking.application.usecase.ReschedulePublicBookingUseCase;
+import com.spaflow.booking.application.usecase.*;
 import com.spaflow.booking.domain.model.Booking;
 import com.spaflow.booking.domain.model.BookingStatus;
 import com.spaflow.booking.domain.model.PublicBookingActions;
@@ -45,6 +42,8 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.Mockito.*;
@@ -68,6 +67,8 @@ class SecurityConfigTest {
     private CancelPublicBookingUseCase cancelPublicBookingUseCase;
 
     private ReschedulePublicBookingUseCase reschedulePublicBookingUseCase;
+
+    private FindPublicBookingRescheduleAvailabilityUseCase rescheduleAvailabilityUseCase;
 
     @AfterEach
     void tearDown() {
@@ -126,12 +127,15 @@ class SecurityConfigTest {
 
         reschedulePublicBookingUseCase = mock(ReschedulePublicBookingUseCase.class);
 
+        rescheduleAvailabilityUseCase = mock(FindPublicBookingRescheduleAvailabilityUseCase.class);
+
         PublicBookingManagementController managementController =
                 new PublicBookingManagementController(
                         getPublicBookingUseCase,
                         cancelPublicBookingUseCase,
                         new PublicBookingBearerTokenResolver(),
-                        reschedulePublicBookingUseCase
+                        reschedulePublicBookingUseCase,
+                        rescheduleAvailabilityUseCase
                 );
 
         mockMvc = MockMvcBuilders
@@ -580,6 +584,7 @@ class SecurityConfigTest {
                         start.plusSeconds(3600),
                         "America/Sao_Paulo",
                         BookingStatus.CONFIRMED,
+                        1L,
                         new BigDecimal("180.00"),
                         null,
                         new PublicBookingActions(true, true)
@@ -714,6 +719,7 @@ class SecurityConfigTest {
                                 .content("""
                                         {
                                             "expectedStart": "2026-12-10T14:00:00Z",
+                                            "expectedScheduleRevision": 0,
                                             "start": "2026-12-10T16:00:00Z"
                                         }
                                         """)
@@ -749,6 +755,7 @@ class SecurityConfigTest {
                                 .content("""
                                         {
                                             "expectedStart": "2026-12-10T14:00:00Z",
+                                            "expectedScheduleRevision": 0,
                                             "start": "2026-12-10T16:00:00Z"
                                         }
                                         """)
@@ -780,6 +787,7 @@ class SecurityConfigTest {
                                 .content("""
                                         {
                                             "expectedStart": "2026-12-10T14:00:00Z",
+                                            "expectedScheduleRevision": 0,
                                             "start": "2026-12-10T16:00:00Z"
                                         }
                                         """)
@@ -803,11 +811,9 @@ class SecurityConfigTest {
 
         String token = "A".repeat(43);
 
-        Instant expectedStart =
-                Instant.parse("2026-12-10T14:00:00Z");
+        Instant expectedStart = Instant.parse("2026-12-10T14:00:00Z");
 
-        Instant newStart =
-                Instant.parse("2026-12-10T16:00:00Z");
+        Instant newStart = Instant.parse("2026-12-10T16:00:00Z");
 
         Instant newEnd = newStart.plusSeconds(3600);
 
@@ -819,6 +825,7 @@ class SecurityConfigTest {
                 token,
                 key,
                 expectedStart,
+                0L,
                 newStart,
                 reason
         )).thenReturn(
@@ -827,6 +834,7 @@ class SecurityConfigTest {
                         newStart,
                         newEnd,
                         BookingStatus.CONFIRMED,
+                        1L,
                         new PublicBookingActions(true, true),
                         false
                 )
@@ -850,6 +858,7 @@ class SecurityConfigTest {
                                 .content("""
                                         {
                                             "expectedStart": "%s",
+                                            "expectedScheduleRevision": 0,
                                             "start": "%s",
                                             "reason": "%s"
                                         }
@@ -866,6 +875,7 @@ class SecurityConfigTest {
                         .value("CONFIRMED"))
                 .andExpect(jsonPath("$.replayed")
                         .value(false))
+                .andExpect(jsonPath("$.scheduleRevision").value(1))
                 .andExpect(jsonPath("$.actions.canCancel")
                         .value(true))
                 .andExpect(jsonPath("$.actions.canReschedule")
@@ -881,12 +891,83 @@ class SecurityConfigTest {
                 token,
                 key,
                 expectedStart,
+                0L,
                 newStart,
                 reason
         );
 
         verifyNoInteractions(
                 context.getBean(JwtDecoder.class)
+        );
+    }
+
+    @Test
+    void shouldAllowOpaqueBearerOnRescheduleAvailabilityRoute() throws Exception {
+
+        UUID bookingId = UUID.randomUUID();
+
+        String token = "A".repeat(43);
+
+        LocalDate date = LocalDate.of(2026, 12, 10);
+
+        Instant currentStart =
+                Instant.parse("2026-12-10T17:00:00Z");
+
+        Instant currentEnd =
+                currentStart.plusSeconds(3600);
+
+        when(rescheduleAvailabilityUseCase.execute(
+                "spa-da-lu",
+                bookingId,
+                token,
+                date,
+                date
+        )).thenReturn(
+                new FindPublicBookingRescheduleAvailabilityUseCase.Result(
+                        bookingId,
+                        0L,
+                        currentStart,
+                        currentEnd,
+                        "America/Sao_Paulo",
+                        60,
+                        date,
+                        date,
+                        List.of(
+                                new FindPublicBookingRescheduleAvailabilityUseCase.Day(
+                                        date,
+                                        List.of()
+                                )
+                        )
+                )
+        );
+
+        mockMvc.perform(
+                        get(
+                                "/api/v1/public/spa-da-lu/bookings/"
+                                        + bookingId
+                                        + "/availability"
+                        )
+                                .param("from", date.toString())
+                                .param("to", date.toString())
+                                .header(
+                                        "Authorization",
+                                        "Bearer " + token
+                                )
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.bookingId")
+                        .value(bookingId.toString()))
+                .andExpect(jsonPath("$.scheduleRevision")
+                        .value(0))
+                .andExpect(jsonPath("$.durationMinutes")
+                        .value(60));
+
+        verify(rescheduleAvailabilityUseCase).execute(
+                "spa-da-lu",
+                bookingId,
+                token,
+                date,
+                date
         );
     }
 

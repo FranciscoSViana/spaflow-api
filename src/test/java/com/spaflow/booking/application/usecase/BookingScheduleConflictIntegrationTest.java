@@ -125,10 +125,20 @@ class BookingScheduleConflictIntegrationTest {
         Instant firstTarget = requestedStart.plusSeconds(3600);
         Instant staleTarget = requestedStart.plusSeconds(7200);
         rescheduleBooking.execute(tenantId, bookingId, firstTarget, changedBy, "Primeira alteracao");
+
         boolean staleWrite = bookingRepository.updateScheduleIfCurrent(
-                tenantId, bookingId, before.status(), before.start(), before.updatedAt(),
-                staleTarget, staleTarget.plusSeconds(3600), staleTarget,
-                staleTarget.plusSeconds(3600), Instant.now());
+                tenantId,
+                bookingId,
+                before.status(),
+                before.start(),
+                before.updatedAt(),
+                before.scheduleRevision(),
+                staleTarget,
+                staleTarget.plusSeconds(3600),
+                staleTarget,
+                staleTarget.plusSeconds(3600),
+                Instant.now());
+
         assertFalse(staleWrite);
         assertEquals(firstTarget, persisted().start());
         assertEquals(1, count("appointment_reschedule_history", tenantId));
@@ -173,10 +183,18 @@ class BookingScheduleConflictIntegrationTest {
 
         BookingConflictException conflict = assertThrows(BookingConflictException.class,
                 () -> bookingRepository.updateScheduleIfCurrent(
-                        tenantId, bookingId, original.status(), original.start(),
-                        original.updatedAt(), occupiedTarget,
-                        occupiedTarget.plusSeconds(3600), occupiedTarget,
-                        occupiedTarget.plusSeconds(3600), now));
+                        tenantId,
+                        bookingId,
+                        original.status(),
+                        original.start(),
+                        original.updatedAt(),
+                        original.scheduleRevision(),
+                        occupiedTarget,
+                        occupiedTarget.plusSeconds(3600),
+                        occupiedTarget,
+                        occupiedTarget.plusSeconds(3600),
+                        now
+                ));
 
         assertTrue(conflict.getMessage().contains("agendamento"));
         assertEquals(original.start(), persisted().start());

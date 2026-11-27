@@ -74,6 +74,7 @@ class PublicBookingManagementControllerIntegrationTest extends PublicBookingInte
                         .value("BRL"))
                 .andExpect(jsonPath("$.timezone")
                         .value("America/Sao_Paulo"))
+                .andExpect(jsonPath("$.scheduleRevision").value(0))
                 .andExpect(jsonPath("$.actions.canCancel")
                         .value(true))
                 .andExpect(jsonPath("$.actions.canReschedule")

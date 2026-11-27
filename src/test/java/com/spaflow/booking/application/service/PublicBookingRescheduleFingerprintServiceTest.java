@@ -78,6 +78,7 @@ class PublicBookingRescheduleFingerprintServiceTest {
                 UUID.randomUUID(),
                 BOOKING_ID,
                 EXPECTED_START,
+                0L,
                 REQUESTED_START,
                 null
         );
@@ -94,6 +95,7 @@ class PublicBookingRescheduleFingerprintServiceTest {
                 TENANT_ID,
                 UUID.randomUUID(),
                 EXPECTED_START,
+                0L,
                 REQUESTED_START,
                 null
         );
@@ -110,6 +112,7 @@ class PublicBookingRescheduleFingerprintServiceTest {
                 TENANT_ID,
                 BOOKING_ID,
                 EXPECTED_START.plusSeconds(900),
+                0L,
                 REQUESTED_START,
                 null
         );
@@ -126,6 +129,7 @@ class PublicBookingRescheduleFingerprintServiceTest {
                 TENANT_ID,
                 BOOKING_ID,
                 EXPECTED_START,
+                0L,
                 REQUESTED_START.plusSeconds(900),
                 null
         );
@@ -142,6 +146,7 @@ class PublicBookingRescheduleFingerprintServiceTest {
                         null,
                         BOOKING_ID,
                         EXPECTED_START,
+                        0L,
                         REQUESTED_START,
                         null
                 )
@@ -157,6 +162,7 @@ class PublicBookingRescheduleFingerprintServiceTest {
                         TENANT_ID,
                         null,
                         EXPECTED_START,
+                        0L,
                         REQUESTED_START,
                         null
                 )
@@ -172,6 +178,7 @@ class PublicBookingRescheduleFingerprintServiceTest {
                         TENANT_ID,
                         BOOKING_ID,
                         null,
+                        0L,
                         REQUESTED_START,
                         null
                 )
@@ -187,10 +194,75 @@ class PublicBookingRescheduleFingerprintServiceTest {
                         TENANT_ID,
                         BOOKING_ID,
                         EXPECTED_START,
+                        0L,
                         null,
                         null
                 )
         );
+    }
+
+    @Test
+    void shouldGenerateDifferentHashWhenRevisionChanges() {
+
+        String original = service.generate(
+                TENANT_ID,
+                BOOKING_ID,
+                EXPECTED_START,
+                0L,
+                REQUESTED_START,
+                null
+        );
+
+        String different = service.generate(
+                TENANT_ID,
+                BOOKING_ID,
+                EXPECTED_START,
+                1L,
+                REQUESTED_START,
+                null
+        );
+
+        assertNotEquals(original, different);
+    }
+
+    @Test
+    void shouldRejectNegativeExpectedRevision() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> service.generate(
+                        TENANT_ID,
+                        BOOKING_ID,
+                        EXPECTED_START,
+                        -1L,
+                        REQUESTED_START,
+                        null
+                )
+        );
+    }
+
+    @Test
+    void shouldGenerateDeterministicHashForMaximumRevision() {
+
+        String first = service.generate(
+                TENANT_ID,
+                BOOKING_ID,
+                EXPECTED_START,
+                Long.MAX_VALUE,
+                REQUESTED_START,
+                null
+        );
+
+        String second = service.generate(
+                TENANT_ID,
+                BOOKING_ID,
+                EXPECTED_START,
+                Long.MAX_VALUE,
+                REQUESTED_START,
+                null
+        );
+
+        assertEquals(first, second);
     }
 
     private String generate(String reason) {
@@ -199,6 +271,7 @@ class PublicBookingRescheduleFingerprintServiceTest {
                 TENANT_ID,
                 BOOKING_ID,
                 EXPECTED_START,
+                0L,
                 REQUESTED_START,
                 reason
         );

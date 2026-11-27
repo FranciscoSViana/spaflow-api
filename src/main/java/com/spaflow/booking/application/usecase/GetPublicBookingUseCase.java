@@ -148,6 +148,7 @@ public class GetPublicBookingUseCase {
                 booking.end(),
                 tenant.timezone().toString(),
                 status,
+                booking.scheduleRevision(),
                 booking.priceSnapshot(),
                 booking.expiresAt(),
                 actions
@@ -164,6 +165,7 @@ public class GetPublicBookingUseCase {
             Instant end,
             String timezone,
             BookingStatus status,
+            long scheduleRevision,
             BigDecimal price,
             Instant expiresAt,
             PublicBookingActions actions

@@ -14,12 +14,13 @@ import java.util.UUID;
 @Component
 public class PublicBookingRescheduleFingerprintService {
 
-    private static final String DOMAIN = "SPAFLOW_PUBLIC_BOOKING_RESCHEDULE_V1";
+    private static final String DOMAIN = "SPAFLOW_PUBLIC_BOOKING_RESCHEDULE_V2";
 
     public String generate(
             UUID tenantId,
             UUID bookingId,
             Instant expectedStart,
+            long expectedScheduleRevision,
             Instant requestedStart,
             String normalizedReason
     ) {
@@ -28,6 +29,12 @@ public class PublicBookingRescheduleFingerprintService {
         Objects.requireNonNull(bookingId);
         Objects.requireNonNull(expectedStart);
         Objects.requireNonNull(requestedStart);
+
+        if (expectedScheduleRevision < 0) {
+            throw new IllegalArgumentException(
+                    "A revisão esperada não pode ser negativa."
+            );
+        }
 
         try {
 
@@ -41,6 +48,11 @@ public class PublicBookingRescheduleFingerprintService {
             update(digest, bookingId.toString());
 
             update(digest, expectedStart.toString());
+
+            update(
+                    digest,
+                    Long.toString(expectedScheduleRevision)
+            );
 
             update(digest, requestedStart.toString());
 

@@ -4,6 +4,8 @@ import com.spaflow.booking.application.port.out.BookingExpirationRepositoryPort;
 import com.spaflow.booking.application.port.out.ExpiredBookingCandidate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -16,13 +18,12 @@ public class JdbcBookingExpirationRepositoryAdapter implements BookingExpiration
 
     private final JdbcTemplate jdbc;
 
-    public JdbcBookingExpirationRepositoryAdapter(
-            JdbcTemplate jdbc
-    ) {
+    public JdbcBookingExpirationRepositoryAdapter(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
     public List<ExpiredBookingCandidate> findDueForUpdate(
             Instant now,
             int limit
@@ -53,6 +54,7 @@ public class JdbcBookingExpirationRepositoryAdapter implements BookingExpiration
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
     public boolean expireIfDue(
             UUID tenantId,
             UUID bookingId,
@@ -76,6 +78,7 @@ public class JdbcBookingExpirationRepositoryAdapter implements BookingExpiration
     }
 
     @Override
+    @Transactional(propagation =  Propagation.MANDATORY)
     public List<ExpiredBookingCandidate> findDueForProfessionalForUpdate(
             UUID tenantId,
             UUID professionalId,
@@ -115,6 +118,7 @@ public class JdbcBookingExpirationRepositoryAdapter implements BookingExpiration
     }
 
     @Override
+    @Transactional(propagation = Propagation.MANDATORY)
     public List<ExpiredBookingCandidate> findDueOverlappingForUpdate(
             UUID tenantId,
             UUID professionalId,
@@ -143,7 +147,7 @@ public class JdbcBookingExpirationRepositoryAdapter implements BookingExpiration
                            AND occupied_start_at < ?
                            AND occupied_end_at > ?
                          ORDER BY expires_at ASC, id ASC
-                         FOR UPDATE
+                         FOR UPDATE SKIP LOCKED
                         """,
                 (rs, rowNum) -> new ExpiredBookingCandidate(
                         rs.getObject("tenant_id", UUID.class),

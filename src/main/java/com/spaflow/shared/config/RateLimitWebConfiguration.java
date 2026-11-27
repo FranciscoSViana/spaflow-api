@@ -58,7 +58,8 @@ public class RateLimitWebConfiguration implements WebMvcConfigurer {
                 .addPathPatterns(
                         "/api/v1/public/*/bookings/*",
                         "/api/v1/public/*/bookings/*/cancel",
-                        "/api/v1/public/*/bookings/*/reschedule"
+                        "/api/v1/public/*/bookings/*/reschedule",
+                        "/api/v1/public/*/bookings/*/availability"
                 );
     }
 }

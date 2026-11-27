@@ -17,6 +17,8 @@ public record ReschedulePublicBookingResponse(
 
         BookingStatus status,
 
+        long scheduleRevision,
+
         PublicBookingActions actions,
 
         boolean replayed
@@ -32,6 +34,7 @@ public record ReschedulePublicBookingResponse(
                 result.start(),
                 result.end(),
                 result.status(),
+                result.scheduleRevision(),
                 result.actions(),
                 result.replayed()
         );

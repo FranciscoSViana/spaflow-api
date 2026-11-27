@@ -50,7 +50,7 @@ public class PublicBookingManagementRateLimitInterceptor implements HandlerInter
 
         String policy = switch (method.getMethod().getName()) {
 
-            case "find" -> "GET".equals(request.getMethod())
+            case "find", "findRescheduleAvailability" -> "GET".equals(request.getMethod())
                     ? "BOOKING_ACCESS_READ_IP"
                     : null;
 
