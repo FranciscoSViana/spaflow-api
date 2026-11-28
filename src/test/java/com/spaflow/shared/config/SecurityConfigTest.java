@@ -234,7 +234,7 @@ class SecurityConfigTest {
 
         String csrfToken = csrfBody
                 .get("token")
-                .asText();
+                .stringValue();
 
         // 3. Recupera o cookie CSRF emitido pelo Spring Security.
         Cookie csrfCookie = csrfResponse.getCookie("XSRF-TOKEN");

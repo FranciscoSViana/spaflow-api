@@ -198,7 +198,7 @@ class BookingPolicyOverrideRollbackIntegrationTest {
                 .getContentAsString();
 
         UUID bookingId = UUID.fromString(
-                objectMapper.readTree(response).get("id").asText()
+                objectMapper.readTree(response).get("id").stringValue()
         );
 
         // Colocar agendamento dentro do prazo de exceção.
@@ -327,7 +327,7 @@ class BookingPolicyOverrideRollbackIntegrationTest {
                 .getContentAsString();
 
         UUID bookingId = UUID.fromString(
-                objectMapper.readTree(response).get("id").asText()
+                objectMapper.readTree(response).get("id").stringValue()
         );
 
         // 3. Colocar o horário original dentro da janela

@@ -154,45 +154,71 @@ public class FindAvailableSlotsUseCase {
                     continue;
                 }
 
+                LocalDateTime windowStart = date.atTime(opening);
                 LocalDateTime windowEnd = date.atTime(closing);
 
+                if (zone.getRules()
+                        .getValidOffsets(windowStart).size() != 1
+                        || zone.getRules()
+                        .getValidOffsets(windowEnd).size() != 1) {
+                    continue;
+                }
+
+                Instant windowStartInstant = windowStart
+                        .atZone(zone)
+                        .toInstant();
+
+                Instant windowEndInstant = windowEnd
+                        .atZone(zone)
+                        .toInstant();
+
+                LocalDateTime earliestServiceStart =
+                        windowStart.plusMinutes(
+                                bufferBeforeMinutes
+                        );
+
+                // Alinhar o início do atendimento à grade.
+                LocalDateTime firstCandidate = alignToSlotGrid(
+                        earliestServiceStart,
+                        stepMinutes
+                );
+
                 for (
-                        LocalDateTime candidate = date.atTime(opening);
-                        !candidate.plusMinutes(totalMinutes)
-                                .isAfter(windowEnd);
+                        LocalDateTime candidate = firstCandidate;
+                        candidate.isBefore(windowEnd);
                         candidate = candidate.plusMinutes(stepMinutes)
                 ) {
 
-                    LocalDateTime occupiedEndLocal =
-                            candidate.plusMinutes(totalMinutes);
-
-                    List<ZoneOffset> startOffsets =
-                            zone.getRules().getValidOffsets(candidate);
-
-                    List<ZoneOffset> endOffsets =
-                            zone.getRules().getValidOffsets(
-                                    occupiedEndLocal
-                            );
-
-                    // Evita horários locais inexistentes ou ambíguos.
-                    if (startOffsets.size() != 1
-                            || endOffsets.size() != 1) {
+                    // Evitar horários inexistentes ou ambíguos
+                    // em transições de fuso horário.
+                    if (zone.getRules()
+                            .getValidOffsets(candidate).size() != 1) {
                         continue;
                     }
 
-                    ZonedDateTime occupiedStart =
-                            candidate.atZone(zone);
+                    Instant serviceStartInstant = candidate
+                            .atZone(zone)
+                            .toInstant();
 
-                    ZonedDateTime occupiedEnd =
-                            occupiedEndLocal.atZone(zone);
+                    Instant serviceEndInstant = serviceStartInstant
+                            .plusSeconds(durationMinutes * 60L);
 
-                    Instant occupiedStartInstant =
-                            occupiedStart.toInstant();
+                    Instant occupiedStartInstant = serviceStartInstant
+                            .minusSeconds(bufferBeforeMinutes * 60L);
 
-                    Instant occupiedEndInstant =
-                            occupiedEnd.toInstant();
+                    Instant occupiedEndInstant = serviceEndInstant
+                            .plusSeconds(bufferAfterMinutes * 60L);
 
-                    // Não disponibiliza intervalos já iniciados.
+                    if (occupiedStartInstant.isBefore(
+                            windowStartInstant
+                    ) || occupiedEndInstant.isAfter(
+                            windowEndInstant
+                    )) {
+                        continue;
+                    }
+
+                    // Não permitir que a preparação do
+                    // atendimento comece no passado.
                     if (!occupiedStartInstant.isAfter(now)) {
                         continue;
                     }
@@ -202,10 +228,9 @@ public class FindAvailableSlotsUseCase {
                                     occupiedStartInstant.isBefore(
                                             block.end()
                                     )
-                                            &&
-                                            block.start().isBefore(
-                                                    occupiedEndInstant
-                                            )
+                                            && block.start().isBefore(
+                                            occupiedEndInstant
+                                    )
                     );
 
                     if (blocked) {
@@ -222,26 +247,20 @@ public class FindAvailableSlotsUseCase {
                         continue;
                     }
 
-                    ZonedDateTime serviceStart =
-                            occupiedStart.plusMinutes(
-                                    bufferBeforeMinutes
-                            );
-
-                    ZonedDateTime serviceEnd =
-                            serviceStart.plusMinutes(
-                                    durationMinutes
-                            );
-
-                    if (!processedStarts.add(
-                            serviceStart.toInstant()
-                    )) {
+                    // Evitar slots duplicados quando existirem
+                    // múltiplas janelas de funcionamento.
+                    if (!processedStarts.add(serviceStartInstant)) {
                         continue;
                     }
 
                     availableSlots.add(
                             new AvailableSlot(
-                                    serviceStart.toOffsetDateTime(),
-                                    serviceEnd.toOffsetDateTime()
+                                    serviceStartInstant
+                                            .atZone(zone)
+                                            .toOffsetDateTime(),
+                                    serviceEndInstant
+                                            .atZone(zone)
+                                            .toOffsetDateTime()
                             )
                     );
                 }
@@ -255,6 +274,7 @@ public class FindAvailableSlotsUseCase {
         return List.copyOf(availableSlots);
     }
 
+    @Transactional(readOnly = true)
     public List<AvailableSlot> execute(
             UUID tenantId,
             UUID professionalId,
@@ -346,5 +366,34 @@ public class FindAvailableSlotsUseCase {
 
     private LocalTime min(LocalTime first, LocalTime second) {
         return first.isBefore(second) ? first : second;
+    }
+
+    private LocalDateTime alignToSlotGrid(
+            LocalDateTime candidate,
+            int stepMinutes
+    ) {
+
+        LocalDateTime dayStart = candidate
+                .toLocalDate()
+                .atStartOfDay();
+
+        long elapsedNanos = Duration.between(
+                dayStart,
+                candidate
+        ).toNanos();
+
+        long stepNanos = Duration.ofMinutes(
+                stepMinutes
+        ).toNanos();
+
+        long remainder = elapsedNanos % stepNanos;
+
+        if (remainder == 0) {
+            return candidate;
+        }
+
+        return candidate.plusNanos(
+                stepNanos - remainder
+        );
     }
 }

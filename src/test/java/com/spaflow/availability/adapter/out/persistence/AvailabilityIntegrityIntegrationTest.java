@@ -642,8 +642,8 @@ class AvailabilityIntegrityIntegrationTest extends PublicBookingIntegrationTestS
 
         DataIntegrityViolationException exception =
                 catchThrowableOfType(
-                        operation::run,
-                        DataIntegrityViolationException.class
+                        DataIntegrityViolationException.class,
+                        operation::run
                 );
 
         assertThat(exception).isNotNull();

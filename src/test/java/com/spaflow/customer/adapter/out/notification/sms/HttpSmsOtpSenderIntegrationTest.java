@@ -353,11 +353,11 @@ class HttpSmsOtpSenderIntegrationTest {
                 requests.get(0);
 
         assertThat(
-                request.path("method").asText()
+                request.path("method").stringValue()
         ).isEqualTo("POST");
 
         assertThat(
-                request.path("url").asText()
+                request.path("url").stringValue()
         ).isEqualTo(MESSAGES_PATH);
 
         JsonNode headers =
@@ -390,7 +390,7 @@ class HttpSmsOtpSenderIntegrationTest {
 
         JsonNode payload =
                 jsonMapper.readTree(
-                        request.path("body").asText()
+                        request.path("body").stringValue()
                 );
 
         assertThat(payload.isObject())
@@ -400,17 +400,17 @@ class HttpSmsOtpSenderIntegrationTest {
                 .isEqualTo(2);
 
         assertThat(
-                payload.path("to").asText()
+                payload.path("to").stringValue()
         ).isEqualTo(destination);
 
         assertThat(
-                payload.path("message").asText()
+                payload.path("message").stringValue()
         ).isEqualTo(
                 new OtpSmsTemplate().body(code)
         );
 
         assertThat(
-                payload.path("message").asText()
+                payload.path("message").stringValue()
         )
                 .contains(code)
                 .contains("Nao compartilhe");
@@ -429,10 +429,10 @@ class HttpSmsOtpSenderIntegrationTest {
 
                 if (value.isArray()) {
 
-                    return value.path(0).asText();
+                    return value.path(0).stringValue();
                 }
 
-                return value.asText();
+                return value.stringValue();
             }
         }
 
@@ -445,8 +445,8 @@ class HttpSmsOtpSenderIntegrationTest {
     ) {
 
         var failure = catchThrowableOfType(
-                () -> sender.send(phone, code),
-                NotificationProviderException.class
+                NotificationProviderException.class,
+                () -> sender.send(phone, code)
         );
 
         assertThat(failure)

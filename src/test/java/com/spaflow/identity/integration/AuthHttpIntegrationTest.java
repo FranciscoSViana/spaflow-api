@@ -215,7 +215,7 @@ class AuthHttpIntegrationTest {
 
         JsonNode response = objectMapper.readTree(responseBody);
 
-        String accessToken = response.get("accessToken").asText();
+        String accessToken = response.get("accessToken").stringValue();
 
         Jwt jwt = jwtDecoder.decode(accessToken);
 
@@ -262,8 +262,8 @@ class AuthHttpIntegrationTest {
                 csrfResult.getResponse().getContentAsString()
         );
 
-        String headerName = csrfBody.get("headerName").asText();
-        String token = csrfBody.get("token").asText();
+        String headerName = csrfBody.get("headerName").stringValue();
+        String token = csrfBody.get("token").stringValue();
 
         var csrfCookie = csrfResult.getResponse().getCookie("XSRF-TOKEN");
 

@@ -493,7 +493,7 @@ class PublicBookingAccessRateLimitIntegrationTest extends PublicBookingIntegrati
         UUID verificationId = UUID.fromString(
                 mapper.readTree(response)
                         .get("verificationId")
-                        .asText()
+                        .stringValue()
         );
 
         assertThat(countManagementVerifications())

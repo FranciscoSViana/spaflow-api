@@ -689,7 +689,7 @@ class BookingPolicyOverrideHttpIntegrationTest {
         return UUID.fromString(
                 objectMapper.readTree(response)
                         .get("id")
-                        .asText()
+                        .stringValue()
         );
     }
 

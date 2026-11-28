@@ -686,7 +686,7 @@ class PublicBookingRescheduleAvailabilityControllerIntegrationTest extends Publi
         );
 
         Instant expectedStart = Instant.parse(
-                response.get("currentStart").asText()
+                response.get("currentStart").stringValue()
         );
 
         long expectedRevision = response
@@ -701,11 +701,11 @@ class PublicBookingRescheduleAvailabilityControllerIntegrationTest extends Publi
         assertThat(slots.size()).isPositive();
 
         Instant requestedStart = Instant.parse(
-                slots.get(0).get("start").asText()
+                slots.get(0).get("start").stringValue()
         );
 
         Instant requestedEnd = Instant.parse(
-                slots.get(0).get("end").asText()
+                slots.get(0).get("end").stringValue()
         );
 
         assertThat(expectedStart)
@@ -960,11 +960,11 @@ class PublicBookingRescheduleAvailabilityControllerIntegrationTest extends Publi
         for (var slot : slots) {
 
             Instant start = Instant.parse(
-                    slot.get("start").asText()
+                    slot.get("start").stringValue()
             );
 
             Instant end = Instant.parse(
-                    slot.get("end").asText()
+                    slot.get("end").stringValue()
             );
 
             assertThat(end)
@@ -1183,11 +1183,11 @@ class PublicBookingRescheduleAvailabilityControllerIntegrationTest extends Publi
         for (var slot : slots) {
 
             Instant start = Instant.parse(
-                    slot.get("start").asText()
+                    slot.get("start").stringValue()
             );
 
             Instant end = Instant.parse(
-                    slot.get("end").asText()
+                    slot.get("end").stringValue()
             );
 
             assertThat(start)
@@ -1285,7 +1285,7 @@ class PublicBookingRescheduleAvailabilityControllerIntegrationTest extends Publi
     }
 
     @Test
-    void shouldPreserveOccupancyOfUnprocessedExpiredBooking()
+    void shouldReleaseLogicalOccupancyOfUnprocessedExpiredBooking()
             throws Exception {
 
         Instant occupiedStart =
@@ -1299,9 +1299,14 @@ class PublicBookingRescheduleAvailabilityControllerIntegrationTest extends Publi
                         fixtureAt(occupiedStart)
                 );
 
-        Instant expiresAt = mutableClock.instant()
-                .minusSeconds(60)
-                .truncatedTo(ChronoUnit.MICROS);
+        // Utilizar o relógio do PostgreSQL, pois a consulta
+        // de ocupação utiliza statement_timestamp().
+        Instant expiresAt = jdbc.queryForObject("""
+                        SELECT clock_timestamp()
+                               - INTERVAL '1 minute'
+                        """,
+                Timestamp.class
+        ).toInstant();
 
         int updated = jdbc.update("""
                         UPDATE appointments
@@ -1324,10 +1329,25 @@ class PublicBookingRescheduleAvailabilityControllerIntegrationTest extends Publi
                 bookingDate
         )
                 .andExpect(status().isOk())
+
+                // O horário anteriormente ocupado deve
+                // voltar a aparecer na disponibilidade.
                 .andExpect(jsonPath("$.days[0].slots[*].start")
-                        .value(not(hasItem(
+                        .value(hasItem(
                                 occupiedStart.toString()
-                        ))))
+                        )))
+
+                // Um horário que sobrepunha parcialmente
+                // a reserva expirada também fica disponível.
+                .andExpect(jsonPath("$.days[0].slots[*].start")
+                        .value(hasItem(
+                                occupiedStart
+                                        .minusSeconds(900)
+                                        .toString()
+                        )))
+
+                // O horário imediatamente posterior
+                // permanece disponível.
                 .andExpect(jsonPath("$.days[0].slots[*].start")
                         .value(hasItem(
                                 occupiedEnd.toString()
@@ -1355,11 +1375,96 @@ class PublicBookingRescheduleAvailabilityControllerIntegrationTest extends Publi
                 expiredBooking.bookingId()
         ).toInstant();
 
+        // A consulta de disponibilidade não deve
+        // modificar o status persistido da reserva.
         assertThat(persistedStatus)
                 .isEqualTo("PENDING_CONFIRMATION");
 
         assertThat(persistedExpiration)
                 .isEqualTo(expiresAt);
+
+        // A consulta também não deve modificar
+        // o agendamento que está sendo reagendado.
+        assertBookingUnchanged();
+    }
+
+    @Test
+    void shouldPreserveOccupancyOfPendingBookingBeforeExpiration()
+            throws Exception {
+
+        Instant occupiedStart =
+                originalStart.plusSeconds(7200);
+
+        Instant occupiedEnd =
+                occupiedStart.plusSeconds(3600);
+
+        PublicBookingFixture pendingBooking =
+                createPublicBooking(
+                        fixtureAt(occupiedStart)
+                );
+
+        Instant expiresAt = jdbc.queryForObject("""
+                        SELECT clock_timestamp()
+                               + INTERVAL '10 minutes'
+                        """,
+                Timestamp.class
+        ).toInstant();
+
+        int updated = jdbc.update("""
+                        UPDATE appointments
+                           SET status = 'PENDING_CONFIRMATION',
+                               expires_at = ?,
+                               updated_at = clock_timestamp()
+                         WHERE tenant_id = ?
+                           AND id = ?
+                        """,
+                Timestamp.from(expiresAt),
+                pendingBooking.tenantId(),
+                pendingBooking.bookingId()
+        );
+
+        assertThat(updated).isEqualTo(1);
+
+        availability(
+                token,
+                bookingDate,
+                bookingDate
+        )
+                .andExpect(status().isOk())
+
+                // Reserva pendente válida ocupa a agenda.
+                .andExpect(jsonPath("$.days[0].slots[*].start")
+                        .value(not(hasItem(
+                                occupiedStart.toString()
+                        ))))
+
+                // Sobreposição parcial também é proibida.
+                .andExpect(jsonPath("$.days[0].slots[*].start")
+                        .value(not(hasItem(
+                                occupiedStart
+                                        .minusSeconds(900)
+                                        .toString()
+                        ))))
+
+                // Intervalos adjacentes são permitidos.
+                .andExpect(jsonPath("$.days[0].slots[*].start")
+                        .value(hasItem(
+                                occupiedEnd.toString()
+                        )));
+
+        String persistedStatus = jdbc.queryForObject("""
+                        SELECT status
+                          FROM appointments
+                         WHERE tenant_id = ?
+                           AND id = ?
+                        """,
+                String.class,
+                pendingBooking.tenantId(),
+                pendingBooking.bookingId()
+        );
+
+        assertThat(persistedStatus)
+                .isEqualTo("PENDING_CONFIRMATION");
 
         assertBookingUnchanged();
     }

@@ -725,9 +725,9 @@ class PublicBookingHttpIntegrationTest {
                 .getContentAsString();
 
         assertThat(
-                mapper.readTree(first).get("bookingId").asText()
+                mapper.readTree(first).get("bookingId").stringValue()
         ).isEqualTo(
-                mapper.readTree(second).get("bookingId").asText()
+                mapper.readTree(second).get("bookingId").stringValue()
         );
 
         assertCounts(primary, 1, 1, 1);
@@ -1037,13 +1037,13 @@ class PublicBookingHttpIntegrationTest {
                 results.get(0)
                         .getResponse()
                         .getContentAsString()
-        ).get("bookingId").asText();
+        ).get("bookingId").stringValue();
 
         String secondBookingId = mapper.readTree(
                 results.get(1)
                         .getResponse()
                         .getContentAsString()
-        ).get("bookingId").asText();
+        ).get("bookingId").stringValue();
 
         assertThat(firstBookingId)
                 .isNotBlank()

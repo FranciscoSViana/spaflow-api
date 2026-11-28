@@ -391,7 +391,7 @@ public abstract class PublicBookingIntegrationTestSupport {
         UUID bookingId = UUID.fromString(
                 mapper.readTree(response)
                         .get("bookingId")
-                        .asText()
+                        .stringValue()
         );
 
         return new PublicBookingFixture(

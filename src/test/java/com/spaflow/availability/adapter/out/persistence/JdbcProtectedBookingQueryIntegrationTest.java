@@ -72,26 +72,55 @@ class JdbcProtectedBookingQueryIntegrationTest extends PublicBookingIntegrationT
     }
 
     @Test
-    void shouldIncludePendingBookingWithUnprocessedExpiration() {
+    void shouldExcludePendingBookingWithUnprocessedExpiration() {
 
-        int updated = jdbc.update("""
+        int updated = jdbc.update(
+                """
                         UPDATE appointments
                            SET status = 'PENDING_CONFIRMATION',
-                               expires_at = ?,
+                               expires_at = clock_timestamp()
+                                   - INTERVAL '60 seconds',
                                updated_at = clock_timestamp()
                          WHERE tenant_id = ?
                            AND id = ?
                         """,
-                Timestamp.from(referenceTime.minusSeconds(60)),
                 fixture.tenantId(),
                 booking.bookingId()
         );
 
         assertThat(updated).isEqualTo(1);
 
-        assertThat(findAll())
-                .extracting(ProtectedBooking::bookingId)
-                .containsExactly(booking.bookingId());
+        // A reserva expirada não deve proteger o expediente.
+        assertThat(findAll()).isEmpty();
+
+        // A reserva expirada também não deve impedir
+        // a criação de bloqueios no intervalo correspondente.
+        assertThat(
+                query.findConflictingBookings(
+                        fixture.tenantId(),
+                        fixture.professionalId(),
+                        fixture.start(),
+                        fixture.start().plusSeconds(3600),
+                        referenceTime
+                )
+        ).isEmpty();
+
+        // A consulta de disponibilidade não deve alterar
+        // o estado persistido da reserva.
+        String persistedStatus = jdbc.queryForObject(
+                """
+                        SELECT status
+                          FROM appointments
+                         WHERE tenant_id = ?
+                           AND id = ?
+                        """,
+                String.class,
+                fixture.tenantId(),
+                booking.bookingId()
+        );
+
+        assertThat(persistedStatus)
+                .isEqualTo("PENDING_CONFIRMATION");
     }
 
     // =====================================================

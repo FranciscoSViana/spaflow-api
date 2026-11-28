@@ -77,7 +77,7 @@ public final class MailpitTestClient {
 
         for (JsonNode summary : messages) {
 
-            String id = summary.path("ID").asText();
+            String id = summary.path("ID").stringValue();
 
             JsonNode message =
                     get("/api/v1/message/" + id);
@@ -87,11 +87,11 @@ public final class MailpitTestClient {
             for (JsonNode recipient : recipients) {
 
                 if (destination.equals(
-                        recipient.path("Address").asText()
+                        recipient.path("Address").stringValue()
                 )) {
 
                     String text =
-                            message.path("Text").asText();
+                            message.path("Text").stringValue();
 
                     var matcher = OTP_PATTERN.matcher(text);
 

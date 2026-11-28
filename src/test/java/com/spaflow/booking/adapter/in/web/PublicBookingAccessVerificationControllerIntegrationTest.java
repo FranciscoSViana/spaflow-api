@@ -137,7 +137,7 @@ class PublicBookingAccessVerificationControllerIntegrationTest extends PublicBoo
 
         String rawToken = mapper.readTree(response)
                 .get("accessToken")
-                .asText();
+                .stringValue();
 
         assertThat(rawToken)
                 .matches("[A-Za-z0-9_-]{43}");
@@ -436,7 +436,7 @@ class PublicBookingAccessVerificationControllerIntegrationTest extends PublicBoo
         return UUID.fromString(
                 mapper.readTree(response)
                         .get("verificationId")
-                        .asText()
+                        .stringValue()
         );
     }
 

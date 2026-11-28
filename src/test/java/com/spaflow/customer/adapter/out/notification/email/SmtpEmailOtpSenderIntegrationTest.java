@@ -286,7 +286,7 @@ class SmtpEmailOtpSenderIntegrationTest {
                     String messageId =
                             messages.get(0)
                                     .path("ID")
-                                    .asText();
+                                    .stringValue();
 
                     assertThat(messageId)
                             .isNotBlank();
@@ -296,7 +296,7 @@ class SmtpEmailOtpSenderIntegrationTest {
 
                     assertThat(
                             message.path("Subject")
-                                    .asText()
+                                    .stringValue()
                     ).isEqualTo(
                             new OtpEmailTemplate()
                                     .subject()
@@ -305,7 +305,7 @@ class SmtpEmailOtpSenderIntegrationTest {
                     assertThat(
                             message.path("From")
                                     .path("Address")
-                                    .asText()
+                                    .stringValue()
                     ).isEqualTo(FROM);
 
                     JsonNode recipients =
@@ -320,12 +320,12 @@ class SmtpEmailOtpSenderIntegrationTest {
                     assertThat(
                             recipients.get(0)
                                     .path("Address")
-                                    .asText()
+                                    .stringValue()
                     ).isEqualTo(destination);
 
                     assertThat(
                             message.path("Text")
-                                    .asText()
+                                    .stringValue()
                     )
                             .contains(code)
                             .contains("Não compartilhe")
@@ -376,11 +376,11 @@ class SmtpEmailOtpSenderIntegrationTest {
             throws Exception {
 
         var failure = catchThrowableOfType(
+                NotificationProviderException.class,
                 () -> sender.send(
                         "invalid-email",
                         CODE
-                ),
-                NotificationProviderException.class
+                )
         );
 
         assertThat(failure)
@@ -406,11 +406,11 @@ class SmtpEmailOtpSenderIntegrationTest {
         String destination = uniqueEmail();
 
         var failure = catchThrowableOfType(
+                NotificationProviderException.class,
                 () -> sender.send(
                         destination,
                         "12345"
-                ),
-                NotificationProviderException.class
+                )
         );
 
         assertThat(failure)
@@ -438,11 +438,11 @@ class SmtpEmailOtpSenderIntegrationTest {
                         + "Bcc: atacante@example.com";
 
         var failure = catchThrowableOfType(
+                NotificationProviderException.class,
                 () -> sender.send(
                         destination,
                         CODE
-                ),
-                NotificationProviderException.class
+                )
         );
 
         assertThat(failure)

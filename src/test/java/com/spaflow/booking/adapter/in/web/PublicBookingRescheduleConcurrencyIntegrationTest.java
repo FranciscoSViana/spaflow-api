@@ -171,7 +171,7 @@ class PublicBookingRescheduleConcurrencyIntegrationTest extends PublicBookingInt
             ).isEqualTo(1L);
 
             assertThat(
-                    response.get("start").asText()
+                    response.get("start").stringValue()
             ).isEqualTo(targetA.toString());
         }
 
@@ -1228,23 +1228,23 @@ class PublicBookingRescheduleConcurrencyIntegrationTest extends PublicBookingInt
     }
 
     @Test
-    void targetedExpirationMustSkipLockedBookingAndExpireAfterRelease()
+    void targetedExpirationMustWaitForLockedBookingAndExpireAfterRelease()
             throws Exception {
 
-        Instant expiredAt = mutableClock.instant()
-                .minusSeconds(120)
-                .truncatedTo(ChronoUnit.MICROS);
+        // =====================================================
+        // 1. PREPARAR RESERVA PENDENTE EXPIRADA
+        // =====================================================
 
         int updated = jdbc.update(
                 """
                         UPDATE appointments
-                        SET status = 'PENDING_CONFIRMATION',
-                            expires_at = ?,
-                            updated_at = clock_timestamp()
-                        WHERE tenant_id = ?
-                          AND id = ?
+                           SET status = 'PENDING_CONFIRMATION',
+                               expires_at = clock_timestamp()
+                                   - INTERVAL '120 seconds',
+                               updated_at = clock_timestamp()
+                         WHERE tenant_id = ?
+                           AND id = ?
                         """,
-                Timestamp.from(expiredAt),
                 booking.tenantId(),
                 booking.bookingId()
         );
@@ -1254,7 +1254,12 @@ class PublicBookingRescheduleConcurrencyIntegrationTest extends PublicBookingInt
         assertThat(currentStatus())
                 .isEqualTo("PENDING_CONFIRMATION");
 
-        assertThat(expirationHistoryCount()).isZero();
+        assertThat(expirationHistoryCount())
+                .isZero();
+
+        // =====================================================
+        // 2. PREPARAR EXECUÇÃO CONCORRENTE
+        // =====================================================
 
         ExecutorService executor =
                 Executors.newFixedThreadPool(2);
@@ -1265,6 +1270,10 @@ class PublicBookingRescheduleConcurrencyIntegrationTest extends PublicBookingInt
         CountDownLatch releaseLock =
                 new CountDownLatch(1);
 
+        // =====================================================
+        // 3. PRIMEIRA TRANSAÇÃO: BLOQUEAR A RESERVA
+        // =====================================================
+
         Future<?> blocker = executor.submit(() -> {
 
             try {
@@ -1274,10 +1283,10 @@ class PublicBookingRescheduleConcurrencyIntegrationTest extends PublicBookingInt
                     jdbc.queryForObject(
                             """
                                     SELECT id
-                                    FROM appointments
-                                    WHERE tenant_id = ?
-                                      AND id = ?
-                                    FOR UPDATE
+                                      FROM appointments
+                                     WHERE tenant_id = ?
+                                       AND id = ?
+                                     FOR UPDATE
                                     """,
                             UUID.class,
                             booking.tenantId(),
@@ -1305,32 +1314,55 @@ class PublicBookingRescheduleConcurrencyIntegrationTest extends PublicBookingInt
 
         try {
 
-            blockingPid.get(
+            // =================================================
+            // 4. CONFIRMAR QUE A PRIMEIRA TRANSAÇÃO POSSUI O LOCK
+            // =================================================
+
+            int pid = blockingPid.get(
                     TIMEOUT.toSeconds(),
                     TimeUnit.SECONDS
             );
+
+            // =================================================
+            // 5. SEGUNDA TRANSAÇÃO: TENTAR EXPIRAR A RESERVA
+            // =================================================
 
             Future<Integer> expiration = executor.submit(
                     this::expireOverlappingBooking
             );
 
-            // Deve terminar mesmo com a reserva bloqueada.
-            int skipped = expiration.get(
-                    TIMEOUT.toSeconds(),
-                    TimeUnit.SECONDS
+            // =================================================
+            // 6. CONFIRMAR CONTENÇÃO REAL NO POSTGRESQL
+            // =================================================
+
+            PostgresConcurrencyTestSupport.awaitBlockedSessions(
+                    jdbc,
+                    pid,
+                    1,
+                    TIMEOUT
             );
 
-            assertThat(skipped).isZero();
+            // A expiração deve aguardar o row lock.
+            assertThat(expiration.isDone())
+                    .as("A expiração deve aguardar o lock da reserva")
+                    .isFalse();
 
-            // Confirma que o bloqueio ainda não foi liberado.
-            assertThat(blocker.isDone()).isFalse();
+            assertThat(blocker.isDone())
+                    .as("A transação bloqueadora deve permanecer ativa")
+                    .isFalse();
 
+            // Nenhuma alteração deve ter sido persistida.
             assertThat(currentStatus())
                     .isEqualTo("PENDING_CONFIRMATION");
 
-            assertThat(expirationHistoryCount()).isZero();
+            assertThat(expirationHistoryCount())
+                    .isZero();
 
             assertNoRescheduleMutation();
+
+            // =================================================
+            // 7. LIBERAR A PRIMEIRA TRANSAÇÃO
+            // =================================================
 
             releaseLock.countDown();
 
@@ -1339,10 +1371,22 @@ class PublicBookingRescheduleConcurrencyIntegrationTest extends PublicBookingInt
                     TimeUnit.SECONDS
             );
 
-            // Agora a reserva pode ser expirada.
-            int expired = expireOverlappingBooking();
+            // =================================================
+            // 8. AGUARDAR A EXPIRAÇÃO ORIGINAL
+            // =================================================
 
-            assertThat(expired).isEqualTo(1);
+            int expired = expiration.get(
+                    TIMEOUT.toSeconds(),
+                    TimeUnit.SECONDS
+            );
+
+            assertThat(expired)
+                    .as("A reserva deve ser expirada após liberar o lock")
+                    .isEqualTo(1);
+
+            // =================================================
+            // 9. VALIDAR ESTADO PERSISTIDO E HISTÓRICO
+            // =================================================
 
             assertThat(currentStatus())
                     .isEqualTo("EXPIRED");
@@ -1352,15 +1396,24 @@ class PublicBookingRescheduleConcurrencyIntegrationTest extends PublicBookingInt
 
             assertNoRescheduleMutation();
 
-            // Uma terceira execução não deve duplicar o histórico.
+            // =================================================
+            // 10. VALIDAR IDEMPOTÊNCIA DA EXPIRAÇÃO
+            // =================================================
+
             assertThat(expireOverlappingBooking())
                     .isZero();
 
             assertThat(expirationHistoryCount())
                     .isEqualTo(1L);
 
+            assertThat(currentStatus())
+                    .isEqualTo("EXPIRED");
+
+            assertNoRescheduleMutation();
+
         } finally {
 
+            // Garante a liberação mesmo quando uma asserção falha.
             releaseLock.countDown();
 
             executor.shutdown();
@@ -1766,7 +1819,7 @@ class PublicBookingRescheduleConcurrencyIntegrationTest extends PublicBookingInt
         ).isEqualTo(1L);
 
         Instant winningStart = Instant.parse(
-                response.get("start").asText()
+                response.get("start").stringValue()
         );
 
         assertThat(currentStart())

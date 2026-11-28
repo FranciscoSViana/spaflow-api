@@ -278,11 +278,11 @@ class SmtpEmailOtpSenderResilienceIntegrationTest {
     ) {
 
         var failure = catchThrowableOfType(
+                NotificationProviderException.class,
                 () -> sender.send(
                         DESTINATION,
                         CODE
-                ),
-                NotificationProviderException.class
+                )
         );
 
         assertThat(failure)

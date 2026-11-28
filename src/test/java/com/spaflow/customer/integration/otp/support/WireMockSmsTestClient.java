@@ -127,13 +127,13 @@ public final class WireMockSmsTestClient {
         JsonNode request = requests.get(0);
 
         JsonNode body = mapper.readTree(
-                request.path("body").asText()
+                request.path("body").stringValue()
         );
 
-        assertThat(body.path("to").asText())
+        assertThat(body.path("to").stringValue())
                 .isEqualTo(destination);
 
-        String message = body.path("message").asText();
+        String message = body.path("message").stringValue();
 
         assertThat(message)
                 .contains("SpaFlow")

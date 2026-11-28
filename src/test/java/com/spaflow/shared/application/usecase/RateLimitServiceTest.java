@@ -153,8 +153,8 @@ class RateLimitServiceTest {
                 );
 
         var exception = catchThrowableOfType(
-                () -> service.enforce(POLICY, SUBJECT),
-                RateLimitExceededException.class
+                RateLimitExceededException.class,
+                () -> service.enforce(POLICY, SUBJECT)
         );
 
         assertThat(exception.getRetryAfter())
