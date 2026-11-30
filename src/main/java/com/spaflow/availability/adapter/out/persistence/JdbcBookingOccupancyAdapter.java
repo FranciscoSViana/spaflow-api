@@ -35,7 +35,8 @@ public class JdbcBookingOccupancyAdapter implements BookingOccupancyPort {
                 professionalId,
                 from,
                 to,
-                null
+                null,
+                false
         );
     }
 
@@ -58,7 +59,27 @@ public class JdbcBookingOccupancyAdapter implements BookingOccupancyPort {
                 professionalId,
                 from,
                 to,
-                excludedBookingId
+                excludedBookingId,
+                false
+        );
+    }
+
+    @Override
+    public List<OccupiedInterval> findPhysicalOccupiedIntervals(
+            UUID tenantId,
+            UUID professionalId,
+            Instant from,
+            Instant to,
+            UUID excludedBookingId
+    ) {
+
+        return queryOccupiedIntervals(
+                tenantId,
+                professionalId,
+                from,
+                to,
+                excludedBookingId,
+                true
         );
     }
 
@@ -67,7 +88,8 @@ public class JdbcBookingOccupancyAdapter implements BookingOccupancyPort {
             UUID professionalId,
             Instant from,
             Instant to,
-            UUID excludedBookingId
+            UUID excludedBookingId,
+            boolean physical
     ) {
 
         Objects.requireNonNull(
@@ -97,10 +119,24 @@ public class JdbcBookingOccupancyAdapter implements BookingOccupancyPort {
             );
         }
 
-        // Ocupação lógica:
-        // - reservas confirmadas;
-        // - atendimentos concluídos, preservando o intervalo operacional;
-        // - reservas pendentes dentro do prazo de confirmação.
+        String occupancyPredicate = physical
+                ? """
+                AND status IN (
+                    'PENDING_CONFIRMATION',
+                    'CONFIRMED',
+                    'COMPLETED'
+                )
+                """
+                : """
+                AND (
+                    status IN ('CONFIRMED', 'COMPLETED')
+                    OR (
+                        status = 'PENDING_CONFIRMATION'
+                        AND expires_at > statement_timestamp()
+                    )
+                )
+                """;
+
         String sql = """
                 SELECT
                     occupied_start_at,
@@ -108,15 +144,11 @@ public class JdbcBookingOccupancyAdapter implements BookingOccupancyPort {
                 FROM appointments
                 WHERE tenant_id = ?
                   AND professional_id = ?
-                  AND (
-                      status IN ('CONFIRMED', 'COMPLETED')
-                      OR (
-                          status = 'PENDING_CONFIRMATION'
-                          AND expires_at > statement_timestamp()
-                      )
-                  )
-                  AND occupied_start_at < ?
-                  AND occupied_end_at > ?
+                """
+                + occupancyPredicate
+                + """
+                AND occupied_start_at < ?
+                AND occupied_end_at > ?
                 """;
 
         if (excludedBookingId != null) {

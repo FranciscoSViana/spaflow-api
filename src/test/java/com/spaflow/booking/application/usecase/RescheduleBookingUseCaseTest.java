@@ -15,11 +15,13 @@ import com.spaflow.shared.application.port.out.ScheduleLockPort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
@@ -27,13 +29,17 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class RescheduleBookingUseCaseTest {
 
     private static final long EXPECTED_SCHEDULE_REVISION = 3L;
+
+    private static final ZoneId ZONE = ZoneId.of("America/Sao_Paulo");
+
+    private static final String REASON = "Cliente solicitou reagendamento";
 
     @Mock
     private BookingRepositoryPort repository;
@@ -47,6 +53,18 @@ class RescheduleBookingUseCaseTest {
     @Mock
     private RecordBookingRescheduleHistoryUseCase historyUseCase;
 
+    @Mock
+    private ExpireProfessionalPendingBookingsUseCase expireProfessionalPendingBookings;
+
+    @Mock
+    private BookingPolicyRepositoryPort bookingPolicyRepository;
+
+    @Mock
+    private RecordBookingPolicyOverrideAuditUseCase overrideAuditUseCase;
+
+    @Mock
+    private ScheduleLockPort scheduleLock;
+
     private RescheduleBookingUseCase useCase;
 
     private final Clock clock = Clock.fixed(
@@ -55,8 +73,11 @@ class RescheduleBookingUseCaseTest {
     );
 
     private final UUID tenantId = UUID.randomUUID();
+
     private final UUID bookingId = UUID.randomUUID();
+
     private final UUID changedBy = UUID.randomUUID();
+
     private final UUID professionalId = UUID.randomUUID();
 
     private final Instant requestedStart = Instant.parse("2026-11-23T18:00:00Z");
@@ -69,17 +90,7 @@ class RescheduleBookingUseCaseTest {
 
     private final Instant previousUpdatedAt = Instant.parse("2026-11-19T12:00:00Z");
 
-    @Mock
-    private ExpireProfessionalPendingBookingsUseCase expireProfessionalPendingBookings;
-
-    @Mock
-    private BookingPolicyRepositoryPort bookingPolicyRepository;
-
-    @Mock
-    private RecordBookingPolicyOverrideAuditUseCase overrideAuditUseCase;
-
-    @Mock
-    private ScheduleLockPort scheduleLock;
+    private final LocalDate requestedDate = requestedStart.atZone(ZONE).toLocalDate();
 
     @BeforeEach
     void setUp() {
@@ -103,60 +114,103 @@ class RescheduleBookingUseCaseTest {
         );
     }
 
+    // =========================================================
+    // VALIDAÇÕES EXISTENTES
+    // =========================================================
+
     @Test
     void shouldRejectRescheduleWhenSlotIsUnavailable() {
 
         prepareBooking();
 
-        when(findAvailableSlots.execute(
-                eq(tenantId),
-                eq(professionalId),
-                any(),
-                eq(75),
-                eq(0),
-                eq(0),
-                eq(15),
-                eq(bookingId)
+        when(findAvailableSlots.executeForWrite(
+                tenantId,
+                professionalId,
+                requestedDate,
+                75,
+                0,
+                0,
+                15,
+                bookingId
         )).thenReturn(List.of());
 
-        assertThrows(
+        when(expireProfessionalPendingBookings.execute(
+                tenantId,
+                professionalId,
+                requestedStart,
+                newEnd
+        )).thenReturn(0);
+
+        BookingConflictException exception = assertThrows(
                 BookingConflictException.class,
-                () -> executeReschedule()
+                this::executeReschedule
         );
 
-        verify(repository, never())
-                .updateScheduleIfCurrent(
-                        any(),
-                        any(),
-                        any(),
-                        any(),
-                        any(),
-                        anyLong(),
-                        any(),
-                        any(),
-                        any(),
-                        any(),
-                        any()
+        assertEquals(
+                "O novo horário não está disponível.",
+                exception.getMessage()
+        );
+
+        InOrder order = inOrder(
+                scheduleLock,
+                expireProfessionalPendingBookings,
+                findAvailableSlots
+        );
+
+        order.verify(scheduleLock).acquire(tenantId);
+
+        verifyExpirationInOrder(order);
+
+        verifyAvailabilityInOrder(order);
+
+        verifyExpirationInOrder(order);
+
+        verifyAvailabilityInOrder(order);
+
+        order.verifyNoMoreInteractions();
+
+        verify(expireProfessionalPendingBookings, times(2))
+                .execute(
+                        tenantId,
+                        professionalId,
+                        requestedStart,
+                        newEnd
                 );
 
-        verifyNoInteractions(historyUseCase);
+        verify(findAvailableSlots, times(2))
+                .executeForWrite(
+                        tenantId,
+                        professionalId,
+                        requestedDate,
+                        75,
+                        0,
+                        0,
+                        15,
+                        bookingId
+                );
+
+        assertNoScheduleWritten();
     }
 
     @Test
     void shouldRejectWhenBookingDoesNotExist() {
 
-        when(repository.findById(tenantId, bookingId))
-                .thenReturn(Optional.empty());
+        when(repository.findById(
+                tenantId,
+                bookingId
+        )).thenReturn(Optional.empty());
 
         assertThrows(
                 BookingNotFoundException.class,
-                () -> executeReschedule()
+                this::executeReschedule
         );
 
         verifyNoInteractions(
                 findAvailableSlots,
                 timezonePort,
-                historyUseCase
+                historyUseCase,
+                expireProfessionalPendingBookings,
+                overrideAuditUseCase
         );
     }
 
@@ -180,7 +234,9 @@ class RescheduleBookingUseCaseTest {
                 repository,
                 findAvailableSlots,
                 timezonePort,
-                historyUseCase
+                historyUseCase,
+                expireProfessionalPendingBookings,
+                overrideAuditUseCase
         );
     }
 
@@ -190,25 +246,14 @@ class RescheduleBookingUseCaseTest {
         Booking current = prepareBooking();
 
         prepareScheduleUpdate(current);
+
         prepareAvailableSlot();
 
-        when(repository.updateScheduleIfCurrent(
-                eq(tenantId),
-                eq(bookingId),
-                eq(BookingStatus.PENDING_CONFIRMATION),
-                eq(previousStart),
-                eq(previousUpdatedAt),
-                eq(EXPECTED_SCHEDULE_REVISION),
-                eq(requestedStart),
-                eq(newEnd),
-                eq(requestedStart),
-                eq(newEnd),
-                eq(clock.instant())
-        )).thenReturn(false);
+        stubScheduleUpdate(false);
 
         BookingConflictException exception = assertThrows(
                 BookingConflictException.class,
-                () -> executeReschedule()
+                this::executeReschedule
         );
 
         assertTrue(
@@ -217,7 +262,12 @@ class RescheduleBookingUseCaseTest {
                 )
         );
 
-        verifyNoInteractions(historyUseCase);
+        verifyScheduleUpdate();
+
+        verifyNoInteractions(
+                historyUseCase,
+                overrideAuditUseCase
+        );
     }
 
     @Test
@@ -226,39 +276,29 @@ class RescheduleBookingUseCaseTest {
         Booking current = prepareBooking();
 
         prepareScheduleUpdate(current);
+
         prepareHistory(current);
+
         prepareAvailableSlot();
 
-        when(repository.updateScheduleIfCurrent(
-                eq(tenantId),
-                eq(bookingId),
-                any(),
-                any(),
-                any(),
-                anyLong(),
-                any(),
-                any(),
-                any(),
-                any(),
-                any()
-        )).thenReturn(true);
+        stubScheduleUpdate(true);
 
         doThrow(new IllegalStateException(
                 "Falha simulada na auditoria"
         )).when(historyUseCase).execute(
-                eq(tenantId),
-                eq(bookingId),
-                eq(previousStart),
-                eq(previousEnd),
-                eq(requestedStart),
-                eq(newEnd),
-                eq(changedBy),
-                eq("Cliente solicitou reagendamento")
+                tenantId,
+                bookingId,
+                previousStart,
+                previousEnd,
+                requestedStart,
+                newEnd,
+                changedBy,
+                REASON
         );
 
         IllegalStateException exception = assertThrows(
                 IllegalStateException.class,
-                () -> executeReschedule()
+                this::executeReschedule
         );
 
         assertEquals(
@@ -266,16 +306,11 @@ class RescheduleBookingUseCaseTest {
                 exception.getMessage()
         );
 
-        verify(historyUseCase).execute(
-                eq(tenantId),
-                eq(bookingId),
-                eq(previousStart),
-                eq(previousEnd),
-                eq(requestedStart),
-                eq(newEnd),
-                eq(changedBy),
-                eq("Cliente solicitou reagendamento")
-        );
+        verifyScheduleUpdate();
+
+        verifyRescheduleHistory();
+
+        verifyNoInteractions(overrideAuditUseCase);
     }
 
     @Test
@@ -284,82 +319,295 @@ class RescheduleBookingUseCaseTest {
         Booking current = prepareBooking();
 
         prepareScheduleUpdate(current);
+
         prepareHistory(current);
+
         prepareAvailableSlot();
 
-        when(repository.updateScheduleIfCurrent(
-                eq(tenantId),
-                eq(bookingId),
-                any(),
-                any(),
-                any(),
-                anyLong(),
-                any(),
-                any(),
-                any(),
-                any(),
-                any()
-        )).thenReturn(true);
+        stubScheduleUpdate(true);
 
         Booking result = executeReschedule();
 
-        verify(expireProfessionalPendingBookings).execute(
-                eq(tenantId),
-                eq(professionalId),
-                eq(requestedStart),
-                eq(newEnd)
+        assertRescheduledBooking(result);
+
+        InOrder order = inOrder(
+                scheduleLock,
+                expireProfessionalPendingBookings,
+                findAvailableSlots,
+                repository,
+                historyUseCase
         );
 
-        assertNotNull(result);
-        assertEquals(requestedStart, result.start());
-        assertEquals(newEnd, result.end());
+        order.verify(scheduleLock).acquire(tenantId);
 
-        verify(repository).updateScheduleIfCurrent(
-                eq(tenantId),
-                eq(bookingId),
-                eq(BookingStatus.PENDING_CONFIRMATION),
-                eq(previousStart),
-                eq(previousUpdatedAt),
-                eq(EXPECTED_SCHEDULE_REVISION),
-                eq(requestedStart),
-                eq(newEnd),
-                eq(requestedStart),
-                eq(newEnd),
-                eq(clock.instant())
+        verifyExpirationInOrder(order);
+
+        verifyAvailabilityInOrder(order);
+
+        verifyScheduleUpdateInOrder(order);
+
+        verifyHistoryInOrder(order);
+
+        verify(expireProfessionalPendingBookings, times(1))
+                .execute(
+                        tenantId,
+                        professionalId,
+                        requestedStart,
+                        newEnd
+                );
+
+        verify(findAvailableSlots, times(1))
+                .executeForWrite(
+                        tenantId,
+                        professionalId,
+                        requestedDate,
+                        75,
+                        0,
+                        0,
+                        15,
+                        bookingId
+                );
+
+        verifyScheduleUpdate();
+
+        verifyRescheduleHistory();
+    }
+
+    // =========================================================
+    // RECUPERAÇÃO DA FRONTEIRA DE EXPIRAÇÃO
+    // =========================================================
+
+    @Test
+    void shouldRecoverRescheduleWhenPendingBookingExpiresAfterFirstCleanup() {
+
+        Booking current = prepareBooking();
+
+        prepareScheduleUpdate(current);
+
+        prepareHistory(current);
+
+        stubRecoveryExpiration();
+
+        stubRecoveryAvailability();
+
+        stubScheduleUpdate(true);
+
+        Booking result = executeReschedule();
+
+        assertRescheduledBooking(result);
+
+        InOrder order = inOrder(
+                scheduleLock,
+                expireProfessionalPendingBookings,
+                findAvailableSlots,
+                repository,
+                historyUseCase
         );
 
-        verify(historyUseCase).execute(
-                eq(tenantId),
-                eq(bookingId),
-                eq(previousStart),
-                eq(previousEnd),
-                eq(requestedStart),
-                eq(newEnd),
-                eq(changedBy),
-                eq("Cliente solicitou reagendamento")
+        order.verify(scheduleLock).acquire(tenantId);
+
+        // Primeira expiração direcionada.
+        verifyExpirationInOrder(order);
+
+        // Primeira consulta: horário indisponível.
+        verifyAvailabilityInOrder(order);
+
+        // Segunda expiração: pendência expirada.
+        verifyExpirationInOrder(order);
+
+        // Segunda consulta: horário disponível.
+        verifyAvailabilityInOrder(order);
+
+        // Uma única atualização da agenda.
+        verifyScheduleUpdateInOrder(order);
+
+        // Um único histórico de reagendamento.
+        verifyHistoryInOrder(order);
+
+        order.verifyNoMoreInteractions();
+
+        verifyRecoveryInvocationCounts();
+
+        verifyScheduleUpdate();
+
+        verifyRescheduleHistory();
+    }
+
+    @Test
+    void shouldRejectRescheduleWhenConflictRemainsAfterSecondExpiration() {
+
+        prepareBooking();
+
+        stubRecoveryExpiration();
+
+        when(findAvailableSlots.executeForWrite(
+                tenantId,
+                professionalId,
+                requestedDate,
+                75,
+                0,
+                0,
+                15,
+                bookingId
+        )).thenReturn(List.of());
+
+        BookingConflictException exception = assertThrows(
+                BookingConflictException.class,
+                this::executeReschedule
+        );
+
+        assertEquals(
+                "O novo horário não está disponível.",
+                exception.getMessage()
+        );
+
+        InOrder order = inOrder(
+                expireProfessionalPendingBookings,
+                findAvailableSlots
+        );
+
+        verifyExpirationInOrder(order);
+
+        verifyAvailabilityInOrder(order);
+
+        verifyExpirationInOrder(order);
+
+        verifyAvailabilityInOrder(order);
+
+        order.verifyNoMoreInteractions();
+
+        verifyRecoveryInvocationCounts();
+
+        assertNoScheduleWritten();
+    }
+
+    @Test
+    void shouldNotRetryScheduleUpdateWhenPersistenceFailsAfterRecovery() {
+
+        Booking current = prepareBooking();
+
+        prepareScheduleUpdate(current);
+
+        stubRecoveryExpiration();
+
+        stubRecoveryAvailability();
+
+        when(repository.updateScheduleIfCurrent(
+                tenantId,
+                bookingId,
+                BookingStatus.PENDING_CONFIRMATION,
+                previousStart,
+                previousUpdatedAt,
+                EXPECTED_SCHEDULE_REVISION,
+                requestedStart,
+                newEnd,
+                requestedStart,
+                newEnd,
+                clock.instant()
+        )).thenThrow(new BookingConflictException(
+                "Conflito durante a atualização da agenda."
+        ));
+
+        BookingConflictException exception = assertThrows(
+                BookingConflictException.class,
+                this::executeReschedule
+        );
+
+        assertEquals(
+                "Conflito durante a atualização da agenda.",
+                exception.getMessage()
+        );
+
+        verifyRecoveryInvocationCounts();
+
+        verifyScheduleUpdate();
+
+        verifyNoInteractions(
+                historyUseCase,
+                overrideAuditUseCase
         );
     }
 
+    @Test
+    void shouldNotExecuteSecondCleanupWhenFirstCleanupReleasesDestination() {
+
+        Booking current = prepareBooking();
+
+        prepareScheduleUpdate(current);
+
+        prepareHistory(current);
+
+        when(expireProfessionalPendingBookings.execute(
+                tenantId,
+                professionalId,
+                requestedStart,
+                newEnd
+        )).thenReturn(1);
+
+        prepareAvailableSlot();
+
+        stubScheduleUpdate(true);
+
+        Booking result = executeReschedule();
+
+        assertRescheduledBooking(result);
+
+        verify(expireProfessionalPendingBookings, times(1))
+                .execute(
+                        tenantId,
+                        professionalId,
+                        requestedStart,
+                        newEnd
+                );
+
+        verify(findAvailableSlots, times(1))
+                .executeForWrite(
+                        tenantId,
+                        professionalId,
+                        requestedDate,
+                        75,
+                        0,
+                        0,
+                        15,
+                        bookingId
+                );
+
+        verifyScheduleUpdate();
+
+        verifyRescheduleHistory();
+    }
+
+    // =========================================================
+    // PREPARAÇÃO DOS CENÁRIOS
+    // =========================================================
+
     private Booking executeReschedule() {
+
         return useCase.execute(
                 tenantId,
                 bookingId,
                 requestedStart,
                 changedBy,
-                "Cliente solicitou reagendamento"
+                REASON
         );
     }
 
     private Booking prepareBooking() {
 
         Booking current = mock(Booking.class);
+
         Booking updated = mock(Booking.class);
 
-        when(repository.findById(tenantId, bookingId))
-                .thenReturn(Optional.of(current));
+        when(repository.findById(
+                tenantId,
+                bookingId
+        )).thenReturn(Optional.of(current));
 
-        when(bookingPolicyRepository.findByTenantId(tenantId))
-                .thenReturn(Optional.of(BookingPolicy.defaults()));
+        when(bookingPolicyRepository.findByTenantId(
+                tenantId
+        )).thenReturn(
+                Optional.of(BookingPolicy.defaults())
+        );
 
         when(current.start())
                 .thenReturn(previousStart);
@@ -376,7 +624,7 @@ class RescheduleBookingUseCaseTest {
                 .thenReturn(75);
 
         when(timezonePort.timezone(tenantId))
-                .thenReturn(ZoneId.of("America/Sao_Paulo"));
+                .thenReturn(ZONE);
 
         when(updated.occupiedStart())
                 .thenReturn(requestedStart);
@@ -395,10 +643,9 @@ class RescheduleBookingUseCaseTest {
         );
 
         when(current.status())
-                .thenReturn(BookingStatus.PENDING_CONFIRMATION);
-
-        when(current.start())
-                .thenReturn(previousStart);
+                .thenReturn(
+                        BookingStatus.PENDING_CONFIRMATION
+                );
 
         when(current.updatedAt())
                 .thenReturn(previousUpdatedAt);
@@ -419,25 +666,241 @@ class RescheduleBookingUseCaseTest {
                 .thenReturn(previousEnd);
     }
 
+    private AvailableSlot availableSlot() {
+
+        return new AvailableSlot(
+                requestedStart.atZone(ZONE)
+                        .toOffsetDateTime(),
+                newEnd.atZone(ZONE)
+                        .toOffsetDateTime()
+        );
+    }
+
     private void prepareAvailableSlot() {
 
-        AvailableSlot slot = mock(AvailableSlot.class);
+        when(findAvailableSlots.executeForWrite(
+                tenantId,
+                professionalId,
+                requestedDate,
+                75,
+                0,
+                0,
+                15,
+                bookingId
+        )).thenReturn(
+                List.of(availableSlot())
+        );
+    }
 
-        when(slot.start()).thenReturn(
-                requestedStart.atZone(
-                        ZoneId.of("America/Sao_Paulo")
-                ).toOffsetDateTime()
+    private void stubRecoveryExpiration() {
+
+        when(expireProfessionalPendingBookings.execute(
+                tenantId,
+                professionalId,
+                requestedStart,
+                newEnd
+        )).thenReturn(0, 1);
+    }
+
+    private void stubRecoveryAvailability() {
+
+        when(findAvailableSlots.executeForWrite(
+                tenantId,
+                professionalId,
+                requestedDate,
+                75,
+                0,
+                0,
+                15,
+                bookingId
+        ))
+                .thenReturn(List.of())
+                .thenReturn(List.of(availableSlot()));
+    }
+
+    private void stubScheduleUpdate(boolean result) {
+
+        when(repository.updateScheduleIfCurrent(
+                tenantId,
+                bookingId,
+                BookingStatus.PENDING_CONFIRMATION,
+                previousStart,
+                previousUpdatedAt,
+                EXPECTED_SCHEDULE_REVISION,
+                requestedStart,
+                newEnd,
+                requestedStart,
+                newEnd,
+                clock.instant()
+        )).thenReturn(result);
+    }
+
+    // =========================================================
+    // VERIFICAÇÕES
+    // =========================================================
+
+    private void assertRescheduledBooking(Booking result) {
+
+        assertNotNull(result);
+
+        assertEquals(
+                requestedStart,
+                result.start()
         );
 
-        when(findAvailableSlots.execute(
-                eq(tenantId),
-                eq(professionalId),
-                any(),
-                eq(75),
-                eq(0),
-                eq(0),
-                eq(15),
-                eq(bookingId)
-        )).thenReturn(List.of(slot));
+        assertEquals(
+                newEnd,
+                result.end()
+        );
+
+        assertEquals(
+                requestedStart,
+                result.occupiedStart()
+        );
+
+        assertEquals(
+                newEnd,
+                result.occupiedEnd()
+        );
+    }
+
+    private void verifyExpirationInOrder(InOrder order) {
+
+        order.verify(
+                expireProfessionalPendingBookings,
+                calls(1)
+        ).execute(
+                tenantId,
+                professionalId,
+                requestedStart,
+                newEnd
+        );
+    }
+
+    private void verifyAvailabilityInOrder(InOrder order) {
+
+        order.verify(
+                findAvailableSlots,
+                calls(1)
+        ).executeForWrite(
+                tenantId,
+                professionalId,
+                requestedDate,
+                75,
+                0,
+                0,
+                15,
+                bookingId
+        );
+    }
+
+    private void verifyScheduleUpdateInOrder(InOrder order) {
+
+        order.verify(repository)
+                .updateScheduleIfCurrent(
+                        tenantId,
+                        bookingId,
+                        BookingStatus.PENDING_CONFIRMATION,
+                        previousStart,
+                        previousUpdatedAt,
+                        EXPECTED_SCHEDULE_REVISION,
+                        requestedStart,
+                        newEnd,
+                        requestedStart,
+                        newEnd,
+                        clock.instant()
+                );
+    }
+
+    private void verifyHistoryInOrder(InOrder order) {
+
+        order.verify(historyUseCase).execute(
+                tenantId,
+                bookingId,
+                previousStart,
+                previousEnd,
+                requestedStart,
+                newEnd,
+                changedBy,
+                REASON
+        );
+    }
+
+    private void verifyScheduleUpdate() {
+
+        verify(repository, times(1))
+                .updateScheduleIfCurrent(
+                        tenantId,
+                        bookingId,
+                        BookingStatus.PENDING_CONFIRMATION,
+                        previousStart,
+                        previousUpdatedAt,
+                        EXPECTED_SCHEDULE_REVISION,
+                        requestedStart,
+                        newEnd,
+                        requestedStart,
+                        newEnd,
+                        clock.instant()
+                );
+    }
+
+    private void verifyRescheduleHistory() {
+
+        verify(historyUseCase, times(1)).execute(
+                tenantId,
+                bookingId,
+                previousStart,
+                previousEnd,
+                requestedStart,
+                newEnd,
+                changedBy,
+                REASON
+        );
+    }
+
+    private void verifyRecoveryInvocationCounts() {
+
+        verify(expireProfessionalPendingBookings, times(2))
+                .execute(
+                        tenantId,
+                        professionalId,
+                        requestedStart,
+                        newEnd
+                );
+
+        verify(findAvailableSlots, times(2))
+                .executeForWrite(
+                        tenantId,
+                        professionalId,
+                        requestedDate,
+                        75,
+                        0,
+                        0,
+                        15,
+                        bookingId
+                );
+    }
+
+    private void assertNoScheduleWritten() {
+
+        verify(repository, never())
+                .updateScheduleIfCurrent(
+                        any(),
+                        any(),
+                        any(),
+                        any(),
+                        any(),
+                        anyLong(),
+                        any(),
+                        any(),
+                        any(),
+                        any(),
+                        any()
+                );
+
+        verifyNoInteractions(
+                historyUseCase,
+                overrideAuditUseCase
+        );
     }
 }

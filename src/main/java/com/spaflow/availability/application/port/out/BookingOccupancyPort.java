@@ -22,4 +22,12 @@ public interface BookingOccupancyPort {
             Instant to,
             UUID excludedBookingId
     );
+
+    List<OccupiedInterval> findPhysicalOccupiedIntervals(
+            UUID tenantId,
+            UUID professionalId,
+            Instant from,
+            Instant to,
+            UUID excludedBookingId
+    );
 }

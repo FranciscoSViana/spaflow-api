@@ -98,23 +98,69 @@ public class BookingRescheduleService {
                 .atZone(zone)
                 .toLocalDate();
 
-        // 4. Utilizar as condições originalmente contratadas.
-        List<AvailableSlot> slots = findAvailableSlots.execute(
-                tenantId,
-                current.professionalId(),
-                localDate,
-                current.durationMinutesSnapshot(),
-                current.bufferBeforeMinutesSnapshot(),
-                current.bufferAfterMinutesSnapshot(),
-                SLOT_STEP_MINUTES,
-                bookingId
-        );
+        // 4. Consultar disponibilidade física utilizando
+        // as condições originalmente contratadas.
+        List<AvailableSlot> slots =
+                findAvailableSlots.executeForWrite(
+                        tenantId,
+                        current.professionalId(),
+                        localDate,
+                        current.durationMinutesSnapshot(),
+                        current.bufferBeforeMinutesSnapshot(),
+                        current.bufferAfterMinutesSnapshot(),
+                        SLOT_STEP_MINUTES,
+                        bookingId
+                );
 
         boolean available = slots.stream().anyMatch(
                 slot -> slot.start()
                         .toInstant()
                         .equals(requestedStart)
         );
+
+        /*
+         * Recuperação controlada da janela residual de expiração.
+         *
+         * Uma reserva pendente pode vencer após a primeira
+         * expiração direcionada.
+         *
+         * Quando o horário estiver fisicamente indisponível,
+         * executar uma segunda expiração direcionada.
+         *
+         * Reconsultar a disponibilidade independentemente
+         * da quantidade de reservas expiradas, pois outra
+         * transação pode ter liberado o intervalo.
+         *
+         * O próprio agendamento continua excluído
+         * da consulta de ocupação física.
+         *
+         * Preservar a transação existente e não executar
+         * retry da atualização do agendamento.
+         */
+        if (!available) {
+
+            expirationUseCase.execute(
+                    tenantId,
+                    current.professionalId(),
+                    updated.occupiedStart(),
+                    updated.occupiedEnd()
+            );
+
+            available = findAvailableSlots.executeForWrite(
+                    tenantId,
+                    current.professionalId(),
+                    localDate,
+                    current.durationMinutesSnapshot(),
+                    current.bufferBeforeMinutesSnapshot(),
+                    current.bufferAfterMinutesSnapshot(),
+                    SLOT_STEP_MINUTES,
+                    bookingId
+            ).stream().anyMatch(
+                    slot -> slot.start()
+                            .toInstant()
+                            .equals(requestedStart)
+            );
+        }
 
         if (!available) {
 

@@ -1,0 +1,6162 @@
+﻿================================================================================
+ARQUIVO: src\main\java\com\spaflow\availability\application\usecase\FindAvailableSlotsUseCase.java
+================================================================================
+package com.spaflow.availability.application.usecase;
+
+import com.spaflow.availability.application.port.out.AvailabilityRepositoryPort;
+import com.spaflow.availability.application.port.out.BookingOccupancyPort;
+import com.spaflow.availability.application.port.out.TenantTimezonePort;
+import com.spaflow.availability.domain.model.AvailableSlot;
+import com.spaflow.availability.domain.model.OccupiedInterval;
+import com.spaflow.availability.domain.model.TimeBlock;
+import com.spaflow.availability.domain.model.WeeklyHours;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.*;
+import java.util.*;
+
+@Service
+public class FindAvailableSlotsUseCase {
+
+    private static final int MAX_DAYS_AHEAD = 90;
+
+    private final AvailabilityRepositoryPort repository;
+    private final TenantTimezonePort timezonePort;
+    private final Clock clock;
+    private final BookingOccupancyPort bookingOccupancyPort;
+
+    public FindAvailableSlotsUseCase(
+            AvailabilityRepositoryPort repository,
+            TenantTimezonePort timezonePort,
+            Clock clock,
+            BookingOccupancyPort bookingOccupancyPort
+    ) {
+        this.repository = repository;
+        this.timezonePort = timezonePort;
+        this.clock = clock;
+        this.bookingOccupancyPort = bookingOccupancyPort;
+    }
+
+    @Transactional(readOnly = true)
+    public List<AvailableSlot> execute(
+            UUID tenantId,
+            UUID professionalId,
+            LocalDate date,
+            int durationMinutes,
+            int bufferBeforeMinutes,
+            int bufferAfterMinutes,
+            int stepMinutes,
+            UUID excludedBookingId
+    ) {
+
+        return findSlots(
+                tenantId,
+                professionalId,
+                date,
+                durationMinutes,
+                bufferBeforeMinutes,
+                bufferAfterMinutes,
+                stepMinutes,
+                excludedBookingId,
+                false
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public List<AvailableSlot> execute(
+            UUID tenantId,
+            UUID professionalId,
+            LocalDate date,
+            int durationMinutes,
+            int bufferBeforeMinutes,
+            int bufferAfterMinutes,
+            int stepMinutes
+    ) {
+
+        return findSlots(
+                tenantId,
+                professionalId,
+                date,
+                durationMinutes,
+                bufferBeforeMinutes,
+                bufferAfterMinutes,
+                stepMinutes,
+                null,
+                false
+        );
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<AvailableSlot> executeForWrite(
+            UUID tenantId,
+            UUID professionalId,
+            LocalDate date,
+            int durationMinutes,
+            int bufferBeforeMinutes,
+            int bufferAfterMinutes,
+            int stepMinutes,
+            UUID excludedBookingId
+    ) {
+
+        return findSlots(
+                tenantId,
+                professionalId,
+                date,
+                durationMinutes,
+                bufferBeforeMinutes,
+                bufferAfterMinutes,
+                stepMinutes,
+                excludedBookingId,
+                true
+        );
+    }
+
+    private List<AvailableSlot> findSlots(
+            UUID tenantId,
+            UUID professionalId,
+            LocalDate date,
+            int durationMinutes,
+            int bufferBeforeMinutes,
+            int bufferAfterMinutes,
+            int stepMinutes,
+            UUID excludedBookingId,
+            boolean physical
+    ) {
+
+        validateParameters(
+                tenantId,
+                professionalId,
+                date,
+                durationMinutes,
+                bufferBeforeMinutes,
+                bufferAfterMinutes,
+                stepMinutes
+        );
+
+        if (!repository.professionalBelongsToTenant(
+                tenantId,
+                professionalId
+        )) {
+            throw new IllegalArgumentException(
+                    "Profissional não pertence ao tenant."
+            );
+        }
+
+        ZoneId zone = timezonePort.timezone(tenantId);
+
+        LocalDate today = LocalDate.now(clock.withZone(zone));
+
+        if (date.isBefore(today)
+                || date.isAfter(today.plusDays(MAX_DAYS_AHEAD))) {
+
+            throw new IllegalArgumentException(
+                    "Data fora do período permitido de consulta."
+            );
+        }
+
+        List<WeeklyHours> spaHours = repository.hours(
+                tenantId,
+                null,
+                date.getDayOfWeek()
+        );
+
+        List<WeeklyHours> professionalHours = repository.hours(
+                tenantId,
+                professionalId,
+                date.getDayOfWeek()
+        );
+
+        if (spaHours.isEmpty() || professionalHours.isEmpty()) {
+            return List.of();
+        }
+
+        Instant dayStart = date.atStartOfDay(zone).toInstant();
+
+        Instant dayEnd = date.plusDays(1)
+                .atStartOfDay(zone)
+                .toInstant();
+
+        List<OccupiedInterval> occupiedIntervals;
+
+        if (physical) {
+
+            occupiedIntervals =
+                    bookingOccupancyPort.findPhysicalOccupiedIntervals(
+                            tenantId,
+                            professionalId,
+                            dayStart,
+                            dayEnd,
+                            excludedBookingId
+                    );
+
+        } else if (excludedBookingId == null) {
+
+            occupiedIntervals =
+                    bookingOccupancyPort.findOccupiedIntervals(
+                            tenantId,
+                            professionalId,
+                            dayStart,
+                            dayEnd
+                    );
+
+        } else {
+
+            occupiedIntervals =
+                    bookingOccupancyPort.findOccupiedIntervalsExcluding(
+                            tenantId,
+                            professionalId,
+                            dayStart,
+                            dayEnd,
+                            excludedBookingId
+                    );
+        }
+
+        List<TimeBlock> blocks = repository.blocks(
+                tenantId,
+                professionalId,
+                dayStart,
+                dayEnd
+        );
+
+        List<AvailableSlot> availableSlots = new ArrayList<>();
+
+        Set<Instant> processedStarts = new HashSet<>();
+
+        Instant now = clock.instant();
+
+        for (WeeklyHours spa : spaHours) {
+
+            for (WeeklyHours professional : professionalHours) {
+
+                LocalTime opening = max(
+                        spa.start(),
+                        professional.start()
+                );
+
+                LocalTime closing = min(
+                        spa.end(),
+                        professional.end()
+                );
+
+                if (!opening.isBefore(closing)) {
+                    continue;
+                }
+
+                LocalDateTime windowStart = date.atTime(opening);
+                LocalDateTime windowEnd = date.atTime(closing);
+
+                if (zone.getRules()
+                        .getValidOffsets(windowStart).size() != 1
+                        || zone.getRules()
+                        .getValidOffsets(windowEnd).size() != 1) {
+                    continue;
+                }
+
+                Instant windowStartInstant = windowStart
+                        .atZone(zone)
+                        .toInstant();
+
+                Instant windowEndInstant = windowEnd
+                        .atZone(zone)
+                        .toInstant();
+
+                LocalDateTime earliestServiceStart =
+                        windowStart.plusMinutes(
+                                bufferBeforeMinutes
+                        );
+
+                // Alinhar o início do atendimento à grade.
+                LocalDateTime firstCandidate = alignToSlotGrid(
+                        earliestServiceStart,
+                        stepMinutes
+                );
+
+                for (
+                        LocalDateTime candidate = firstCandidate;
+                        candidate.isBefore(windowEnd);
+                        candidate = candidate.plusMinutes(stepMinutes)
+                ) {
+
+                    // Evitar horários inexistentes ou ambíguos
+                    // em transições de fuso horário.
+                    if (zone.getRules()
+                            .getValidOffsets(candidate).size() != 1) {
+                        continue;
+                    }
+
+                    Instant serviceStartInstant = candidate
+                            .atZone(zone)
+                            .toInstant();
+
+                    Instant serviceEndInstant = serviceStartInstant
+                            .plusSeconds(durationMinutes * 60L);
+
+                    Instant occupiedStartInstant = serviceStartInstant
+                            .minusSeconds(bufferBeforeMinutes * 60L);
+
+                    Instant occupiedEndInstant = serviceEndInstant
+                            .plusSeconds(bufferAfterMinutes * 60L);
+
+                    if (occupiedStartInstant.isBefore(
+                            windowStartInstant
+                    ) || occupiedEndInstant.isAfter(
+                            windowEndInstant
+                    )) {
+                        continue;
+                    }
+
+                    // Não permitir que a preparação do
+                    // atendimento comece no passado.
+                    if (!occupiedStartInstant.isAfter(now)) {
+                        continue;
+                    }
+
+                    boolean blocked = blocks.stream().anyMatch(
+                            block ->
+                                    occupiedStartInstant.isBefore(
+                                            block.end()
+                                    )
+                                            && block.start().isBefore(
+                                            occupiedEndInstant
+                                    )
+                    );
+
+                    if (blocked) {
+                        continue;
+                    }
+
+                    boolean bookingConflict = hasBookingConflict(
+                            occupiedIntervals,
+                            occupiedStartInstant,
+                            occupiedEndInstant
+                    );
+
+                    if (bookingConflict) {
+                        continue;
+                    }
+
+                    // Evitar slots duplicados quando existirem
+                    // múltiplas janelas de funcionamento.
+                    if (!processedStarts.add(serviceStartInstant)) {
+                        continue;
+                    }
+
+                    availableSlots.add(
+                            new AvailableSlot(
+                                    serviceStartInstant
+                                            .atZone(zone)
+                                            .toOffsetDateTime(),
+                                    serviceEndInstant
+                                            .atZone(zone)
+                                            .toOffsetDateTime()
+                            )
+                    );
+                }
+            }
+        }
+
+        availableSlots.sort(
+                Comparator.comparing(AvailableSlot::start)
+        );
+
+        return List.copyOf(availableSlots);
+    }
+
+    private boolean hasBookingConflict(
+            List<OccupiedInterval> occupiedIntervals,
+            Instant candidateOccupiedStart,
+            Instant candidateOccupiedEnd
+    ) {
+
+        return occupiedIntervals.stream()
+                .anyMatch(interval -> interval.overlaps(
+                        candidateOccupiedStart,
+                        candidateOccupiedEnd
+                ));
+    }
+
+    private void validateParameters(
+            UUID tenantId,
+            UUID professionalId,
+            LocalDate date,
+            int durationMinutes,
+            int bufferBeforeMinutes,
+            int bufferAfterMinutes,
+            int stepMinutes
+    ) {
+
+        Objects.requireNonNull(
+                tenantId,
+                "Tenant é obrigatório."
+        );
+
+        Objects.requireNonNull(
+                professionalId,
+                "Profissional é obrigatório."
+        );
+
+        Objects.requireNonNull(
+                date,
+                "Data é obrigatória."
+        );
+
+        if (durationMinutes < 5 || durationMinutes > 480) {
+            throw new IllegalArgumentException(
+                    "Duração deve estar entre 5 e 480 minutos."
+            );
+        }
+
+        if (bufferBeforeMinutes < 0
+                || bufferBeforeMinutes > 240) {
+            throw new IllegalArgumentException(
+                    "Buffer anterior inválido."
+            );
+        }
+
+        if (bufferAfterMinutes < 0
+                || bufferAfterMinutes > 240) {
+            throw new IllegalArgumentException(
+                    "Buffer posterior inválido."
+            );
+        }
+
+        if (stepMinutes < 5 || stepMinutes > 120) {
+            throw new IllegalArgumentException(
+                    "Intervalo entre slots inválido."
+            );
+        }
+    }
+
+    private LocalTime max(
+            LocalTime first,
+            LocalTime second
+    ) {
+        return first.isAfter(second) ? first : second;
+    }
+
+    private LocalTime min(
+            LocalTime first,
+            LocalTime second
+    ) {
+        return first.isBefore(second) ? first : second;
+    }
+
+    private LocalDateTime alignToSlotGrid(
+            LocalDateTime candidate,
+            int stepMinutes
+    ) {
+
+        LocalDateTime dayStart = candidate
+                .toLocalDate()
+                .atStartOfDay();
+
+        long elapsedNanos = Duration.between(
+                dayStart,
+                candidate
+        ).toNanos();
+
+        long stepNanos = Duration.ofMinutes(
+                stepMinutes
+        ).toNanos();
+
+        long remainder = elapsedNanos % stepNanos;
+
+        if (remainder == 0) {
+            return candidate;
+        }
+
+        return candidate.plusNanos(
+                stepNanos - remainder
+        );
+    }
+}
+
+
+================================================================================
+ARQUIVO: src\main\java\com\spaflow\booking\adapter\out\persistence\JdbcBookingExpirationRepositoryAdapter.java
+================================================================================
+package com.spaflow.booking.adapter.out.persistence;
+
+import com.spaflow.booking.application.port.out.BookingExpirationRepositoryPort;
+import com.spaflow.booking.application.port.out.ExpiredBookingCandidate;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
+@Repository
+public class JdbcBookingExpirationRepositoryAdapter implements BookingExpirationRepositoryPort {
+
+    private final JdbcTemplate jdbc;
+
+    public JdbcBookingExpirationRepositoryAdapter(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<ExpiredBookingCandidate> findDueForUpdate(
+            Instant now,
+            int limit
+    ) {
+        if (limit < 1 || limit > 500) {
+            throw new IllegalArgumentException(
+                    "O tamanho do lote deve estar entre 1 e 500."
+            );
+        }
+
+        return jdbc.query(
+                """
+                        SELECT tenant_id, id
+                          FROM appointments
+                         WHERE status = 'PENDING_CONFIRMATION'
+                           AND expires_at <= ?
+                         ORDER BY expires_at ASC, id ASC
+                         LIMIT ?
+                         FOR UPDATE SKIP LOCKED
+                        """,
+                (rs, rowNum) -> new ExpiredBookingCandidate(
+                        rs.getObject("tenant_id", UUID.class),
+                        rs.getObject("id", UUID.class)
+                ),
+                Timestamp.from(now),
+                limit
+        );
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean expireIfDue(
+            UUID tenantId,
+            UUID bookingId,
+            Instant now
+    ) {
+        int updatedRows = jdbc.update(
+                """
+                        UPDATE appointments
+                           SET status = 'EXPIRED',
+                               updated_at = clock_timestamp()
+                         WHERE tenant_id = ?
+                           AND id = ?
+                           AND status = 'PENDING_CONFIRMATION'
+                           AND expires_at <= clock_timestamp()
+                        """,
+                tenantId,
+                bookingId
+        );
+
+        return updatedRows == 1;
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<ExpiredBookingCandidate> findDueForProfessionalForUpdate(
+            UUID tenantId,
+            UUID professionalId,
+            Instant now,
+            int limit
+    ) {
+        Objects.requireNonNull(tenantId);
+        Objects.requireNonNull(professionalId);
+        Objects.requireNonNull(now);
+
+        if (limit < 1 || limit > 500) {
+            throw new IllegalArgumentException(
+                    "O tamanho do lote deve estar entre 1 e 500."
+            );
+        }
+
+        return jdbc.query(
+                """
+                        SELECT tenant_id, id
+                          FROM appointments
+                         WHERE tenant_id = ?
+                           AND professional_id = ?
+                           AND status = 'PENDING_CONFIRMATION'
+                           AND expires_at <= clock_timestamp()
+                         ORDER BY expires_at ASC, id ASC
+                         LIMIT ?
+                         FOR UPDATE SKIP LOCKED
+                        """,
+                (rs, rowNum) -> new ExpiredBookingCandidate(
+                        rs.getObject("tenant_id", UUID.class),
+                        rs.getObject("id", UUID.class)
+                ),
+                tenantId,
+                professionalId,
+                limit
+        );
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<ExpiredBookingCandidate> findDueOverlappingForUpdate(
+            UUID tenantId,
+            UUID professionalId,
+            Instant occupiedStart,
+            Instant occupiedEnd
+    ) {
+
+        Objects.requireNonNull(tenantId);
+        Objects.requireNonNull(professionalId);
+        Objects.requireNonNull(occupiedStart);
+        Objects.requireNonNull(occupiedEnd);
+
+        if (!occupiedStart.isBefore(occupiedEnd)) {
+
+            throw new IllegalArgumentException(
+                    "Intervalo de ocupação inválido."
+            );
+        }
+
+        return jdbc.query(
+                """
+                        SELECT tenant_id, id
+                          FROM appointments
+                         WHERE tenant_id = ?
+                           AND professional_id = ?
+                           AND status = 'PENDING_CONFIRMATION'
+                           AND expires_at <= clock_timestamp()
+                           AND occupied_start_at < ?
+                           AND occupied_end_at > ?
+                         ORDER BY expires_at ASC, id ASC
+                         FOR UPDATE
+                        """,
+                (rs, rowNum) -> new ExpiredBookingCandidate(
+                        rs.getObject("tenant_id", UUID.class),
+                        rs.getObject("id", UUID.class)
+                ),
+                tenantId,
+                professionalId,
+                Timestamp.from(occupiedEnd),
+                Timestamp.from(occupiedStart)
+        );
+    }
+}
+
+
+================================================================================
+ARQUIVO: src\main\java\com\spaflow\booking\adapter\out\persistence\JdbcBookingRepositoryAdapter.java
+================================================================================
+package com.spaflow.booking.adapter.out.persistence;
+
+import com.spaflow.booking.application.port.out.BookingRepositoryPort;
+import com.spaflow.booking.application.port.out.ServiceSnapshot;
+import com.spaflow.booking.domain.exception.BookingConflictException;
+import com.spaflow.booking.domain.model.Booking;
+import com.spaflow.booking.domain.model.BookingStatus;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+@Repository
+public class JdbcBookingRepositoryAdapter implements BookingRepositoryPort {
+
+    private final JdbcTemplate jdbc;
+
+    public JdbcBookingRepositoryAdapter(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    public Booking save(Booking booking) {
+        try {
+            jdbc.update(
+                    """
+                            INSERT INTO appointments (
+                                 id,
+                                 tenant_id,
+                                 customer_id,
+                                 professional_id,
+                                 service_id,
+                                 start_at,
+                                 end_at,
+                                 occupied_start_at,
+                                 occupied_end_at,
+                                 status,
+                                 service_name_snapshot,
+                                 duration_minutes_snapshot,
+                                 buffer_before_minutes_snapshot,
+                                 buffer_after_minutes_snapshot,
+                                 price_snapshot,
+                                 customer_message,
+                                 expires_at,
+                                 created_at,
+                                 updated_at,
+                                 schedule_revision
+                             )
+                             VALUES (
+                                 ?, ?, ?, ?, ?,
+                                 ?, ?, ?, ?, ?,
+                                 ?, ?, ?, ?, ?,
+                                 ?, ?, ?, ?, ?
+                             )
+                            """,
+                    booking.id(),
+                    booking.tenantId(),
+                    booking.customerId(),
+                    booking.professionalId(),
+                    booking.serviceId(),
+                    Timestamp.from(booking.start()),
+                    Timestamp.from(booking.end()),
+                    Timestamp.from(booking.occupiedStart()),
+                    Timestamp.from(booking.occupiedEnd()),
+                    booking.status().name(),
+                    booking.serviceNameSnapshot(),
+                    booking.durationMinutesSnapshot(),
+                    booking.bufferBeforeMinutesSnapshot(),
+                    booking.bufferAfterMinutesSnapshot(),
+                    booking.priceSnapshot(),
+                    booking.customerMessage(),
+                    booking.expiresAt() == null
+                            ? null
+                            : Timestamp.from(booking.expiresAt()),
+                    Timestamp.from(booking.createdAt()),
+                    Timestamp.from(booking.updatedAt()),
+                    booking.scheduleRevision()
+            );
+
+            return booking;
+
+        } catch (DataIntegrityViolationException exception) {
+            if (hasSqlState(exception, "23P01")) {
+                throw new BookingConflictException(
+                        "O profissional já possui um agendamento nesse intervalo.",
+                        exception
+                );
+            }
+
+            throw exception;
+        }
+    }
+
+    @Override
+    public Optional<Booking> findById(
+            UUID tenantId,
+            UUID bookingId
+    ) {
+        return jdbc.query(
+                """
+                        SELECT *
+                        FROM appointments
+                        WHERE tenant_id = ?
+                          AND id = ?
+                        """,
+                this::mapBooking,
+                tenantId,
+                bookingId
+        ).stream().findFirst();
+    }
+
+    @Override
+    public boolean customerExists(
+            UUID tenantId,
+            UUID customerId
+    ) {
+        Boolean exists = jdbc.queryForObject(
+                """
+                        SELECT EXISTS (
+                            SELECT 1
+                            FROM customers
+                            WHERE tenant_id = ?
+                              AND id = ?
+                        )
+                        """,
+                Boolean.class,
+                tenantId,
+                customerId
+        );
+
+        return Boolean.TRUE.equals(exists);
+    }
+
+    @Override
+    public Optional<ServiceSnapshot> findServiceSnapshot(
+            UUID tenantId,
+            UUID professionalId,
+            UUID serviceId
+    ) {
+        return jdbc.query(
+                """
+                        SELECT
+                            s.id,
+                            s.name,
+                        
+                            COALESCE(
+                                ps.custom_duration_minutes,
+                                s.duration_minutes
+                            ) AS duration_minutes,
+                        
+                            s.buffer_before_minutes,
+                            s.buffer_after_minutes,
+                        
+                            COALESCE(
+                                ps.custom_price,
+                                s.price
+                            ) AS price
+                        
+                        FROM spa_services s
+                        
+                        INNER JOIN professional_services ps
+                            ON ps.tenant_id = s.tenant_id
+                           AND ps.service_id = s.id
+                        
+                        INNER JOIN professionals p
+                            ON p.tenant_id = ps.tenant_id
+                           AND p.id = ps.professional_id
+                        
+                        WHERE s.tenant_id = ?
+                          AND s.id = ?
+                          AND p.id = ?
+                          AND s.status = 'ACTIVE'
+                          AND p.status = 'ACTIVE'
+                        """,
+                (rs, rowNum) -> new ServiceSnapshot(
+                        rs.getObject("id", UUID.class),
+                        rs.getString("name"),
+                        rs.getInt("duration_minutes"),
+                        rs.getInt("buffer_before_minutes"),
+                        rs.getInt("buffer_after_minutes"),
+                        rs.getBigDecimal("price")
+                ),
+                tenantId,
+                serviceId,
+                professionalId
+        ).stream().findFirst();
+    }
+
+    @Override
+    public List<Booking> findAll(
+            UUID tenantId,
+            UUID customerId,
+            UUID professionalId,
+            BookingStatus status,
+            Instant from,
+            Instant to
+    ) {
+        StringBuilder sql = new StringBuilder("""
+                SELECT *
+                FROM appointments
+                WHERE tenant_id = ?
+                """);
+
+        List<Object> params = new ArrayList<>();
+        params.add(tenantId);
+
+        if (customerId != null) {
+            sql.append(" AND customer_id = ?");
+            params.add(customerId);
+        }
+
+        if (professionalId != null) {
+            sql.append(" AND professional_id = ?");
+            params.add(professionalId);
+        }
+
+        if (status != null) {
+            sql.append(" AND status = ?");
+            params.add(status.name());
+        }
+
+        if (from != null) {
+            sql.append(" AND end_at > ?");
+            params.add(Timestamp.from(from));
+        }
+
+        if (to != null) {
+            sql.append(" AND start_at < ?");
+            params.add(Timestamp.from(to));
+        }
+
+        sql.append(" ORDER BY start_at ASC, id ASC");
+
+        return jdbc.query(
+                sql.toString(),
+                this::mapBooking,
+                params.toArray()
+        );
+    }
+
+    @Override
+    public boolean updateStatusIfCurrent(
+            UUID tenantId,
+            UUID bookingId,
+            BookingStatus expectedStatus,
+            BookingStatus newStatus,
+            Instant updatedAt
+    ) {
+        int updatedRows = jdbc.update(
+                """
+                        UPDATE appointments
+                           SET status = ?,
+                               updated_at = ?
+                         WHERE tenant_id = ?
+                           AND id = ?
+                           AND status = ?
+                        """,
+                newStatus.name(),
+                Timestamp.from(updatedAt),
+                tenantId,
+                bookingId,
+                expectedStatus.name()
+        );
+
+        return updatedRows == 1;
+    }
+
+    @Override
+    public boolean updateScheduleIfCurrent(
+            UUID tenantId,
+            UUID bookingId,
+            BookingStatus expectedStatus,
+            Instant expectedStart,
+            Instant expectedUpdatedAt,
+            long expectedScheduleRevision,
+            Instant newStart,
+            Instant newEnd,
+            Instant newOccupiedStart,
+            Instant newOccupiedEnd,
+            Instant updatedAt
+    ) {
+
+        if (expectedScheduleRevision < 0) {
+            throw new IllegalArgumentException(
+                    "A revisão esperada não pode ser negativa."
+            );
+        }
+
+        try {
+
+            int updatedRows = jdbc.update(
+                    """
+                            UPDATE appointments
+                               SET start_at = ?,
+                                   end_at = ?,
+                                   occupied_start_at = ?,
+                                   occupied_end_at = ?,
+                                   updated_at = ?,
+                                   schedule_revision = schedule_revision + 1
+                             WHERE tenant_id = ?
+                               AND id = ?
+                               AND status = ?
+                               AND start_at = ?
+                               AND updated_at = ?
+                               AND schedule_revision = ?
+                               AND (
+                                   status <> 'PENDING_CONFIRMATION'
+                                   OR expires_at > clock_timestamp()
+                               )
+                            """,
+                    Timestamp.from(newStart),
+                    Timestamp.from(newEnd),
+                    Timestamp.from(newOccupiedStart),
+                    Timestamp.from(newOccupiedEnd),
+                    Timestamp.from(updatedAt),
+                    tenantId,
+                    bookingId,
+                    expectedStatus.name(),
+                    Timestamp.from(expectedStart),
+                    Timestamp.from(expectedUpdatedAt),
+                    expectedScheduleRevision
+            );
+
+            return updatedRows == 1;
+
+        } catch (DataIntegrityViolationException exception) {
+
+            if (hasSqlState(exception, "23P01")) {
+
+                throw new BookingConflictException(
+                        "O profissional já possui um agendamento nesse intervalo.",
+                        exception
+                );
+            }
+
+            throw exception;
+        }
+    }
+
+    @Override
+    public boolean confirmPendingIfNotExpired(
+            UUID tenantId,
+            UUID bookingId,
+            Instant now
+    ) {
+        int updated = jdbc.update(
+                """
+                        UPDATE appointments
+                           SET status = 'CONFIRMED',
+                               updated_at = clock_timestamp()
+                         WHERE tenant_id = ?
+                           AND id = ?
+                           AND status = 'PENDING_CONFIRMATION'
+                           AND expires_at > clock_timestamp()
+                           AND start_at > clock_timestamp()
+                        """,
+                tenantId,
+                bookingId
+        );
+
+        return updated == 1;
+    }
+
+    @Override
+    public boolean cancelIfAllowed(
+            UUID tenantId,
+            UUID bookingId,
+            BookingStatus expectedStatus
+    ) {
+
+        if (!expectedStatus.canCancel()) {
+            throw new IllegalArgumentException(
+                    "Status inválido para cancelamento."
+            );
+        }
+
+        int updated = jdbc.update(
+                """
+                        UPDATE appointments
+                           SET status = 'CANCELLED',
+                               updated_at = clock_timestamp()
+                         WHERE tenant_id = ?
+                           AND id = ?
+                           AND status = ?
+                           AND start_at > clock_timestamp()
+                           AND (
+                                status <> 'PENDING_CONFIRMATION'
+                                OR expires_at > clock_timestamp()
+                           )
+                        """,
+                tenantId,
+                bookingId,
+                expectedStatus.name()
+        );
+
+        return updated == 1;
+    }
+
+    @Override
+    public boolean updateStatusIfCurrentAndTimeReached(
+            UUID tenantId,
+            UUID bookingId,
+            BookingStatus expectedStatus,
+            BookingStatus newStatus,
+            Instant allowedAt
+    ) {
+        if (expectedStatus != BookingStatus.CONFIRMED
+                || (newStatus != BookingStatus.COMPLETED
+                && newStatus != BookingStatus.NO_SHOW)) {
+            throw new IllegalArgumentException(
+                    "Transição de finalização não permitida."
+            );
+        }
+
+        int updated = jdbc.update(
+                """
+                        UPDATE appointments
+                           SET status = ?,
+                               updated_at = clock_timestamp()
+                         WHERE tenant_id = ?
+                           AND id = ?
+                           AND status = ?
+                           AND (
+                               (
+                                   ? = 'COMPLETED'
+                                   AND end_at <= clock_timestamp()
+                               )
+                               OR
+                               (
+                                   ? = 'NO_SHOW'
+                                   AND start_at + INTERVAL '15 minutes'
+                                       <= clock_timestamp()
+                               )
+                           )
+                        """,
+                newStatus.name(),
+                tenantId,
+                bookingId,
+                expectedStatus.name(),
+                newStatus.name(),
+                newStatus.name()
+        );
+
+        return updated == 1;
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<Booking> findByIdForUpdate(
+            UUID tenantId,
+            UUID bookingId
+    ) {
+
+        return jdbc.query(
+                """
+                        SELECT *
+                        FROM appointments
+                        WHERE tenant_id = ?
+                          AND id = ?
+                        FOR UPDATE
+                        """,
+                this::mapBooking,
+                tenantId,
+                bookingId
+        ).stream().findFirst();
+    }
+
+    private Booking mapBooking(
+            ResultSet rs,
+            int rowNum
+    ) throws SQLException {
+
+        Timestamp expiresAt = rs.getTimestamp("expires_at");
+
+        return new Booking(
+                rs.getObject("id", UUID.class),
+                rs.getObject("tenant_id", UUID.class),
+                rs.getObject("customer_id", UUID.class),
+                rs.getObject("professional_id", UUID.class),
+                rs.getObject("service_id", UUID.class),
+                rs.getTimestamp("start_at").toInstant(),
+                rs.getTimestamp("end_at").toInstant(),
+                rs.getTimestamp("occupied_start_at").toInstant(),
+                rs.getTimestamp("occupied_end_at").toInstant(),
+                BookingStatus.valueOf(rs.getString("status")),
+                rs.getString("service_name_snapshot"),
+                rs.getInt("duration_minutes_snapshot"),
+                rs.getInt("buffer_before_minutes_snapshot"),
+                rs.getInt("buffer_after_minutes_snapshot"),
+                rs.getBigDecimal("price_snapshot"),
+                rs.getString("customer_message"),
+                expiresAt == null ? null : expiresAt.toInstant(),
+                rs.getTimestamp("created_at").toInstant(),
+                rs.getTimestamp("updated_at").toInstant(),
+                rs.getLong("schedule_revision")
+        );
+    }
+
+    private boolean hasSqlState(
+            Throwable throwable,
+            String expectedState
+    ) {
+        Throwable current = throwable;
+
+        while (current != null) {
+            if (current instanceof SQLException sqlException
+                    && expectedState.equals(
+                    sqlException.getSQLState()
+            )) {
+                return true;
+            }
+
+            current = current.getCause();
+        }
+
+        return false;
+    }
+}
+
+
+================================================================================
+ARQUIVO: src\main\java\com\spaflow\booking\application\port\out\BookingExpirationRepositoryPort.java
+================================================================================
+package com.spaflow.booking.application.port.out;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+public interface BookingExpirationRepositoryPort {
+
+    List<ExpiredBookingCandidate> findDueForUpdate(
+            Instant now,
+            int limit
+    );
+
+    boolean expireIfDue(
+            UUID tenantId,
+            UUID bookingId,
+            Instant now
+    );
+
+    List<ExpiredBookingCandidate> findDueForProfessionalForUpdate(
+            UUID tenantId,
+            UUID professionalId,
+            Instant now,
+            int limit
+    );
+
+    List<ExpiredBookingCandidate> findDueOverlappingForUpdate(
+            UUID tenantId,
+            UUID professionalId,
+            Instant occupiedStart,
+            Instant occupiedEnd
+    );
+}
+
+
+================================================================================
+ARQUIVO: src\main\java\com\spaflow\booking\application\port\out\BookingRepositoryPort.java
+================================================================================
+package com.spaflow.booking.application.port.out;
+
+import com.spaflow.booking.domain.model.Booking;
+import com.spaflow.booking.domain.model.BookingStatus;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+public interface BookingRepositoryPort {
+
+    Booking save(Booking booking);
+
+    Optional<Booking> findById(UUID tenantId, UUID bookingId);
+
+    boolean customerExists(UUID tenantId, UUID customerId);
+
+    Optional<ServiceSnapshot> findServiceSnapshot(
+            UUID tenantId,
+            UUID professionalId,
+            UUID serviceId
+    );
+
+    List<Booking> findAll(
+            UUID tenantId,
+            UUID customerId,
+            UUID professionalId,
+            BookingStatus status,
+            Instant from,
+            Instant to
+    );
+
+    boolean updateStatusIfCurrent(
+            UUID tenantId,
+            UUID bookingId,
+            BookingStatus expectedStatus,
+            BookingStatus newStatus,
+            Instant updatedAt
+    );
+
+    boolean updateScheduleIfCurrent(
+            UUID tenantId,
+            UUID bookingId,
+            BookingStatus expectedStatus,
+            Instant expectedStart,
+            Instant expectedUpdatedAt,
+            long expectedScheduleRevision,
+            Instant newStart,
+            Instant newEnd,
+            Instant newOccupiedStart,
+            Instant newOccupiedEnd,
+            Instant updatedAt
+    );
+
+    boolean confirmPendingIfNotExpired(
+            UUID tenantId,
+            UUID bookingId,
+            Instant now
+    );
+
+    boolean cancelIfAllowed(
+            UUID tenantId,
+            UUID bookingId,
+            BookingStatus expectedStatus
+    );
+
+    boolean updateStatusIfCurrentAndTimeReached(
+            UUID tenantId,
+            UUID bookingId,
+            BookingStatus expectedStatus,
+            BookingStatus newStatus,
+            Instant allowedAt
+    );
+
+    Optional<Booking> findByIdForUpdate(
+            UUID tenantId,
+            UUID bookingId
+    );
+}
+
+
+================================================================================
+ARQUIVO: src\main\java\com\spaflow\booking\application\service\BookingRescheduleService.java
+================================================================================
+package com.spaflow.booking.application.service;
+
+import com.spaflow.availability.application.port.out.TenantTimezonePort;
+import com.spaflow.availability.application.usecase.FindAvailableSlotsUseCase;
+import com.spaflow.availability.domain.model.AvailableSlot;
+import com.spaflow.booking.application.port.out.BookingRepositoryPort;
+import com.spaflow.booking.application.usecase.ExpireProfessionalPendingBookingsUseCase;
+import com.spaflow.booking.application.usecase.RecordBookingRescheduleHistoryUseCase;
+import com.spaflow.booking.domain.exception.BookingConflictException;
+import com.spaflow.booking.domain.model.Booking;
+import com.spaflow.booking.domain.model.BookingActor;
+import com.spaflow.booking.domain.model.BookingActorType;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
+@Service
+public class BookingRescheduleService {
+
+    private static final int SLOT_STEP_MINUTES = 15;
+
+    private final BookingRepositoryPort repository;
+
+    private final FindAvailableSlotsUseCase findAvailableSlots;
+
+    private final TenantTimezonePort timezonePort;
+
+    private final RecordBookingRescheduleHistoryUseCase historyUseCase;
+
+    private final ExpireProfessionalPendingBookingsUseCase expirationUseCase;
+
+    public BookingRescheduleService(
+            BookingRepositoryPort repository,
+            FindAvailableSlotsUseCase findAvailableSlots,
+            TenantTimezonePort timezonePort,
+            RecordBookingRescheduleHistoryUseCase historyUseCase,
+            ExpireProfessionalPendingBookingsUseCase expirationUseCase
+    ) {
+
+        this.repository = repository;
+        this.findAvailableSlots = findAvailableSlots;
+        this.timezonePort = timezonePort;
+        this.historyUseCase = historyUseCase;
+        this.expirationUseCase = expirationUseCase;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Booking execute(
+            UUID tenantId,
+            UUID bookingId,
+            Booking current,
+            Instant requestedStart,
+            Instant now,
+            BookingActor actor,
+            String reason
+    ) {
+
+        Objects.requireNonNull(tenantId);
+        Objects.requireNonNull(bookingId);
+        Objects.requireNonNull(current);
+        Objects.requireNonNull(requestedStart);
+        Objects.requireNonNull(now);
+        Objects.requireNonNull(actor);
+
+        if (reason != null && reason.length() > 500) {
+
+            throw new IllegalArgumentException(
+                    "O motivo deve possuir até 500 caracteres."
+            );
+        }
+
+        // 1. Construir o novo estado do agendamento.
+        Booking updated = current.reschedule(
+                requestedStart,
+                now
+        );
+
+        // 2. Liberar reservas expiradas que possam
+        // ocupar o novo intervalo solicitado.
+        expirationUseCase.execute(
+                tenantId,
+                current.professionalId(),
+                updated.occupiedStart(),
+                updated.occupiedEnd()
+        );
+
+        // 3. Identificar a data no fuso do estabelecimento.
+        ZoneId zone = timezonePort.timezone(tenantId);
+
+        LocalDate localDate = requestedStart
+                .atZone(zone)
+                .toLocalDate();
+
+        // 4. Consultar disponibilidade física utilizando
+        // as condições originalmente contratadas.
+        List<AvailableSlot> slots =
+                findAvailableSlots.executeForWrite(
+                        tenantId,
+                        current.professionalId(),
+                        localDate,
+                        current.durationMinutesSnapshot(),
+                        current.bufferBeforeMinutesSnapshot(),
+                        current.bufferAfterMinutesSnapshot(),
+                        SLOT_STEP_MINUTES,
+                        bookingId
+                );
+
+        boolean available = slots.stream().anyMatch(
+                slot -> slot.start()
+                        .toInstant()
+                        .equals(requestedStart)
+        );
+
+        /*
+         * Recuperação controlada da janela residual de expiração.
+         *
+         * Uma reserva pendente pode vencer após a primeira
+         * expiração direcionada.
+         *
+         * Executar uma segunda expiração somente quando
+         * o horário estiver fisicamente indisponível.
+         *
+         * Reconsultar a disponibilidade somente quando
+         * algum agendamento for efetivamente expirado.
+         *
+         * O próprio agendamento continua excluído
+         * da consulta de ocupação física.
+         */
+        if (!available && expirationUseCase.execute(
+                tenantId,
+                current.professionalId(),
+                updated.occupiedStart(),
+                updated.occupiedEnd()
+        ) > 0) {
+
+            available = findAvailableSlots.executeForWrite(
+                    tenantId,
+                    current.professionalId(),
+                    localDate,
+                    current.durationMinutesSnapshot(),
+                    current.bufferBeforeMinutesSnapshot(),
+                    current.bufferAfterMinutesSnapshot(),
+                    SLOT_STEP_MINUTES,
+                    bookingId
+            ).stream().anyMatch(
+                    slot -> slot.start()
+                            .toInstant()
+                            .equals(requestedStart)
+            );
+        }
+
+        if (!available) {
+
+            throw new BookingConflictException(
+                    "O novo horário não está disponível."
+            );
+        }
+
+        // 5. Atualização condicional com controle de concorrência.
+        boolean changed = repository.updateScheduleIfCurrent(
+                tenantId,
+                bookingId,
+                current.status(),
+                current.start(),
+                current.updatedAt(),
+                current.scheduleRevision(),
+                updated.start(),
+                updated.end(),
+                updated.occupiedStart(),
+                updated.occupiedEnd(),
+                now
+        );
+
+        if (!changed) {
+
+            throw new BookingConflictException(
+                    "O agendamento foi alterado por outra operação. "
+                            + "Consulte os dados atualizados e tente novamente."
+            );
+        }
+
+        // 6. Registrar o histórico na mesma transação.
+        if (actor.type() == BookingActorType.ADMIN_USER) {
+
+            historyUseCase.execute(
+                    tenantId,
+                    bookingId,
+                    current.start(),
+                    current.end(),
+                    updated.start(),
+                    updated.end(),
+                    actor.userId(),
+                    reason
+            );
+
+        } else {
+
+            historyUseCase.executeWithActor(
+                    tenantId,
+                    bookingId,
+                    current.start(),
+                    current.end(),
+                    updated.start(),
+                    updated.end(),
+                    actor,
+                    reason
+            );
+        }
+
+        return updated;
+    }
+}
+
+
+================================================================================
+ARQUIVO: src\main\java\com\spaflow\booking\application\usecase\CreateBookingUseCase.java
+================================================================================
+package com.spaflow.booking.application.usecase;
+
+import com.spaflow.availability.application.port.out.TenantTimezonePort;
+import com.spaflow.availability.application.usecase.FindAvailableSlotsUseCase;
+import com.spaflow.availability.domain.model.AvailableSlot;
+import com.spaflow.booking.application.model.BookingPolicyOverride;
+import com.spaflow.booking.application.port.out.BookingPolicyRepositoryPort;
+import com.spaflow.booking.application.port.out.BookingRepositoryPort;
+import com.spaflow.booking.application.port.out.ServiceSnapshot;
+import com.spaflow.booking.domain.exception.BookingConflictException;
+import com.spaflow.booking.domain.model.Booking;
+import com.spaflow.booking.domain.model.BookingPolicy;
+import com.spaflow.booking.domain.model.BookingStatus;
+import com.spaflow.booking.domain.service.BookingPolicyValidator;
+import com.spaflow.shared.application.port.out.ScheduleLockPort;
+import com.spaflow.tenant.application.port.out.TenantSettingsRepositoryPort;
+import com.spaflow.tenant.domain.model.TenantSettings;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
+@Service
+public class CreateBookingUseCase {
+
+    private static final int SLOT_STEP_MINUTES = 15;
+
+    private static final int DEFAULT_PENDING_TTL_MINUTES = 30;
+
+    private final TenantSettingsRepositoryPort tenantSettingsRepository;
+    private final BookingRepositoryPort repository;
+    private final FindAvailableSlotsUseCase findAvailableSlots;
+    private final TenantTimezonePort timezonePort;
+    private final Clock clock;
+    private final RecordBookingStatusHistoryUseCase historyUseCase;
+
+    private final ExpireProfessionalPendingBookingsUseCase expireProfessionalPendingBookings;
+
+    private final BookingPolicyRepositoryPort bookingPolicyRepository;
+
+    private final RecordBookingPolicyOverrideAuditUseCase overrideAuditUseCase;
+
+    private final ScheduleLockPort scheduleLock;
+
+    public CreateBookingUseCase(
+            TenantSettingsRepositoryPort tenantSettingsRepository,
+            BookingRepositoryPort repository,
+            FindAvailableSlotsUseCase findAvailableSlots,
+            TenantTimezonePort timezonePort,
+            Clock clock,
+            RecordBookingStatusHistoryUseCase historyUseCase,
+            ExpireProfessionalPendingBookingsUseCase
+                    expireProfessionalPendingBookings,
+            BookingPolicyRepositoryPort bookingPolicyRepository,
+            RecordBookingPolicyOverrideAuditUseCase overrideAuditUseCase,
+            ScheduleLockPort scheduleLock
+    ) {
+
+        this.tenantSettingsRepository = tenantSettingsRepository;
+        this.repository = repository;
+        this.findAvailableSlots = findAvailableSlots;
+        this.timezonePort = timezonePort;
+        this.clock = clock;
+        this.historyUseCase = historyUseCase;
+
+        this.expireProfessionalPendingBookings =
+                expireProfessionalPendingBookings;
+
+        this.bookingPolicyRepository = bookingPolicyRepository;
+        this.overrideAuditUseCase = overrideAuditUseCase;
+        this.scheduleLock = scheduleLock;
+    }
+
+    @Transactional
+    public Booking execute(
+            UUID tenantId,
+            UUID customerId,
+            UUID professionalId,
+            UUID serviceId,
+            Instant requestedStart,
+            String customerMessage,
+            UUID changedBy
+    ) {
+
+        return execute(
+                tenantId,
+                customerId,
+                professionalId,
+                serviceId,
+                requestedStart,
+                customerMessage,
+                changedBy,
+                BookingPolicyOverride.none()
+        );
+    }
+
+    @Transactional
+    public Booking execute(
+            UUID tenantId,
+            UUID customerId,
+            UUID professionalId,
+            UUID serviceId,
+            Instant requestedStart,
+            String customerMessage,
+            UUID changedBy,
+            BookingPolicyOverride override
+    ) {
+
+        Objects.requireNonNull(
+                tenantId,
+                "Tenant obrigatório."
+        );
+
+        Objects.requireNonNull(
+                customerId,
+                "Cliente obrigatório."
+        );
+
+        Objects.requireNonNull(
+                professionalId,
+                "Profissional obrigatório."
+        );
+
+        Objects.requireNonNull(
+                serviceId,
+                "Serviço obrigatório."
+        );
+
+        Objects.requireNonNull(
+                requestedStart,
+                "Data de início obrigatória."
+        );
+
+        Objects.requireNonNull(
+                override,
+                "Exceção administrativa obrigatória."
+        );
+
+        // Serializar operações que modificam a agenda.
+        scheduleLock.acquire(tenantId);
+
+        // 1. Validar horário solicitado.
+        Instant now = clock.instant();
+
+        if (!requestedStart.isAfter(now)) {
+
+            throw new IllegalArgumentException(
+                    "Não é permitido agendar horários passados."
+            );
+        }
+
+        BookingPolicy policy = bookingPolicyRepository
+                .findByTenantId(tenantId)
+                .orElseGet(BookingPolicy::defaults);
+
+        BookingPolicyValidator.validateBookingAdvance(
+                policy,
+                requestedStart,
+                now,
+                override.shouldBypassAdvanceRules()
+        );
+
+        // 2. Validar cliente no tenant.
+        if (!repository.customerExists(
+                tenantId,
+                customerId
+        )) {
+
+            throw new IllegalArgumentException(
+                    "Cliente não encontrado neste estabelecimento."
+            );
+        }
+
+        // 3. Buscar serviço e validar profissional.
+        ServiceSnapshot service = repository.findServiceSnapshot(
+                tenantId,
+                professionalId,
+                serviceId
+        ).orElseThrow(() -> new IllegalArgumentException(
+                "Serviço indisponível para o profissional informado."
+        ));
+
+        if (service.durationMinutes() <= 0
+                || service.durationMinutes() > 480) {
+
+            throw new IllegalArgumentException(
+                    "Duração do serviço inválida ou superior a 480 minutos."
+            );
+        }
+
+        if (service.bufferBeforeMinutes() < 0
+                || service.bufferAfterMinutes() < 0) {
+
+            throw new IllegalArgumentException(
+                    "Os intervalos de preparação não podem ser negativos."
+            );
+        }
+
+        // 4. Calcular os intervalos antes de consultar disponibilidade.
+        Instant serviceEnd = requestedStart.plusSeconds(
+                Math.multiplyExact(
+                        service.durationMinutes(),
+                        60L
+                )
+        );
+
+        Instant occupiedStart = requestedStart.minusSeconds(
+                Math.multiplyExact(
+                        service.bufferBeforeMinutes(),
+                        60L
+                )
+        );
+
+        Instant occupiedEnd = serviceEnd.plusSeconds(
+                Math.multiplyExact(
+                        service.bufferAfterMinutes(),
+                        60L
+                )
+        );
+
+        // 5. Resolver timezone e data local do tenant.
+        ZoneId zone = timezonePort.timezone(tenantId);
+
+        LocalDate localDate = requestedStart
+                .atZone(zone)
+                .toLocalDate();
+
+        // 6. Expirar reservas vencidas que ocupam o intervalo.
+        // Executado na mesma transação da criação.
+        expireProfessionalPendingBookings.execute(
+                tenantId,
+                professionalId,
+                occupiedStart,
+                occupiedEnd
+        );
+
+        // 7. Consultar disponibilidade física.
+        List<AvailableSlot> slots =
+                findAvailableSlots.executeForWrite(
+                        tenantId,
+                        professionalId,
+                        localDate,
+                        service.durationMinutes(),
+                        service.bufferBeforeMinutes(),
+                        service.bufferAfterMinutes(),
+                        SLOT_STEP_MINUTES,
+                        null
+                );
+
+        boolean available = slots.stream().anyMatch(
+                slot -> slot.start()
+                        .toInstant()
+                        .equals(requestedStart)
+        );
+
+        /*
+         * Recuperação controlada da janela residual de expiração.
+         *
+         * Uma reserva pode vencer entre a primeira expiração
+         * direcionada e a consulta de disponibilidade física.
+         *
+         * Nesse caso, executar uma segunda expiração direcionada.
+         * Reavaliar a disponibilidade somente quando algum
+         * agendamento for efetivamente expirado.
+         *
+         * Não executar retry de persistência nem abrir
+         * uma nova transação.
+         */
+        if (!available && expireProfessionalPendingBookings.execute(
+                tenantId,
+                professionalId,
+                occupiedStart,
+                occupiedEnd
+        ) > 0) {
+
+            available = findAvailableSlots.executeForWrite(
+                    tenantId,
+                    professionalId,
+                    localDate,
+                    service.durationMinutes(),
+                    service.bufferBeforeMinutes(),
+                    service.bufferAfterMinutes(),
+                    SLOT_STEP_MINUTES,
+                    null
+            ).stream().anyMatch(
+                    slot -> slot.start()
+                            .toInstant()
+                            .equals(requestedStart)
+            );
+        }
+
+        if (!available) {
+
+            throw new BookingConflictException(
+                    "O horário solicitado não está disponível."
+            );
+        }
+
+        // 8. Consultar TTL de confirmação configurado.
+        int pendingTtlMinutes = tenantSettingsRepository
+                .findByTenantId(tenantId)
+                .map(TenantSettings::pendingTtlMinutes)
+                .orElse(DEFAULT_PENDING_TTL_MINUTES);
+
+        if (pendingTtlMinutes < 5
+                || pendingTtlMinutes > 1440) {
+
+            throw new IllegalStateException(
+                    "TTL de confirmação inválido para o estabelecimento."
+            );
+        }
+
+        // 9. Calcular vencimento da confirmação.
+        Instant createdAt = clock.instant();
+
+        Instant expiresAt = createdAt.plus(
+                pendingTtlMinutes,
+                ChronoUnit.MINUTES
+        );
+
+        // 10. Construir agendamento.
+        Booking booking = new Booking(
+                UUID.randomUUID(),
+                tenantId,
+                customerId,
+                professionalId,
+                serviceId,
+                requestedStart,
+                serviceEnd,
+                occupiedStart,
+                occupiedEnd,
+                BookingStatus.PENDING_CONFIRMATION,
+                service.name(),
+                service.durationMinutes(),
+                service.bufferBeforeMinutes(),
+                service.bufferAfterMinutes(),
+                service.price(),
+                customerMessage,
+                expiresAt,
+                createdAt,
+                createdAt
+        );
+
+        // 11. Persistir agendamento.
+        Booking saved = repository.save(booking);
+
+        // 12. Registrar histórico de criação.
+        historyUseCase.execute(
+                tenantId,
+                booking.id(),
+                null,
+                BookingStatus.PENDING_CONFIRMATION,
+                changedBy,
+                null
+        );
+
+        // 13. Registrar eventual exceção administrativa.
+        overrideAuditUseCase.execute(
+                tenantId,
+                saved.id(),
+                changedBy,
+                "CREATE",
+                override
+        );
+
+        return saved;
+    }
+}
+
+
+================================================================================
+ARQUIVO: src\main\java\com\spaflow\booking\application\usecase\ExpirePendingBookingsUseCase.java
+================================================================================
+package com.spaflow.booking.application.usecase;
+
+import com.spaflow.booking.application.port.out.BookingExpirationRepositoryPort;
+import com.spaflow.booking.application.port.out.ExpiredBookingCandidate;
+import com.spaflow.booking.domain.model.BookingStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+
+@Service
+public class ExpirePendingBookingsUseCase {
+
+    private static final int MAX_BATCH_SIZE = 500;
+
+    private final BookingExpirationRepositoryPort repository;
+    private final RecordBookingStatusHistoryUseCase historyUseCase;
+    private final Clock clock;
+
+    public ExpirePendingBookingsUseCase(
+            BookingExpirationRepositoryPort repository,
+            RecordBookingStatusHistoryUseCase historyUseCase,
+            Clock clock
+    ) {
+        this.repository = repository;
+        this.historyUseCase = historyUseCase;
+        this.clock = clock;
+    }
+
+    @Transactional
+    public int execute(int batchSize) {
+
+        if (batchSize < 1 || batchSize > MAX_BATCH_SIZE) {
+            throw new IllegalArgumentException(
+                    "O tamanho do lote deve estar entre 1 e 500."
+            );
+        }
+
+        Instant now = clock.instant();
+
+        List<ExpiredBookingCandidate> candidates =
+                repository.findDueForUpdate(now, batchSize);
+
+        int expiredCount = 0;
+
+        for (ExpiredBookingCandidate candidate : candidates) {
+
+            boolean expired = repository.expireIfDue(
+                    candidate.tenantId(),
+                    candidate.bookingId(),
+                    now
+            );
+
+            if (!expired) {
+                continue;
+            }
+
+            historyUseCase.execute(
+                    candidate.tenantId(),
+                    candidate.bookingId(),
+                    BookingStatus.PENDING_CONFIRMATION,
+                    BookingStatus.EXPIRED,
+                    null,
+                    "Prazo de confirmação expirado automaticamente."
+            );
+
+            expiredCount++;
+        }
+
+        return expiredCount;
+    }
+}
+
+
+================================================================================
+ARQUIVO: src\main\java\com\spaflow\booking\application\usecase\ExpireProfessionalPendingBookingsUseCase.java
+================================================================================
+package com.spaflow.booking.application.usecase;
+
+import com.spaflow.booking.application.port.out.BookingExpirationRepositoryPort;
+import com.spaflow.booking.application.port.out.ExpiredBookingCandidate;
+import com.spaflow.booking.domain.model.BookingStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
+@Service
+public class ExpireProfessionalPendingBookingsUseCase {
+
+    private static final int BATCH_SIZE = 500;
+
+    private final BookingExpirationRepositoryPort repository;
+    private final RecordBookingStatusHistoryUseCase historyUseCase;
+    private final Clock clock;
+
+    public ExpireProfessionalPendingBookingsUseCase(
+            BookingExpirationRepositoryPort repository,
+            RecordBookingStatusHistoryUseCase historyUseCase,
+            Clock clock
+    ) {
+        this.repository = repository;
+        this.historyUseCase = historyUseCase;
+        this.clock = clock;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int execute(
+            UUID tenantId,
+            UUID professionalId,
+            Instant occupiedStart,
+            Instant occupiedEnd
+    ) {
+        Objects.requireNonNull(tenantId);
+        Objects.requireNonNull(professionalId);
+        Objects.requireNonNull(occupiedStart);
+        Objects.requireNonNull(occupiedEnd);
+
+        if (!occupiedStart.isBefore(occupiedEnd)) {
+            throw new IllegalArgumentException(
+                    "Intervalo de ocupação inválido."
+            );
+        }
+
+        Instant now = clock.instant();
+
+        List<ExpiredBookingCandidate> candidates =
+                repository.findDueOverlappingForUpdate(
+                        tenantId,
+                        professionalId,
+                        occupiedStart,
+                        occupiedEnd
+                );
+
+        int expiredCount = 0;
+
+        for (ExpiredBookingCandidate candidate : candidates) {
+
+            boolean updated = repository.expireIfDue(
+                    candidate.tenantId(),
+                    candidate.bookingId(),
+                    now
+            );
+
+            if (!updated) {
+                continue;
+            }
+
+            historyUseCase.execute(
+                    candidate.tenantId(),
+                    candidate.bookingId(),
+                    BookingStatus.PENDING_CONFIRMATION,
+                    BookingStatus.EXPIRED,
+                    null,
+                    "Prazo de confirmação expirado automaticamente."
+            );
+
+            expiredCount++;
+        }
+
+        return expiredCount;
+    }
+}
+
+
+================================================================================
+ARQUIVO: src\main\java\com\spaflow\booking\application\usecase\RecordBookingRescheduleHistoryUseCase.java
+================================================================================
+package com.spaflow.booking.application.usecase;
+
+import com.spaflow.booking.application.port.out
+        .BookingRescheduleHistoryRepositoryPort;
+import com.spaflow.booking.domain.model.BookingActor;
+import com.spaflow.booking.domain.model.BookingRescheduleHistory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Objects;
+import java.util.UUID;
+
+@Service
+public class RecordBookingRescheduleHistoryUseCase {
+
+    private final BookingRescheduleHistoryRepositoryPort repository;
+
+    private final Clock clock;
+
+    public RecordBookingRescheduleHistoryUseCase(
+            BookingRescheduleHistoryRepositoryPort repository,
+            Clock clock
+    ) {
+
+        this.repository = repository;
+        this.clock = clock;
+    }
+
+    /**
+     * Mantém compatibilidade com o fluxo administrativo.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void execute(
+            UUID tenantId,
+            UUID bookingId,
+            Instant previousStartAt,
+            Instant previousEndAt,
+            Instant newStartAt,
+            Instant newEndAt,
+            UUID changedBy,
+            String reason
+    ) {
+
+        executeWithActor(
+                tenantId,
+                bookingId,
+                previousStartAt,
+                previousEndAt,
+                newStartAt,
+                newEndAt,
+                BookingActor.legacy(changedBy),
+                reason
+        );
+    }
+
+    /**
+     * Registra o reagendamento com identificação
+     * explícita do responsável.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void executeWithActor(
+            UUID tenantId,
+            UUID bookingId,
+            Instant previousStartAt,
+            Instant previousEndAt,
+            Instant newStartAt,
+            Instant newEndAt,
+            BookingActor actor,
+            String reason
+    ) {
+
+        Objects.requireNonNull(
+                actor,
+                "Ator obrigatório."
+        );
+
+        BookingRescheduleHistory history =
+                new BookingRescheduleHistory(
+                        UUID.randomUUID(),
+                        tenantId,
+                        bookingId,
+                        previousStartAt,
+                        previousEndAt,
+                        newStartAt,
+                        newEndAt,
+                        actor.userId(),
+                        reason,
+                        clock.instant(),
+                        actor.type(),
+                        actor.customerId()
+                );
+
+        repository.save(history);
+    }
+}
+
+
+================================================================================
+ARQUIVO: src\main\java\com\spaflow\booking\application\usecase\RecordBookingStatusHistoryUseCase.java
+================================================================================
+package com.spaflow.booking.application.usecase;
+
+import com.spaflow.booking.application.port.out.BookingHistoryRepositoryPort;
+import com.spaflow.booking.domain.model.BookingActor;
+import com.spaflow.booking.domain.model.BookingStatus;
+import com.spaflow.booking.domain.model.BookingStatusHistory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.util.UUID;
+
+@Service
+public class RecordBookingStatusHistoryUseCase {
+
+    private final BookingHistoryRepositoryPort repository;
+    private final Clock clock;
+
+    public RecordBookingStatusHistoryUseCase(
+            BookingHistoryRepositoryPort repository,
+            Clock clock
+    ) {
+        this.repository = repository;
+        this.clock = clock;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void execute(
+            UUID tenantId,
+            UUID bookingId,
+            BookingStatus previousStatus,
+            BookingStatus newStatus,
+            UUID changedBy,
+            String reason
+    ) {
+        BookingStatusHistory history = new BookingStatusHistory(
+                UUID.randomUUID(),
+                tenantId,
+                bookingId,
+                previousStatus,
+                newStatus,
+                changedBy,
+                reason,
+                clock.instant()
+        );
+
+        repository.save(history);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void executeWithActor(
+            UUID tenantId,
+            UUID bookingId,
+            BookingStatus previousStatus,
+            BookingStatus newStatus,
+            BookingActor actor,
+            String reason
+    ) {
+
+        BookingStatusHistory history =
+                new BookingStatusHistory(
+                        UUID.randomUUID(),
+                        tenantId,
+                        bookingId,
+                        previousStatus,
+                        newStatus,
+                        actor.userId(),
+                        reason,
+                        clock.instant(),
+                        actor.type(),
+                        actor.customerId()
+                );
+
+        repository.save(history);
+    }
+}
+
+
+================================================================================
+ARQUIVO: src\main\java\com\spaflow\booking\application\usecase\RescheduleBookingUseCase.java
+================================================================================
+package com.spaflow.booking.application.usecase;
+
+import com.spaflow.booking.application.model.BookingPolicyOverride;
+import com.spaflow.booking.application.port.out.BookingPolicyRepositoryPort;
+import com.spaflow.booking.application.port.out.BookingRepositoryPort;
+import com.spaflow.booking.application.service.BookingRescheduleService;
+import com.spaflow.booking.domain.exception.BookingConflictException;
+import com.spaflow.booking.domain.exception.BookingNotFoundException;
+import com.spaflow.booking.domain.model.Booking;
+import com.spaflow.booking.domain.model.BookingActor;
+import com.spaflow.booking.domain.model.BookingPolicy;
+import com.spaflow.booking.domain.service.BookingPolicyValidator;
+import com.spaflow.shared.application.port.out.ScheduleLockPort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Objects;
+import java.util.UUID;
+
+@Service
+public class RescheduleBookingUseCase {
+
+    private final BookingRepositoryPort repository;
+
+    private final BookingPolicyRepositoryPort bookingPolicyRepository;
+
+    private final BookingRescheduleService rescheduleService;
+
+    private final RecordBookingPolicyOverrideAuditUseCase overrideAuditUseCase;
+
+    private final Clock clock;
+
+    private final ScheduleLockPort scheduleLock;
+
+    public RescheduleBookingUseCase(
+            BookingRepositoryPort repository,
+            BookingPolicyRepositoryPort bookingPolicyRepository,
+            BookingRescheduleService rescheduleService,
+            RecordBookingPolicyOverrideAuditUseCase overrideAuditUseCase,
+            Clock clock, ScheduleLockPort scheduleLock
+    ) {
+
+        this.repository = repository;
+        this.bookingPolicyRepository = bookingPolicyRepository;
+        this.rescheduleService = rescheduleService;
+        this.overrideAuditUseCase = overrideAuditUseCase;
+        this.clock = clock;
+        this.scheduleLock = scheduleLock;
+    }
+
+    @Transactional
+    public Booking execute(
+            UUID tenantId,
+            UUID bookingId,
+            Instant requestedStart,
+            UUID changedBy,
+            String reason
+    ) {
+
+        return execute(
+                tenantId,
+                bookingId,
+                requestedStart,
+                changedBy,
+                reason,
+                BookingPolicyOverride.none()
+        );
+    }
+
+    @Transactional
+    public Booking execute(
+            UUID tenantId,
+            UUID bookingId,
+            Instant requestedStart,
+            UUID changedBy,
+            String reason,
+            BookingPolicyOverride override
+    ) {
+
+        Objects.requireNonNull(
+                tenantId,
+                "Tenant obrigatório."
+        );
+
+        Objects.requireNonNull(
+                bookingId,
+                "Agendamento obrigatório."
+        );
+
+        Objects.requireNonNull(
+                requestedStart,
+                "Novo horário obrigatório."
+        );
+
+        Objects.requireNonNull(
+                changedBy,
+                "Usuário obrigatório."
+        );
+
+        Objects.requireNonNull(
+                override,
+                "Política de exceção obrigatória."
+        );
+
+        if (reason != null && reason.length() > 500) {
+
+            throw new IllegalArgumentException(
+                    "O motivo deve possuir até 500 caracteres."
+            );
+        }
+
+        // 1. Capturar o estado observado pela solicitação.
+// Não utilizar FOR UPDATE nesta primeira leitura.
+        Booking observed = repository.findById(
+                tenantId,
+                bookingId
+        ).orElseThrow(
+                BookingNotFoundException::new
+        );
+
+        // 2. Serializar as alterações da agenda.
+        scheduleLock.acquire(tenantId);
+
+        // 3. Consultar novamente o estado persistido.
+        Booking current = repository.findById(
+                tenantId,
+                bookingId
+        ).orElseThrow(
+                BookingNotFoundException::new
+        );
+
+        // 4. Rejeitar alterações concorrentes.
+        validateUnchangedBooking(observed, current);
+
+        // 5. Capturar o horário após a espera pelo lock.
+        Instant now = clock.instant();
+
+        // 2. Recuperar a política do estabelecimento.
+        BookingPolicy policy = bookingPolicyRepository
+                .findByTenantId(tenantId)
+                .orElseGet(BookingPolicy::defaults);
+
+        // 3. Validar as regras administrativas.
+        BookingPolicyValidator.validateReschedule(
+                policy,
+                current.start(),
+                requestedStart,
+                now,
+                override.shouldBypassAdvanceRules()
+        );
+
+        // 4. Executar a operação compartilhada.
+        Booking updated = rescheduleService.execute(
+                tenantId,
+                bookingId,
+                current,
+                requestedStart,
+                now,
+                BookingActor.admin(changedBy),
+                reason
+        );
+
+        // 5. Auditar eventual exceção administrativa.
+        overrideAuditUseCase.execute(
+                tenantId,
+                bookingId,
+                changedBy,
+                "RESCHEDULE",
+                override
+        );
+
+        return updated;
+    }
+
+    private void validateUnchangedBooking(
+            Booking observed,
+            Booking current
+    ) {
+
+        boolean changed =
+                observed.scheduleRevision()
+                        != current.scheduleRevision()
+
+                        || observed.status()
+                        != current.status()
+
+                        || !Objects.equals(
+                        observed.start(),
+                        current.start()
+                )
+
+                        || !Objects.equals(
+                        observed.updatedAt(),
+                        current.updatedAt()
+                );
+
+        if (changed) {
+            throw new BookingConflictException(
+                    "O agendamento foi alterado por outra operação. "
+                            + "Consulte os dados atualizados e tente novamente."
+            );
+        }
+    }
+}
+
+
+================================================================================
+ARQUIVO: src\main\java\com\spaflow\shared\application\port\out\ScheduleLockPort.java
+================================================================================
+package com.spaflow.shared.application.port.out;
+
+import java.util.UUID;
+
+public interface ScheduleLockPort {
+
+    /**
+     * Adquire um bloqueio exclusivo da agenda do tenant.
+     * <p>
+     * O bloqueio deve permanecer ativo durante toda
+     * a transação corrente.
+     * <p>
+     * A implementação deve rejeitar chamadas realizadas
+     * fora de uma transação de escrita.
+     *
+     * @param tenantId identificador do estabelecimento
+     */
+    void acquire(UUID tenantId);
+}
+
+
+================================================================================
+ARQUIVO: src\test\java\com\spaflow\booking\application\usecase\BookingExpirationBoundaryIntegrationTest.java
+================================================================================
+package com.spaflow.booking.application.usecase;
+
+import com.spaflow.booking.application.port.out.BookingExpirationRepositoryPort;
+import com.spaflow.booking.application.port.out.BookingRepositoryPort;
+import com.spaflow.booking.application.port.out.ExpiredBookingCandidate;
+import com.spaflow.booking.domain.model.Booking;
+import com.spaflow.booking.domain.model.BookingStatus;
+import com.spaflow.booking.support.PublicBookingIntegrationTestSupport;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
+
+class BookingExpirationBoundaryIntegrationTest extends PublicBookingIntegrationTestSupport {
+
+    @Autowired
+    private CreateBookingUseCase createBooking;
+
+    @Autowired
+    private RescheduleBookingUseCase rescheduleBooking;
+
+    @Autowired
+    private BookingRepositoryPort bookings;
+
+    @MockitoSpyBean
+    private BookingExpirationRepositoryPort expirationRepository;
+
+    @AfterEach
+    void resetExpirationSpy() {
+        reset(expirationSpy());
+    }
+
+    @Test
+    void shouldRecoverExpirationBoundaryDuringCreation()
+            throws Exception {
+
+        Fixture fixture = createFixture();
+
+        UUID originalId = createPublicBooking(fixture)
+                .bookingId();
+
+        UUID customerId = createCustomer(fixture);
+
+        AtomicBoolean injected = expireAfterCleanup(
+                fixture,
+                originalId
+        );
+
+        Booking replacement = book(
+                fixture,
+                customerId,
+                fixture.start()
+        );
+
+        assertThat(injected).isTrue();
+
+        assertThat(replacement.id())
+                .isNotEqualTo(originalId);
+
+        Booking persisted = reload(
+                fixture,
+                replacement.id()
+        );
+
+        assertThat(persisted.start())
+                .isEqualTo(fixture.start());
+
+        assertThat(persisted.status())
+                .isEqualTo(BookingStatus.PENDING_CONFIRMATION);
+
+        assertThat(persisted.customerId())
+                .isEqualTo(customerId);
+
+        assertThat(persisted.professionalId())
+                .isEqualTo(fixture.professionalId());
+
+        assertExpiredExactlyOnce(
+                fixture,
+                originalId
+        );
+
+        assertThat(countBookings(fixture))
+                .isEqualTo(2L);
+
+        verify(expirationSpy(), times(2))
+                .findDueOverlappingForUpdate(
+                        eq(fixture.tenantId()),
+                        eq(fixture.professionalId()),
+                        eq(replacement.occupiedStart()),
+                        eq(replacement.occupiedEnd())
+                );
+    }
+
+    @Test
+    void shouldRecoverExpirationBoundaryDuringReschedule()
+            throws Exception {
+
+        Fixture fixture = createFixture();
+
+        UUID destinationId = createPublicBooking(fixture)
+                .bookingId();
+
+        Booking source = book(
+                fixture,
+                createCustomer(fixture),
+                fixture.start().minusSeconds(7200)
+        );
+
+        Booking original = reload(
+                fixture,
+                source.id()
+        );
+
+        UUID actor = UUID.randomUUID();
+
+        AtomicBoolean injected = expireAfterCleanup(
+                fixture,
+                destinationId
+        );
+
+        Booking moved = rescheduleBooking.execute(
+                fixture.tenantId(),
+                source.id(),
+                fixture.start(),
+                actor,
+                "Reagendamento na fronteira de expiração"
+        );
+
+        assertThat(injected).isTrue();
+
+        assertThat(moved.id())
+                .isEqualTo(source.id());
+
+        Booking persisted = reload(
+                fixture,
+                source.id()
+        );
+
+        assertThat(persisted.start())
+                .isEqualTo(fixture.start());
+
+        assertThat(persisted.scheduleRevision())
+                .isEqualTo(
+                        original.scheduleRevision() + 1
+                );
+
+        assertThat(persisted.status())
+                .isEqualTo(original.status());
+
+        assertThat(persisted.expiresAt())
+                .isEqualTo(original.expiresAt());
+
+        assertThat(persisted.customerId())
+                .isEqualTo(original.customerId());
+
+        assertThat(persisted.professionalId())
+                .isEqualTo(original.professionalId());
+
+        assertThat(persisted.serviceId())
+                .isEqualTo(original.serviceId());
+
+        assertThat(persisted.serviceNameSnapshot())
+                .isEqualTo(original.serviceNameSnapshot());
+
+        assertThat(persisted.durationMinutesSnapshot())
+                .isEqualTo(original.durationMinutesSnapshot());
+
+        assertThat(persisted.bufferBeforeMinutesSnapshot())
+                .isEqualTo(original.bufferBeforeMinutesSnapshot());
+
+        assertThat(persisted.bufferAfterMinutesSnapshot())
+                .isEqualTo(original.bufferAfterMinutesSnapshot());
+
+        assertThat(persisted.priceSnapshot())
+                .isEqualByComparingTo(original.priceSnapshot());
+
+        assertThat(persisted.createdAt())
+                .isEqualTo(original.createdAt());
+
+        assertThat(countReschedules(
+                fixture,
+                source.id()
+        )).isEqualTo(1L);
+
+        assertExpiredExactlyOnce(
+                fixture,
+                destinationId
+        );
+
+        assertThat(countBookings(fixture))
+                .isEqualTo(2L);
+
+        verify(expirationSpy(), times(2))
+                .findDueOverlappingForUpdate(
+                        eq(fixture.tenantId()),
+                        eq(fixture.professionalId()),
+                        eq(persisted.occupiedStart()),
+                        eq(persisted.occupiedEnd())
+                );
+    }
+
+    private AtomicBoolean expireAfterCleanup(
+            Fixture fixture,
+            UUID bookingId
+    ) {
+
+        BookingExpirationRepositoryPort spy = expirationSpy();
+
+        /*
+         * Desconsiderar as invocações realizadas durante
+         * a preparação dos dados do teste.
+         *
+         * A partir deste ponto, contabilizar somente
+         * as invocações da operação efetivamente testada.
+         */
+        clearInvocations(spy);
+
+        AtomicBoolean injected = new AtomicBoolean();
+
+        doAnswer(invocation -> {
+
+            @SuppressWarnings("unchecked")
+            List<ExpiredBookingCandidate> candidates =
+                    (List<ExpiredBookingCandidate>)
+                            invocation.callRealMethod();
+
+            if (injected.compareAndSet(false, true)) {
+
+                assertThat(candidates).isEmpty();
+
+                TransactionTemplate independent =
+                        new TransactionTemplate(
+                                transactionManager
+                        );
+
+                independent.setPropagationBehavior(
+                        TransactionDefinition.PROPAGATION_REQUIRES_NEW
+                );
+
+                independent.setTimeout(10);
+
+                independent.executeWithoutResult(status -> {
+
+                    jdbc.execute(
+                            "SET LOCAL lock_timeout = '5s'"
+                    );
+
+                    int updated = jdbc.update("""
+                                    UPDATE appointments
+                                       SET expires_at =
+                                           clock_timestamp() - INTERVAL '1 second'
+                                     WHERE tenant_id = ?
+                                       AND id = ?
+                                       AND status = 'PENDING_CONFIRMATION'
+                                       AND expires_at > clock_timestamp()
+                                    """,
+                            fixture.tenantId(),
+                            bookingId
+                    );
+
+                    assertThat(updated).isEqualTo(1);
+                });
+            }
+
+            return candidates;
+
+        }).when(spy)
+                .findDueOverlappingForUpdate(
+                        eq(fixture.tenantId()),
+                        eq(fixture.professionalId()),
+                        any(Instant.class),
+                        any(Instant.class)
+                );
+
+        return injected;
+    }
+
+    private void assertExpiredExactlyOnce(
+            Fixture fixture,
+            UUID bookingId
+    ) {
+
+        Booking expired = reload(
+                fixture,
+                bookingId
+        );
+
+        assertThat(expired.status())
+                .isEqualTo(BookingStatus.EXPIRED);
+
+        assertThat(countExpirationHistory(
+                fixture,
+                bookingId
+        )).isEqualTo(1L);
+    }
+
+    private Booking reload(
+            Fixture fixture,
+            UUID id
+    ) {
+
+        return bookings.findById(
+                fixture.tenantId(),
+                id
+        ).orElseThrow();
+    }
+
+    private Booking book(
+            Fixture fixture,
+            UUID customerId,
+            Instant start
+    ) {
+
+        return createBooking.execute(
+                fixture.tenantId(),
+                customerId,
+                fixture.professionalId(),
+                fixture.serviceId(),
+                start,
+                "Teste de fronteira de expiração",
+                null
+        );
+    }
+
+    private UUID createCustomer(Fixture fixture) {
+
+        UUID id = UUID.randomUUID();
+
+        String phone = "119" + String.format(
+                "%08d",
+                Math.floorMod(
+                        id.hashCode(),
+                        100_000_000
+                )
+        );
+
+        assertThat(jdbc.update("""
+                        INSERT INTO customers (
+                            id,
+                            tenant_id,
+                            full_name,
+                            phone
+                        )
+                        VALUES (?, ?, ?, ?)
+                        """,
+                id,
+                fixture.tenantId(),
+                "Cliente Fronteira",
+                phone
+        )).isEqualTo(1);
+
+        return id;
+    }
+
+    private long countBookings(Fixture fixture) {
+
+        return jdbc.queryForObject("""
+                        SELECT COUNT(*)
+                          FROM appointments
+                         WHERE tenant_id = ?
+                        """,
+                Long.class,
+                fixture.tenantId()
+        );
+    }
+
+    private long countExpirationHistory(
+            Fixture fixture,
+            UUID id
+    ) {
+
+        return jdbc.queryForObject("""
+                        SELECT COUNT(*)
+                          FROM appointment_status_history
+                         WHERE tenant_id = ?
+                           AND appointment_id = ?
+                           AND previous_status = 'PENDING_CONFIRMATION'
+                           AND new_status = 'EXPIRED'
+                        """,
+                Long.class,
+                fixture.tenantId(),
+                id
+        );
+    }
+
+    private long countReschedules(
+            Fixture fixture,
+            UUID id
+    ) {
+
+        return jdbc.queryForObject("""
+                        SELECT COUNT(*)
+                          FROM appointment_reschedule_history
+                         WHERE tenant_id = ?
+                           AND appointment_id = ?
+                        """,
+                Long.class,
+                fixture.tenantId(),
+                id
+        );
+    }
+
+    private BookingExpirationRepositoryPort expirationSpy() {
+
+        BookingExpirationRepositoryPort target =
+                AopTestUtils.getUltimateTargetObject(
+                        expirationRepository
+                );
+
+        assertThat(mockingDetails(target).isSpy())
+                .isTrue();
+
+        return target;
+    }
+}
+
+
+================================================================================
+ARQUIVO: src\test\java\com\spaflow\booking\application\usecase\BookingExpirationScheduleConcurrencyIntegrationTest.java
+================================================================================
+package com.spaflow.booking.application.usecase;
+
+import com.spaflow.booking.domain.model.Booking;
+import com.spaflow.booking.support.PostgresConcurrencyTestSupport;
+import com.spaflow.booking.support.PublicBookingIntegrationTestSupport;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.UUID;
+import java.util.concurrent.*;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class BookingExpirationScheduleConcurrencyIntegrationTest extends PublicBookingIntegrationTestSupport {
+
+    private static final Duration WAIT_TIMEOUT = Duration.ofSeconds(15);
+
+    @Autowired
+    private ExpirePendingBookingsUseCase expirePendingBookings;
+
+    @Autowired
+    private CreateBookingUseCase createBooking;
+
+    @Autowired
+    private RescheduleBookingUseCase rescheduleBooking;
+
+    // =====================================================
+    // CT01 - SCHEDULER ANTES DA CRIAÇÃO
+    // =====================================================
+
+    @Test
+    void schedulerMustReleaseExpiredBookingBeforeCreation()
+            throws Exception {
+
+        Fixture fixture = createFixture();
+
+        var original = createPublicBooking(fixture);
+
+        expireDeadline(
+                fixture.tenantId(),
+                original.bookingId()
+        );
+
+        UUID customerId = createCustomer(fixture);
+
+        var result = executeWithBlockedOperation(
+                () -> expirePendingBookings.execute(100),
+                () -> book(
+                        fixture,
+                        customerId,
+                        fixture.start()
+                ),
+                false
+        );
+
+        assertThat(result.first()).isGreaterThanOrEqualTo(1);
+
+        Booking replacement = result.second();
+
+        assertThat(replacement.id())
+                .isNotEqualTo(original.bookingId());
+
+        assertThat(replacement.start())
+                .isEqualTo(fixture.start());
+
+        assertExpiredExactlyOnce(
+                fixture.tenantId(),
+                original.bookingId()
+        );
+
+        assertThat(countActiveBookings(fixture))
+                .isEqualTo(1L);
+    }
+
+    // =====================================================
+    // CT02 - CRIAÇÃO ANTES DO SCHEDULER
+    // =====================================================
+
+    @Test
+    void creationMustExpireBookingWithoutDuplicatingHistory()
+            throws Exception {
+
+        Fixture fixture = createFixture();
+
+        var original = createPublicBooking(fixture);
+
+        expireDeadline(
+                fixture.tenantId(),
+                original.bookingId()
+        );
+
+        UUID customerId = createCustomer(fixture);
+
+        var result = executeWithIndependentOperation(
+                () -> book(
+                        fixture,
+                        customerId,
+                        fixture.start()
+                ),
+                () -> expirePendingBookings.execute(100)
+        );
+
+        assertThat(result.first().id())
+                .isNotEqualTo(original.bookingId());
+
+        assertExpiredExactlyOnce(
+                fixture.tenantId(),
+                original.bookingId()
+        );
+
+        assertThat(countActiveBookings(fixture))
+                .isEqualTo(1L);
+    }
+
+    // =====================================================
+    // CT03 - SCHEDULER ANTES DO REAGENDAMENTO
+    // =====================================================
+
+    @Test
+    void schedulerMustReleaseDestinationBeforeReschedule()
+            throws Exception {
+
+        Fixture fixture = createFixture();
+
+        var destination = createPublicBooking(fixture);
+
+        expireDeadline(
+                fixture.tenantId(),
+                destination.bookingId()
+        );
+
+        UUID customerId = createCustomer(fixture);
+
+        Instant sourceStart = fixture.start()
+                .minusSeconds(7200);
+
+        Booking source = book(
+                fixture,
+                customerId,
+                sourceStart
+        );
+
+        UUID changedBy = UUID.randomUUID();
+
+        var result = executeWithBlockedOperation(
+                () -> expirePendingBookings.execute(100),
+                () -> rescheduleBooking.execute(
+                        fixture.tenantId(),
+                        source.id(),
+                        fixture.start(),
+                        changedBy,
+                        "Reagendamento concorrente"
+                ),
+                false
+        );
+
+        assertThat(result.first())
+                .isGreaterThanOrEqualTo(1);
+
+        assertThat(result.second().id())
+                .isEqualTo(source.id());
+
+        assertThat(result.second().start())
+                .isEqualTo(fixture.start());
+
+        assertThat(result.second().scheduleRevision())
+                .isEqualTo(source.scheduleRevision() + 1);
+
+        assertExpiredExactlyOnce(
+                fixture.tenantId(),
+                destination.bookingId()
+        );
+
+        assertThat(countRescheduleHistory(
+                fixture.tenantId(),
+                source.id()
+        )).isEqualTo(1L);
+
+        assertThat(countActiveBookings(fixture))
+                .isEqualTo(1L);
+    }
+
+    // =====================================================
+    // CT04 - REAGENDAMENTO ANTES DO SCHEDULER
+    // =====================================================
+
+    @Test
+    void rescheduleMustExpireDestinationWithoutDuplicateHistory()
+            throws Exception {
+
+        Fixture fixture = createFixture();
+
+        var destination = createPublicBooking(fixture);
+
+        expireDeadline(
+                fixture.tenantId(),
+                destination.bookingId()
+        );
+
+        UUID customerId = createCustomer(fixture);
+
+        Booking source = book(
+                fixture,
+                customerId,
+                fixture.start().minusSeconds(7200)
+        );
+
+        UUID changedBy = UUID.randomUUID();
+
+        var result = executeWithIndependentOperation(
+                () -> rescheduleBooking.execute(
+                        fixture.tenantId(),
+                        source.id(),
+                        fixture.start(),
+                        changedBy,
+                        "Reagendamento antes do scheduler"
+                ),
+                () -> expirePendingBookings.execute(100)
+        );
+
+        assertThat(result.first().start())
+                .isEqualTo(fixture.start());
+
+        assertThat(result.first().scheduleRevision())
+                .isEqualTo(source.scheduleRevision() + 1);
+
+        assertExpiredExactlyOnce(
+                fixture.tenantId(),
+                destination.bookingId()
+        );
+
+        assertThat(countRescheduleHistory(
+                fixture.tenantId(),
+                source.id()
+        )).isEqualTo(1L);
+
+        assertThat(countActiveBookings(fixture))
+                .isEqualTo(1L);
+    }
+
+    // =====================================================
+    // CT05 - ROLLBACK DO SCHEDULER
+    // =====================================================
+
+    @Test
+    void creationMustRecoverExpiredBookingAfterSchedulerRollback()
+            throws Exception {
+
+        Fixture fixture = createFixture();
+
+        var original = createPublicBooking(fixture);
+
+        expireDeadline(
+                fixture.tenantId(),
+                original.bookingId()
+        );
+
+        UUID customerId = createCustomer(fixture);
+
+        var result = executeWithBlockedOperation(
+                () -> expirePendingBookings.execute(100),
+                () -> book(
+                        fixture,
+                        customerId,
+                        fixture.start()
+                ),
+                true
+        );
+
+        assertThat(result.first())
+                .isGreaterThanOrEqualTo(1);
+
+        assertThat(result.second().id())
+                .isNotEqualTo(original.bookingId());
+
+        assertExpiredExactlyOnce(
+                fixture.tenantId(),
+                original.bookingId()
+        );
+
+        assertThat(countActiveBookings(fixture))
+                .isEqualTo(1L);
+    }
+
+    @Test
+    void expirationInOneTenantMustNotBlockBookingInAnotherTenant()
+            throws Exception {
+
+        Fixture tenantA = createFixture();
+        Fixture tenantB = createFixture();
+
+        var expiredBooking = createPublicBooking(tenantA);
+
+        expireDeadline(
+                tenantA.tenantId(),
+                expiredBooking.bookingId()
+        );
+
+        UUID customerB = createCustomer(tenantB);
+
+        var result = executeWithIndependentOperation(
+                () -> expirePendingBookings.execute(100),
+                () -> book(
+                        tenantB,
+                        customerB,
+                        tenantB.start()
+                )
+        );
+
+        assertThat(result.first())
+                .isGreaterThanOrEqualTo(1);
+
+        Booking bookingB = result.second();
+
+        assertThat(bookingB.tenantId())
+                .isEqualTo(tenantB.tenantId());
+
+        assertThat(bookingB.professionalId())
+                .isEqualTo(tenantB.professionalId());
+
+        assertThat(bookingB.start())
+                .isEqualTo(tenantB.start());
+
+        assertExpiredExactlyOnce(
+                tenantA.tenantId(),
+                expiredBooking.bookingId()
+        );
+
+        assertThat(countActiveBookings(tenantA))
+                .isZero();
+
+        assertThat(countActiveBookings(tenantB))
+                .isEqualTo(1L);
+    }
+
+    @Test
+    void rescheduleMustRecoverDestinationAfterSchedulerRollback()
+            throws Exception {
+
+        Fixture fixture = createFixture();
+
+        var destination = createPublicBooking(fixture);
+
+        expireDeadline(
+                fixture.tenantId(),
+                destination.bookingId()
+        );
+
+        UUID customerId = createCustomer(fixture);
+
+        Booking source = book(
+                fixture,
+                customerId,
+                fixture.start().minusSeconds(7200)
+        );
+
+        UUID changedBy = UUID.randomUUID();
+
+        var result = executeWithBlockedOperation(
+                () -> expirePendingBookings.execute(100),
+                () -> rescheduleBooking.execute(
+                        fixture.tenantId(),
+                        source.id(),
+                        fixture.start(),
+                        changedBy,
+                        "Reagendamento após rollback do scheduler"
+                ),
+                true
+        );
+
+        assertThat(result.first())
+                .isGreaterThanOrEqualTo(1);
+
+        Booking rescheduled = result.second();
+
+        assertThat(rescheduled.id())
+                .isEqualTo(source.id());
+
+        assertThat(rescheduled.start())
+                .isEqualTo(fixture.start());
+
+        assertThat(rescheduled.scheduleRevision())
+                .isEqualTo(source.scheduleRevision() + 1);
+
+        assertExpiredExactlyOnce(
+                fixture.tenantId(),
+                destination.bookingId()
+        );
+
+        assertThat(countRescheduleHistory(
+                fixture.tenantId(),
+                source.id()
+        )).isEqualTo(1L);
+
+        assertThat(countActiveBookings(fixture))
+                .isEqualTo(1L);
+
+        Instant persistedStart = jdbc.queryForObject(
+                """
+                        SELECT start_at
+                          FROM appointments
+                         WHERE tenant_id = ?
+                           AND id = ?
+                        """,
+                (rs, rowNum) ->
+                        rs.getTimestamp("start_at").toInstant(),
+                fixture.tenantId(),
+                source.id()
+        );
+
+        assertThat(persistedStart)
+                .isEqualTo(fixture.start());
+    }
+
+    // =====================================================
+    // CONCORRÊNCIA COM BLOQUEIO REAL
+    // =====================================================
+
+    private <A, B> ConcurrentResult<A, B>
+    executeWithBlockedOperation(
+            Callable<A> firstOperation,
+            Callable<B> secondOperation,
+            boolean rollbackFirst
+    ) throws Exception {
+
+        CountDownLatch releaseFirst =
+                new CountDownLatch(1);
+
+        CompletableFuture<Integer> blockerPid =
+                new CompletableFuture<>();
+
+        ExecutorService executor =
+                Executors.newFixedThreadPool(2);
+
+        try {
+
+            Future<A> first = executor.submit(
+                    () -> executeHoldingTransaction(
+                            firstOperation,
+                            blockerPid,
+                            releaseFirst,
+                            rollbackFirst
+                    )
+            );
+
+            int pid = blockerPid.get(
+                    15,
+                    TimeUnit.SECONDS
+            );
+
+            Future<B> second =
+                    executor.submit(secondOperation);
+
+            PostgresConcurrencyTestSupport
+                    .awaitBlockedSessions(
+                            jdbc,
+                            pid,
+                            1,
+                            WAIT_TIMEOUT
+                    );
+
+            assertThat(first.isDone()).isFalse();
+
+            assertThat(second.isDone()).isFalse();
+
+            releaseFirst.countDown();
+
+            return new ConcurrentResult<>(
+                    first.get(30, TimeUnit.SECONDS),
+                    second.get(30, TimeUnit.SECONDS)
+            );
+
+        } finally {
+
+            releaseFirst.countDown();
+
+            shutdown(executor);
+        }
+    }
+
+    // =====================================================
+    // CONCORRÊNCIA SEM BLOQUEIO DO SCHEDULER
+    // =====================================================
+
+    private <A, B> ConcurrentResult<A, B>
+    executeWithIndependentOperation(
+            Callable<A> firstOperation,
+            Callable<B> secondOperation
+    ) throws Exception {
+
+        CountDownLatch releaseFirst =
+                new CountDownLatch(1);
+
+        CompletableFuture<Integer> blockerPid =
+                new CompletableFuture<>();
+
+        ExecutorService executor =
+                Executors.newFixedThreadPool(2);
+
+        try {
+
+            Future<A> first = executor.submit(
+                    () -> executeHoldingTransaction(
+                            firstOperation,
+                            blockerPid,
+                            releaseFirst,
+                            false
+                    )
+            );
+
+            blockerPid.get(
+                    15,
+                    TimeUnit.SECONDS
+            );
+
+            Future<B> second =
+                    executor.submit(secondOperation);
+
+            // O scheduler deve concluir enquanto a
+            // primeira transação continua aberta.
+            B secondResult = second.get(
+                    15,
+                    TimeUnit.SECONDS
+            );
+
+            assertThat(first.isDone()).isFalse();
+
+            releaseFirst.countDown();
+
+            A firstResult = first.get(
+                    30,
+                    TimeUnit.SECONDS
+            );
+
+            return new ConcurrentResult<>(
+                    firstResult,
+                    secondResult
+            );
+
+        } finally {
+
+            releaseFirst.countDown();
+
+            shutdown(executor);
+        }
+    }
+
+    // =====================================================
+    // CONTROLE TRANSACIONAL
+    // =====================================================
+
+    private <T> T executeHoldingTransaction(
+            Callable<T> operation,
+            CompletableFuture<Integer> blockerPid,
+            CountDownLatch release,
+            boolean rollback
+    ) {
+
+        try {
+
+            return transactions.execute(status -> {
+
+                jdbc.execute(
+                        "SET LOCAL lock_timeout = '30s'"
+                );
+
+                jdbc.execute(
+                        "SET LOCAL statement_timeout = '45s'"
+                );
+
+                T result = invoke(operation);
+
+                blockerPid.complete(
+                        PostgresConcurrencyTestSupport
+                                .currentBackendPid(jdbc)
+                );
+
+                PostgresConcurrencyTestSupport.awaitLatch(
+                        release,
+                        Duration.ofSeconds(30)
+                );
+
+                if (rollback) {
+
+                    status.setRollbackOnly();
+                }
+
+                return result;
+            });
+
+        } catch (RuntimeException | Error exception) {
+
+            blockerPid.completeExceptionally(exception);
+
+            throw exception;
+        }
+    }
+
+    private static <T> T invoke(
+            Callable<T> operation
+    ) {
+
+        try {
+
+            return operation.call();
+
+        } catch (RuntimeException exception) {
+
+            throw exception;
+
+        } catch (Exception exception) {
+
+            throw new IllegalStateException(
+                    "Falha na operação concorrente.",
+                    exception
+            );
+        }
+    }
+
+    private static void shutdown(
+            ExecutorService executor
+    ) throws InterruptedException {
+
+        executor.shutdownNow();
+
+        assertThat(
+                executor.awaitTermination(
+                        30,
+                        TimeUnit.SECONDS
+                )
+        ).isTrue();
+    }
+
+    private record ConcurrentResult<A, B>(
+            A first,
+            B second
+    ) {
+    }
+
+    // =====================================================
+    // HELPERS DE AGENDAMENTO
+    // =====================================================
+
+    private Booking book(
+            Fixture fixture,
+            UUID customerId,
+            Instant start
+    ) {
+
+        return createBooking.execute(
+                fixture.tenantId(),
+                customerId,
+                fixture.professionalId(),
+                fixture.serviceId(),
+                start,
+                "Teste de concorrência com scheduler",
+                null
+        );
+    }
+
+    private UUID createCustomer(
+            Fixture fixture
+    ) {
+
+        UUID customerId = UUID.randomUUID();
+
+        jdbc.update(
+                """
+                        INSERT INTO customers (
+                            id,
+                            tenant_id,
+                            full_name,
+                            phone
+                        )
+                        VALUES (?, ?, ?, ?)
+                        """,
+                customerId,
+                fixture.tenantId(),
+                "Cliente Concorrência",
+                "11999999999"
+        );
+
+        return customerId;
+    }
+
+    private void expireDeadline(
+            UUID tenantId,
+            UUID bookingId
+    ) {
+
+        int updated = jdbc.update(
+                """
+                        UPDATE appointments
+                           SET expires_at =
+                               clock_timestamp()
+                               - INTERVAL '2 minutes'
+                         WHERE tenant_id = ?
+                           AND id = ?
+                           AND status = 'PENDING_CONFIRMATION'
+                        """,
+                tenantId,
+                bookingId
+        );
+
+        assertThat(updated).isEqualTo(1);
+    }
+
+    // =====================================================
+    // VALIDAÇÃO DO ESTADO PERSISTIDO
+    // =====================================================
+
+    private void assertExpiredExactlyOnce(
+            UUID tenantId,
+            UUID bookingId
+    ) {
+
+        String status = jdbc.queryForObject(
+                """
+                        SELECT status
+                          FROM appointments
+                         WHERE tenant_id = ?
+                           AND id = ?
+                        """,
+                String.class,
+                tenantId,
+                bookingId
+        );
+
+        assertThat(status).isEqualTo("EXPIRED");
+
+        Long historyCount = jdbc.queryForObject(
+                """
+                        SELECT COUNT(*)
+                          FROM appointment_status_history
+                         WHERE tenant_id = ?
+                           AND appointment_id = ?
+                           AND previous_status =
+                               'PENDING_CONFIRMATION'
+                           AND new_status = 'EXPIRED'
+                        """,
+                Long.class,
+                tenantId,
+                bookingId
+        );
+
+        assertThat(historyCount).isEqualTo(1L);
+    }
+
+    private long countActiveBookings(
+            Fixture fixture
+    ) {
+
+        return jdbc.queryForObject(
+                """
+                        SELECT COUNT(*)
+                          FROM appointments
+                         WHERE tenant_id = ?
+                           AND professional_id = ?
+                           AND status IN (
+                               'PENDING_CONFIRMATION',
+                               'CONFIRMED'
+                           )
+                        """,
+                Long.class,
+                fixture.tenantId(),
+                fixture.professionalId()
+        );
+    }
+
+    private long countRescheduleHistory(
+            UUID tenantId,
+            UUID bookingId
+    ) {
+
+        return jdbc.queryForObject(
+                """
+                        SELECT COUNT(*)
+                          FROM appointment_reschedule_history
+                         WHERE tenant_id = ?
+                           AND appointment_id = ?
+                        """,
+                Long.class,
+                tenantId,
+                bookingId
+        );
+    }
+}
+
+
+================================================================================
+ARQUIVO: src\test\java\com\spaflow\booking\application\usecase\CreateBookingUseCaseTest.java
+================================================================================
+package com.spaflow.booking.application.usecase;
+
+import com.spaflow.availability.application.port.out.TenantTimezonePort;
+import com.spaflow.availability.application.usecase.FindAvailableSlotsUseCase;
+import com.spaflow.availability.domain.model.AvailableSlot;
+import com.spaflow.booking.application.port.out.BookingPolicyRepositoryPort;
+import com.spaflow.booking.application.port.out.BookingRepositoryPort;
+import com.spaflow.booking.application.port.out.ServiceSnapshot;
+import com.spaflow.booking.domain.exception.BookingConflictException;
+import com.spaflow.booking.domain.model.Booking;
+import com.spaflow.booking.domain.model.BookingStatus;
+import com.spaflow.shared.application.port.out.ScheduleLockPort;
+import com.spaflow.tenant.application.port.out.TenantSettingsRepositoryPort;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.math.BigDecimal;
+import java.time.*;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class CreateBookingUseCaseTest {
+
+    private static final Instant NOW = Instant.parse("2026-11-22T12:00:00Z");
+
+    private static final Instant START = Instant.parse("2026-11-25T14:00:00Z");
+
+    private static final Instant OCCUPIED_START = START.minusSeconds(600);
+
+    private static final Instant OCCUPIED_END = START.plusSeconds(3900);
+
+    private static final ZoneId ZONE = ZoneId.of("America/Sao_Paulo");
+
+    private static final LocalDate LOCAL_DATE = START.atZone(ZONE).toLocalDate();
+
+    @Mock
+    private TenantSettingsRepositoryPort tenantSettingsRepository;
+
+    @Mock
+    private BookingRepositoryPort repository;
+
+    @Mock
+    private FindAvailableSlotsUseCase findAvailableSlots;
+
+    @Mock
+    private TenantTimezonePort timezonePort;
+
+    @Mock
+    private RecordBookingStatusHistoryUseCase historyUseCase;
+
+    @Mock
+    private ExpireProfessionalPendingBookingsUseCase expireProfessionalPendingBookings;
+
+    @Mock
+    private BookingPolicyRepositoryPort bookingPolicyRepository;
+
+    @Mock
+    private RecordBookingPolicyOverrideAuditUseCase overrideAuditUseCase;
+
+    @Mock
+    private ScheduleLockPort scheduleLock;
+
+    private final UUID tenantId = UUID.randomUUID();
+
+    private final UUID customerId = UUID.randomUUID();
+
+    private final UUID professionalId = UUID.randomUUID();
+
+    private final UUID serviceId = UUID.randomUUID();
+
+    private final UUID changedBy = UUID.randomUUID();
+
+    private CreateBookingUseCase useCase;
+
+    @BeforeEach
+    void setUp() {
+
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+
+        useCase = new CreateBookingUseCase(
+                tenantSettingsRepository,
+                repository,
+                findAvailableSlots,
+                timezonePort,
+                clock,
+                historyUseCase,
+                expireProfessionalPendingBookings,
+                bookingPolicyRepository,
+                overrideAuditUseCase,
+                scheduleLock
+        );
+    }
+
+    // =========================================================
+    // VALIDAÇÕES INICIAIS
+    // =========================================================
+
+    @Test
+    void shouldRejectPastOrCurrentStart() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> create(NOW)
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> create(NOW.minusSeconds(60))
+        );
+
+        verifyNoInteractions(
+                repository,
+                findAvailableSlots,
+                expireProfessionalPendingBookings
+        );
+    }
+
+    @Test
+    void shouldRejectMissingCustomer() {
+
+        when(repository.customerExists(
+                tenantId,
+                customerId
+        )).thenReturn(false);
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> create(START)
+        );
+
+        verify(repository, never()).save(any());
+
+        verifyNoInteractions(
+                findAvailableSlots,
+                expireProfessionalPendingBookings,
+                historyUseCase,
+                overrideAuditUseCase
+        );
+    }
+
+    @Test
+    void shouldRejectUnavailableService() {
+
+        when(repository.customerExists(
+                tenantId,
+                customerId
+        )).thenReturn(true);
+
+        when(repository.findServiceSnapshot(
+                tenantId,
+                professionalId,
+                serviceId
+        )).thenReturn(Optional.empty());
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> create(START)
+        );
+
+        verify(repository, never()).save(any());
+
+        verifyNoInteractions(
+                findAvailableSlots,
+                expireProfessionalPendingBookings,
+                historyUseCase,
+                overrideAuditUseCase
+        );
+    }
+
+    @Test
+    void shouldRejectInvalidDuration() {
+
+        when(repository.customerExists(
+                tenantId,
+                customerId
+        )).thenReturn(true);
+
+        when(repository.findServiceSnapshot(
+                tenantId,
+                professionalId,
+                serviceId
+        )).thenReturn(Optional.of(
+                new ServiceSnapshot(
+                        serviceId,
+                        "Massagem",
+                        481,
+                        0,
+                        0,
+                        BigDecimal.TEN
+                )
+        ));
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> create(START)
+        );
+
+        verifyNoInteractions(
+                expireProfessionalPendingBookings,
+                findAvailableSlots
+        );
+
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void shouldRejectNegativeBuffers() {
+
+        when(repository.customerExists(
+                tenantId,
+                customerId
+        )).thenReturn(true);
+
+        when(repository.findServiceSnapshot(
+                tenantId,
+                professionalId,
+                serviceId
+        )).thenReturn(Optional.of(
+                new ServiceSnapshot(
+                        serviceId,
+                        "Massagem",
+                        60,
+                        -1,
+                        0,
+                        BigDecimal.TEN
+                )
+        ));
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> create(START)
+        );
+
+        verifyNoInteractions(
+                expireProfessionalPendingBookings,
+                findAvailableSlots
+        );
+
+        verify(repository, never()).save(any());
+    }
+
+    // =========================================================
+    // DISPONIBILIDADE E FLUXO NORMAL
+    // =========================================================
+
+    @Test
+    void shouldRejectUnavailableSlotAfterExpirationAttempt() {
+
+        stubValidDependencies();
+
+        when(findAvailableSlots.executeForWrite(
+                tenantId,
+                professionalId,
+                LOCAL_DATE,
+                60,
+                10,
+                5,
+                15,
+                null
+        )).thenReturn(List.of());
+
+        when(expireProfessionalPendingBookings.execute(
+                tenantId,
+                professionalId,
+                OCCUPIED_START,
+                OCCUPIED_END
+        )).thenReturn(0);
+
+        BookingConflictException exception = assertThrows(
+                BookingConflictException.class,
+                () -> create(START)
+        );
+
+        assertEquals(
+                "O horário solicitado não está disponível.",
+                exception.getMessage()
+        );
+
+        InOrder order = inOrder(
+                scheduleLock,
+                expireProfessionalPendingBookings,
+                findAvailableSlots
+        );
+
+        order.verify(scheduleLock).acquire(tenantId);
+
+        verifyExpirationInOrder(order);
+
+        verifyPhysicalAvailabilityInOrder(order);
+
+        verifyExpirationInOrder(order);
+
+        order.verifyNoMoreInteractions();
+
+        verify(expireProfessionalPendingBookings, times(2))
+                .execute(
+                        tenantId,
+                        professionalId,
+                        OCCUPIED_START,
+                        OCCUPIED_END
+                );
+
+        verify(findAvailableSlots, times(1))
+                .executeForWrite(
+                        tenantId,
+                        professionalId,
+                        LOCAL_DATE,
+                        60,
+                        10,
+                        5,
+                        15,
+                        null
+                );
+
+        assertNoBookingWritten();
+    }
+
+    @Test
+    void shouldExpireBeforeCheckingAvailabilityAndSaveWithDefaultTtl() {
+
+        stubValidDependencies();
+
+        stubAvailableSlot();
+
+        stubSuccessfulPersistence();
+
+        Booking booking = create(START);
+
+        assertCreatedBooking(booking);
+
+        InOrder order = inOrder(
+                scheduleLock,
+                expireProfessionalPendingBookings,
+                findAvailableSlots,
+                repository,
+                historyUseCase
+        );
+
+        order.verify(scheduleLock).acquire(tenantId);
+
+        verifyExpirationInOrder(order);
+
+        verifyPhysicalAvailabilityInOrder(order);
+
+        order.verify(repository)
+                .save(any(Booking.class));
+
+        verifyCreationHistoryInOrder(order, booking);
+
+        verify(expireProfessionalPendingBookings, times(1))
+                .execute(
+                        tenantId,
+                        professionalId,
+                        OCCUPIED_START,
+                        OCCUPIED_END
+                );
+
+        verify(findAvailableSlots, times(1))
+                .executeForWrite(
+                        tenantId,
+                        professionalId,
+                        LOCAL_DATE,
+                        60,
+                        10,
+                        5,
+                        15,
+                        null
+                );
+
+        verify(repository, times(1))
+                .save(any(Booking.class));
+    }
+
+    @Test
+    void shouldNotWriteCreationHistoryWhenSaveFails() {
+
+        stubValidDependencies();
+
+        stubAvailableSlot();
+
+        when(tenantSettingsRepository.findByTenantId(
+                tenantId
+        )).thenReturn(Optional.empty());
+
+        when(repository.save(any(Booking.class)))
+                .thenThrow(
+                        new BookingConflictException("Conflito")
+                );
+
+        assertThrows(
+                BookingConflictException.class,
+                () -> create(START)
+        );
+
+        verify(repository, times(1))
+                .save(any(Booking.class));
+
+        verifyNoInteractions(
+                historyUseCase,
+                overrideAuditUseCase
+        );
+    }
+
+    // =========================================================
+    // RECUPERAÇÃO DA FRONTEIRA DE EXPIRAÇÃO
+    // =========================================================
+
+    @Test
+    void shouldRecoverSlotWhenPendingBookingExpiresAfterFirstCleanup() {
+
+        stubValidDependencies();
+
+        when(expireProfessionalPendingBookings.execute(
+                tenantId,
+                professionalId,
+                OCCUPIED_START,
+                OCCUPIED_END
+        )).thenReturn(0, 1);
+
+        when(findAvailableSlots.executeForWrite(
+                tenantId,
+                professionalId,
+                LOCAL_DATE,
+                60,
+                10,
+                5,
+                15,
+                null
+        ))
+                .thenReturn(List.of())
+                .thenReturn(List.of(availableSlot()));
+
+        stubSuccessfulPersistence();
+
+        Booking booking = create(START);
+
+        assertCreatedBooking(booking);
+
+        InOrder order = inOrder(
+                scheduleLock,
+                expireProfessionalPendingBookings,
+                findAvailableSlots,
+                repository,
+                historyUseCase
+        );
+
+        order.verify(scheduleLock).acquire(tenantId);
+
+        // Primeira expiração: nenhuma reserva vencida.
+        verifyExpirationInOrder(order);
+
+        // Primeira consulta: horário fisicamente ocupado.
+        verifyPhysicalAvailabilityInOrder(order);
+
+        // Segunda expiração: reserva anterior expirada.
+        verifyExpirationInOrder(order);
+
+        // Segunda consulta: horário liberado.
+        verifyPhysicalAvailabilityInOrder(order);
+
+        order.verify(repository)
+                .save(any(Booking.class));
+
+        verifyCreationHistoryInOrder(order, booking);
+
+        order.verifyNoMoreInteractions();
+
+        verifyRecoveryInvocationCounts();
+
+        verify(repository, times(1))
+                .save(any(Booking.class));
+
+        verify(historyUseCase, times(1)).execute(
+                eq(tenantId),
+                eq(booking.id()),
+                isNull(),
+                eq(BookingStatus.PENDING_CONFIRMATION),
+                eq(changedBy),
+                isNull()
+        );
+    }
+
+    @Test
+    void shouldRejectSlotWhenConflictRemainsAfterSecondExpiration() {
+
+        stubValidDependencies();
+
+        when(expireProfessionalPendingBookings.execute(
+                tenantId,
+                professionalId,
+                OCCUPIED_START,
+                OCCUPIED_END
+        )).thenReturn(0, 1);
+
+        when(findAvailableSlots.executeForWrite(
+                tenantId,
+                professionalId,
+                LOCAL_DATE,
+                60,
+                10,
+                5,
+                15,
+                null
+        )).thenReturn(List.of());
+
+        BookingConflictException exception = assertThrows(
+                BookingConflictException.class,
+                () -> create(START)
+        );
+
+        assertEquals(
+                "O horário solicitado não está disponível.",
+                exception.getMessage()
+        );
+
+        InOrder order = inOrder(
+                expireProfessionalPendingBookings,
+                findAvailableSlots
+        );
+
+        verifyExpirationInOrder(order);
+
+        verifyPhysicalAvailabilityInOrder(order);
+
+        verifyExpirationInOrder(order);
+
+        verifyPhysicalAvailabilityInOrder(order);
+
+        order.verifyNoMoreInteractions();
+
+        verifyRecoveryInvocationCounts();
+
+        assertNoBookingWritten();
+    }
+
+    @Test
+    void shouldNotRetryPersistenceWhenSaveFailsAfterRecovery() {
+
+        stubValidDependencies();
+
+        when(expireProfessionalPendingBookings.execute(
+                tenantId,
+                professionalId,
+                OCCUPIED_START,
+                OCCUPIED_END
+        )).thenReturn(0, 1);
+
+        when(findAvailableSlots.executeForWrite(
+                tenantId,
+                professionalId,
+                LOCAL_DATE,
+                60,
+                10,
+                5,
+                15,
+                null
+        ))
+                .thenReturn(List.of())
+                .thenReturn(List.of(availableSlot()));
+
+        when(tenantSettingsRepository.findByTenantId(
+                tenantId
+        )).thenReturn(Optional.empty());
+
+        when(repository.save(any(Booking.class)))
+                .thenThrow(new BookingConflictException(
+                        "Conflito durante a persistência."
+                ));
+
+        BookingConflictException exception = assertThrows(
+                BookingConflictException.class,
+                () -> create(START)
+        );
+
+        assertEquals(
+                "Conflito durante a persistência.",
+                exception.getMessage()
+        );
+
+        verifyRecoveryInvocationCounts();
+
+        verify(repository, times(1))
+                .save(any(Booking.class));
+
+        verifyNoInteractions(
+                historyUseCase,
+                overrideAuditUseCase
+        );
+    }
+
+    @Test
+    void shouldNotExecuteSecondCleanupWhenFirstCleanupReleasesSlot() {
+
+        stubValidDependencies();
+
+        when(expireProfessionalPendingBookings.execute(
+                tenantId,
+                professionalId,
+                OCCUPIED_START,
+                OCCUPIED_END
+        )).thenReturn(1);
+
+        stubAvailableSlot();
+
+        stubSuccessfulPersistence();
+
+        Booking booking = create(START);
+
+        assertCreatedBooking(booking);
+
+        verify(expireProfessionalPendingBookings, times(1))
+                .execute(
+                        tenantId,
+                        professionalId,
+                        OCCUPIED_START,
+                        OCCUPIED_END
+                );
+
+        verify(findAvailableSlots, times(1))
+                .executeForWrite(
+                        tenantId,
+                        professionalId,
+                        LOCAL_DATE,
+                        60,
+                        10,
+                        5,
+                        15,
+                        null
+                );
+
+        verify(repository, times(1))
+                .save(any(Booking.class));
+
+        verify(historyUseCase, times(1)).execute(
+                eq(tenantId),
+                eq(booking.id()),
+                isNull(),
+                eq(BookingStatus.PENDING_CONFIRMATION),
+                eq(changedBy),
+                isNull()
+        );
+    }
+
+    // =========================================================
+    // HELPERS
+    // =========================================================
+
+    private Booking create(Instant start) {
+
+        return useCase.execute(
+                tenantId,
+                customerId,
+                professionalId,
+                serviceId,
+                start,
+                "Mensagem de teste",
+                changedBy
+        );
+    }
+
+    private void stubValidDependencies() {
+
+        when(repository.customerExists(
+                tenantId,
+                customerId
+        )).thenReturn(true);
+
+        when(repository.findServiceSnapshot(
+                tenantId,
+                professionalId,
+                serviceId
+        )).thenReturn(Optional.of(
+                new ServiceSnapshot(
+                        serviceId,
+                        "Massagem",
+                        60,
+                        10,
+                        5,
+                        new BigDecimal("150.00")
+                )
+        ));
+
+        when(timezonePort.timezone(tenantId))
+                .thenReturn(ZONE);
+    }
+
+    private AvailableSlot availableSlot() {
+
+        return new AvailableSlot(
+                START.atZone(ZONE).toOffsetDateTime(),
+                START.plusSeconds(3600)
+                        .atZone(ZONE)
+                        .toOffsetDateTime()
+        );
+    }
+
+    private void stubAvailableSlot() {
+
+        when(findAvailableSlots.executeForWrite(
+                tenantId,
+                professionalId,
+                LOCAL_DATE,
+                60,
+                10,
+                5,
+                15,
+                null
+        )).thenReturn(
+                List.of(availableSlot())
+        );
+    }
+
+    private void stubSuccessfulPersistence() {
+
+        when(tenantSettingsRepository.findByTenantId(
+                tenantId
+        )).thenReturn(Optional.empty());
+
+        when(repository.save(any(Booking.class)))
+                .thenAnswer(
+                        invocation -> invocation.getArgument(0)
+                );
+    }
+
+    private void assertCreatedBooking(Booking booking) {
+
+        assertEquals(
+                tenantId,
+                booking.tenantId()
+        );
+
+        assertEquals(
+                customerId,
+                booking.customerId()
+        );
+
+        assertEquals(
+                professionalId,
+                booking.professionalId()
+        );
+
+        assertEquals(
+                serviceId,
+                booking.serviceId()
+        );
+
+        assertEquals(
+                BookingStatus.PENDING_CONFIRMATION,
+                booking.status()
+        );
+
+        assertEquals(
+                START,
+                booking.start()
+        );
+
+        assertEquals(
+                START.plusSeconds(3600),
+                booking.end()
+        );
+
+        assertEquals(
+                OCCUPIED_START,
+                booking.occupiedStart()
+        );
+
+        assertEquals(
+                OCCUPIED_END,
+                booking.occupiedEnd()
+        );
+
+        assertEquals(
+                NOW.plusSeconds(1800),
+                booking.expiresAt()
+        );
+
+        assertEquals(
+                "Massagem",
+                booking.serviceNameSnapshot()
+        );
+
+        assertEquals(
+                60,
+                booking.durationMinutesSnapshot()
+        );
+
+        assertEquals(
+                10,
+                booking.bufferBeforeMinutesSnapshot()
+        );
+
+        assertEquals(
+                5,
+                booking.bufferAfterMinutesSnapshot()
+        );
+
+        assertEquals(
+                new BigDecimal("150.00"),
+                booking.priceSnapshot()
+        );
+    }
+
+    private void verifyExpirationInOrder(InOrder order) {
+
+        order.verify(
+                expireProfessionalPendingBookings,
+                calls(1)
+        ).execute(
+                tenantId,
+                professionalId,
+                OCCUPIED_START,
+                OCCUPIED_END
+        );
+    }
+
+    private void verifyPhysicalAvailabilityInOrder(
+            InOrder order
+    ) {
+
+        order.verify(
+                findAvailableSlots,
+                calls(1)
+        ).executeForWrite(
+                tenantId,
+                professionalId,
+                LOCAL_DATE,
+                60,
+                10,
+                5,
+                15,
+                null
+        );
+    }
+
+    private void verifyCreationHistoryInOrder(
+            InOrder order,
+            Booking booking
+    ) {
+
+        order.verify(historyUseCase).execute(
+                eq(tenantId),
+                eq(booking.id()),
+                isNull(),
+                eq(BookingStatus.PENDING_CONFIRMATION),
+                eq(changedBy),
+                isNull()
+        );
+    }
+
+    private void verifyRecoveryInvocationCounts() {
+
+        verify(expireProfessionalPendingBookings, times(2))
+                .execute(
+                        tenantId,
+                        professionalId,
+                        OCCUPIED_START,
+                        OCCUPIED_END
+                );
+
+        verify(findAvailableSlots, times(2))
+                .executeForWrite(
+                        tenantId,
+                        professionalId,
+                        LOCAL_DATE,
+                        60,
+                        10,
+                        5,
+                        15,
+                        null
+                );
+    }
+
+    private void assertNoBookingWritten() {
+
+        verify(repository, never())
+                .save(any(Booking.class));
+
+        verifyNoInteractions(
+                tenantSettingsRepository,
+                historyUseCase,
+                overrideAuditUseCase
+        );
+    }
+}
+
+
+================================================================================
+ARQUIVO: src\test\java\com\spaflow\booking\application\usecase\RescheduleBookingUseCaseTest.java
+================================================================================
+package com.spaflow.booking.application.usecase;
+
+import com.spaflow.availability.application.port.out.TenantTimezonePort;
+import com.spaflow.availability.application.usecase.FindAvailableSlotsUseCase;
+import com.spaflow.availability.domain.model.AvailableSlot;
+import com.spaflow.booking.application.port.out.BookingPolicyRepositoryPort;
+import com.spaflow.booking.application.port.out.BookingRepositoryPort;
+import com.spaflow.booking.application.service.BookingRescheduleService;
+import com.spaflow.booking.domain.exception.BookingConflictException;
+import com.spaflow.booking.domain.exception.BookingNotFoundException;
+import com.spaflow.booking.domain.model.Booking;
+import com.spaflow.booking.domain.model.BookingPolicy;
+import com.spaflow.booking.domain.model.BookingStatus;
+import com.spaflow.shared.application.port.out.ScheduleLockPort;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class RescheduleBookingUseCaseTest {
+
+    private static final long EXPECTED_SCHEDULE_REVISION = 3L;
+
+    private static final ZoneId ZONE = ZoneId.of("America/Sao_Paulo");
+
+    private static final String REASON = "Cliente solicitou reagendamento";
+
+    @Mock
+    private BookingRepositoryPort repository;
+
+    @Mock
+    private FindAvailableSlotsUseCase findAvailableSlots;
+
+    @Mock
+    private TenantTimezonePort timezonePort;
+
+    @Mock
+    private RecordBookingRescheduleHistoryUseCase historyUseCase;
+
+    @Mock
+    private ExpireProfessionalPendingBookingsUseCase expireProfessionalPendingBookings;
+
+    @Mock
+    private BookingPolicyRepositoryPort bookingPolicyRepository;
+
+    @Mock
+    private RecordBookingPolicyOverrideAuditUseCase overrideAuditUseCase;
+
+    @Mock
+    private ScheduleLockPort scheduleLock;
+
+    private RescheduleBookingUseCase useCase;
+
+    private final Clock clock = Clock.fixed(
+            Instant.parse("2026-11-20T12:00:00Z"),
+            ZoneId.of("UTC")
+    );
+
+    private final UUID tenantId = UUID.randomUUID();
+
+    private final UUID bookingId = UUID.randomUUID();
+
+    private final UUID changedBy = UUID.randomUUID();
+
+    private final UUID professionalId = UUID.randomUUID();
+
+    private final Instant requestedStart = Instant.parse("2026-11-23T18:00:00Z");
+
+    private final Instant previousStart = Instant.parse("2026-11-23T13:00:00Z");
+
+    private final Instant previousEnd = Instant.parse("2026-11-23T14:15:00Z");
+
+    private final Instant newEnd = Instant.parse("2026-11-23T19:15:00Z");
+
+    private final Instant previousUpdatedAt = Instant.parse("2026-11-19T12:00:00Z");
+
+    private final LocalDate requestedDate = requestedStart.atZone(ZONE).toLocalDate();
+
+    @BeforeEach
+    void setUp() {
+
+        BookingRescheduleService rescheduleService =
+                new BookingRescheduleService(
+                        repository,
+                        findAvailableSlots,
+                        timezonePort,
+                        historyUseCase,
+                        expireProfessionalPendingBookings
+                );
+
+        useCase = new RescheduleBookingUseCase(
+                repository,
+                bookingPolicyRepository,
+                rescheduleService,
+                overrideAuditUseCase,
+                clock,
+                scheduleLock
+        );
+    }
+
+    // =========================================================
+    // VALIDAÇÕES EXISTENTES
+    // =========================================================
+
+    @Test
+    void shouldRejectRescheduleWhenSlotIsUnavailable() {
+
+        prepareBooking();
+
+        when(findAvailableSlots.executeForWrite(
+                tenantId,
+                professionalId,
+                requestedDate,
+                75,
+                0,
+                0,
+                15,
+                bookingId
+        )).thenReturn(List.of());
+
+        when(expireProfessionalPendingBookings.execute(
+                tenantId,
+                professionalId,
+                requestedStart,
+                newEnd
+        )).thenReturn(0);
+
+        BookingConflictException exception = assertThrows(
+                BookingConflictException.class,
+                this::executeReschedule
+        );
+
+        assertEquals(
+                "O novo horário não está disponível.",
+                exception.getMessage()
+        );
+
+        InOrder order = inOrder(
+                scheduleLock,
+                expireProfessionalPendingBookings,
+                findAvailableSlots
+        );
+
+        order.verify(scheduleLock).acquire(tenantId);
+
+        verifyExpirationInOrder(order);
+
+        verifyAvailabilityInOrder(order);
+
+        verifyExpirationInOrder(order);
+
+        order.verifyNoMoreInteractions();
+
+        verify(expireProfessionalPendingBookings, times(2))
+                .execute(
+                        tenantId,
+                        professionalId,
+                        requestedStart,
+                        newEnd
+                );
+
+        verify(findAvailableSlots, times(1))
+                .executeForWrite(
+                        tenantId,
+                        professionalId,
+                        requestedDate,
+                        75,
+                        0,
+                        0,
+                        15,
+                        bookingId
+                );
+
+        assertNoScheduleWritten();
+    }
+
+    @Test
+    void shouldRejectWhenBookingDoesNotExist() {
+
+        when(repository.findById(
+                tenantId,
+                bookingId
+        )).thenReturn(Optional.empty());
+
+        assertThrows(
+                BookingNotFoundException.class,
+                this::executeReschedule
+        );
+
+        verifyNoInteractions(
+                findAvailableSlots,
+                timezonePort,
+                historyUseCase,
+                expireProfessionalPendingBookings,
+                overrideAuditUseCase
+        );
+    }
+
+    @Test
+    void shouldRejectReasonLongerThan500Characters() {
+
+        String reason = "A".repeat(501);
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> useCase.execute(
+                        tenantId,
+                        bookingId,
+                        requestedStart,
+                        changedBy,
+                        reason
+                )
+        );
+
+        verifyNoInteractions(
+                repository,
+                findAvailableSlots,
+                timezonePort,
+                historyUseCase,
+                expireProfessionalPendingBookings,
+                overrideAuditUseCase
+        );
+    }
+
+    @Test
+    void shouldRejectConcurrentScheduleUpdate() {
+
+        Booking current = prepareBooking();
+
+        prepareScheduleUpdate(current);
+
+        prepareAvailableSlot();
+
+        stubScheduleUpdate(false);
+
+        BookingConflictException exception = assertThrows(
+                BookingConflictException.class,
+                this::executeReschedule
+        );
+
+        assertTrue(
+                exception.getMessage().contains(
+                        "alterado por outra operação"
+                )
+        );
+
+        verifyScheduleUpdate();
+
+        verifyNoInteractions(
+                historyUseCase,
+                overrideAuditUseCase
+        );
+    }
+
+    @Test
+    void shouldPropagateExceptionWhenHistoryFails() {
+
+        Booking current = prepareBooking();
+
+        prepareScheduleUpdate(current);
+
+        prepareHistory(current);
+
+        prepareAvailableSlot();
+
+        stubScheduleUpdate(true);
+
+        doThrow(new IllegalStateException(
+                "Falha simulada na auditoria"
+        )).when(historyUseCase).execute(
+                tenantId,
+                bookingId,
+                previousStart,
+                previousEnd,
+                requestedStart,
+                newEnd,
+                changedBy,
+                REASON
+        );
+
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class,
+                this::executeReschedule
+        );
+
+        assertEquals(
+                "Falha simulada na auditoria",
+                exception.getMessage()
+        );
+
+        verifyScheduleUpdate();
+
+        verifyRescheduleHistory();
+
+        verifyNoInteractions(overrideAuditUseCase);
+    }
+
+    @Test
+    void shouldRescheduleAndRecordHistorySuccessfully() {
+
+        Booking current = prepareBooking();
+
+        prepareScheduleUpdate(current);
+
+        prepareHistory(current);
+
+        prepareAvailableSlot();
+
+        stubScheduleUpdate(true);
+
+        Booking result = executeReschedule();
+
+        assertRescheduledBooking(result);
+
+        InOrder order = inOrder(
+                scheduleLock,
+                expireProfessionalPendingBookings,
+                findAvailableSlots,
+                repository,
+                historyUseCase
+        );
+
+        order.verify(scheduleLock).acquire(tenantId);
+
+        verifyExpirationInOrder(order);
+
+        verifyAvailabilityInOrder(order);
+
+        verifyScheduleUpdateInOrder(order);
+
+        verifyHistoryInOrder(order);
+
+        verify(expireProfessionalPendingBookings, times(1))
+                .execute(
+                        tenantId,
+                        professionalId,
+                        requestedStart,
+                        newEnd
+                );
+
+        verify(findAvailableSlots, times(1))
+                .executeForWrite(
+                        tenantId,
+                        professionalId,
+                        requestedDate,
+                        75,
+                        0,
+                        0,
+                        15,
+                        bookingId
+                );
+
+        verifyScheduleUpdate();
+
+        verifyRescheduleHistory();
+    }
+
+    // =========================================================
+    // RECUPERAÇÃO DA FRONTEIRA DE EXPIRAÇÃO
+    // =========================================================
+
+    @Test
+    void shouldRecoverRescheduleWhenPendingBookingExpiresAfterFirstCleanup() {
+
+        Booking current = prepareBooking();
+
+        prepareScheduleUpdate(current);
+
+        prepareHistory(current);
+
+        stubRecoveryExpiration();
+
+        stubRecoveryAvailability();
+
+        stubScheduleUpdate(true);
+
+        Booking result = executeReschedule();
+
+        assertRescheduledBooking(result);
+
+        InOrder order = inOrder(
+                scheduleLock,
+                expireProfessionalPendingBookings,
+                findAvailableSlots,
+                repository,
+                historyUseCase
+        );
+
+        order.verify(scheduleLock).acquire(tenantId);
+
+        // Primeira expiração direcionada.
+        verifyExpirationInOrder(order);
+
+        // Primeira consulta: horário indisponível.
+        verifyAvailabilityInOrder(order);
+
+        // Segunda expiração: pendência expirada.
+        verifyExpirationInOrder(order);
+
+        // Segunda consulta: horário disponível.
+        verifyAvailabilityInOrder(order);
+
+        // Uma única atualização da agenda.
+        verifyScheduleUpdateInOrder(order);
+
+        // Um único histórico de reagendamento.
+        verifyHistoryInOrder(order);
+
+        order.verifyNoMoreInteractions();
+
+        verifyRecoveryInvocationCounts();
+
+        verifyScheduleUpdate();
+
+        verifyRescheduleHistory();
+    }
+
+    @Test
+    void shouldRejectRescheduleWhenConflictRemainsAfterSecondExpiration() {
+
+        prepareBooking();
+
+        stubRecoveryExpiration();
+
+        when(findAvailableSlots.executeForWrite(
+                tenantId,
+                professionalId,
+                requestedDate,
+                75,
+                0,
+                0,
+                15,
+                bookingId
+        )).thenReturn(List.of());
+
+        BookingConflictException exception = assertThrows(
+                BookingConflictException.class,
+                this::executeReschedule
+        );
+
+        assertEquals(
+                "O novo horário não está disponível.",
+                exception.getMessage()
+        );
+
+        InOrder order = inOrder(
+                expireProfessionalPendingBookings,
+                findAvailableSlots
+        );
+
+        verifyExpirationInOrder(order);
+
+        verifyAvailabilityInOrder(order);
+
+        verifyExpirationInOrder(order);
+
+        verifyAvailabilityInOrder(order);
+
+        order.verifyNoMoreInteractions();
+
+        verifyRecoveryInvocationCounts();
+
+        assertNoScheduleWritten();
+    }
+
+    @Test
+    void shouldNotRetryScheduleUpdateWhenPersistenceFailsAfterRecovery() {
+
+        Booking current = prepareBooking();
+
+        prepareScheduleUpdate(current);
+
+        stubRecoveryExpiration();
+
+        stubRecoveryAvailability();
+
+        when(repository.updateScheduleIfCurrent(
+                tenantId,
+                bookingId,
+                BookingStatus.PENDING_CONFIRMATION,
+                previousStart,
+                previousUpdatedAt,
+                EXPECTED_SCHEDULE_REVISION,
+                requestedStart,
+                newEnd,
+                requestedStart,
+                newEnd,
+                clock.instant()
+        )).thenThrow(new BookingConflictException(
+                "Conflito durante a atualização da agenda."
+        ));
+
+        BookingConflictException exception = assertThrows(
+                BookingConflictException.class,
+                this::executeReschedule
+        );
+
+        assertEquals(
+                "Conflito durante a atualização da agenda.",
+                exception.getMessage()
+        );
+
+        verifyRecoveryInvocationCounts();
+
+        verifyScheduleUpdate();
+
+        verifyNoInteractions(
+                historyUseCase,
+                overrideAuditUseCase
+        );
+    }
+
+    @Test
+    void shouldNotExecuteSecondCleanupWhenFirstCleanupReleasesDestination() {
+
+        Booking current = prepareBooking();
+
+        prepareScheduleUpdate(current);
+
+        prepareHistory(current);
+
+        when(expireProfessionalPendingBookings.execute(
+                tenantId,
+                professionalId,
+                requestedStart,
+                newEnd
+        )).thenReturn(1);
+
+        prepareAvailableSlot();
+
+        stubScheduleUpdate(true);
+
+        Booking result = executeReschedule();
+
+        assertRescheduledBooking(result);
+
+        verify(expireProfessionalPendingBookings, times(1))
+                .execute(
+                        tenantId,
+                        professionalId,
+                        requestedStart,
+                        newEnd
+                );
+
+        verify(findAvailableSlots, times(1))
+                .executeForWrite(
+                        tenantId,
+                        professionalId,
+                        requestedDate,
+                        75,
+                        0,
+                        0,
+                        15,
+                        bookingId
+                );
+
+        verifyScheduleUpdate();
+
+        verifyRescheduleHistory();
+    }
+
+    // =========================================================
+    // PREPARAÇÃO DOS CENÁRIOS
+    // =========================================================
+
+    private Booking executeReschedule() {
+
+        return useCase.execute(
+                tenantId,
+                bookingId,
+                requestedStart,
+                changedBy,
+                REASON
+        );
+    }
+
+    private Booking prepareBooking() {
+
+        Booking current = mock(Booking.class);
+
+        Booking updated = mock(Booking.class);
+
+        when(repository.findById(
+                tenantId,
+                bookingId
+        )).thenReturn(Optional.of(current));
+
+        when(bookingPolicyRepository.findByTenantId(
+                tenantId
+        )).thenReturn(
+                Optional.of(BookingPolicy.defaults())
+        );
+
+        when(current.start())
+                .thenReturn(previousStart);
+
+        when(current.reschedule(
+                requestedStart,
+                clock.instant()
+        )).thenReturn(updated);
+
+        when(current.professionalId())
+                .thenReturn(professionalId);
+
+        when(current.durationMinutesSnapshot())
+                .thenReturn(75);
+
+        when(timezonePort.timezone(tenantId))
+                .thenReturn(ZONE);
+
+        when(updated.occupiedStart())
+                .thenReturn(requestedStart);
+
+        when(updated.occupiedEnd())
+                .thenReturn(newEnd);
+
+        return current;
+    }
+
+    private void prepareScheduleUpdate(Booking current) {
+
+        Booking updated = current.reschedule(
+                requestedStart,
+                clock.instant()
+        );
+
+        when(current.status())
+                .thenReturn(
+                        BookingStatus.PENDING_CONFIRMATION
+                );
+
+        when(current.updatedAt())
+                .thenReturn(previousUpdatedAt);
+
+        when(current.scheduleRevision())
+                .thenReturn(EXPECTED_SCHEDULE_REVISION);
+
+        when(updated.start())
+                .thenReturn(requestedStart);
+
+        when(updated.end())
+                .thenReturn(newEnd);
+    }
+
+    private void prepareHistory(Booking current) {
+
+        when(current.end())
+                .thenReturn(previousEnd);
+    }
+
+    private AvailableSlot availableSlot() {
+
+        return new AvailableSlot(
+                requestedStart.atZone(ZONE)
+                        .toOffsetDateTime(),
+                newEnd.atZone(ZONE)
+                        .toOffsetDateTime()
+        );
+    }
+
+    private void prepareAvailableSlot() {
+
+        when(findAvailableSlots.executeForWrite(
+                tenantId,
+                professionalId,
+                requestedDate,
+                75,
+                0,
+                0,
+                15,
+                bookingId
+        )).thenReturn(
+                List.of(availableSlot())
+        );
+    }
+
+    private void stubRecoveryExpiration() {
+
+        when(expireProfessionalPendingBookings.execute(
+                tenantId,
+                professionalId,
+                requestedStart,
+                newEnd
+        )).thenReturn(0, 1);
+    }
+
+    private void stubRecoveryAvailability() {
+
+        when(findAvailableSlots.executeForWrite(
+                tenantId,
+                professionalId,
+                requestedDate,
+                75,
+                0,
+                0,
+                15,
+                bookingId
+        ))
+                .thenReturn(List.of())
+                .thenReturn(List.of(availableSlot()));
+    }
+
+    private void stubScheduleUpdate(boolean result) {
+
+        when(repository.updateScheduleIfCurrent(
+                tenantId,
+                bookingId,
+                BookingStatus.PENDING_CONFIRMATION,
+                previousStart,
+                previousUpdatedAt,
+                EXPECTED_SCHEDULE_REVISION,
+                requestedStart,
+                newEnd,
+                requestedStart,
+                newEnd,
+                clock.instant()
+        )).thenReturn(result);
+    }
+
+    // =========================================================
+    // VERIFICAÇÕES
+    // =========================================================
+
+    private void assertRescheduledBooking(Booking result) {
+
+        assertNotNull(result);
+
+        assertEquals(
+                requestedStart,
+                result.start()
+        );
+
+        assertEquals(
+                newEnd,
+                result.end()
+        );
+
+        assertEquals(
+                requestedStart,
+                result.occupiedStart()
+        );
+
+        assertEquals(
+                newEnd,
+                result.occupiedEnd()
+        );
+    }
+
+    private void verifyExpirationInOrder(InOrder order) {
+
+        order.verify(
+                expireProfessionalPendingBookings,
+                calls(1)
+        ).execute(
+                tenantId,
+                professionalId,
+                requestedStart,
+                newEnd
+        );
+    }
+
+    private void verifyAvailabilityInOrder(InOrder order) {
+
+        order.verify(
+                findAvailableSlots,
+                calls(1)
+        ).executeForWrite(
+                tenantId,
+                professionalId,
+                requestedDate,
+                75,
+                0,
+                0,
+                15,
+                bookingId
+        );
+    }
+
+    private void verifyScheduleUpdateInOrder(InOrder order) {
+
+        order.verify(repository)
+                .updateScheduleIfCurrent(
+                        tenantId,
+                        bookingId,
+                        BookingStatus.PENDING_CONFIRMATION,
+                        previousStart,
+                        previousUpdatedAt,
+                        EXPECTED_SCHEDULE_REVISION,
+                        requestedStart,
+                        newEnd,
+                        requestedStart,
+                        newEnd,
+                        clock.instant()
+                );
+    }
+
+    private void verifyHistoryInOrder(InOrder order) {
+
+        order.verify(historyUseCase).execute(
+                tenantId,
+                bookingId,
+                previousStart,
+                previousEnd,
+                requestedStart,
+                newEnd,
+                changedBy,
+                REASON
+        );
+    }
+
+    private void verifyScheduleUpdate() {
+
+        verify(repository, times(1))
+                .updateScheduleIfCurrent(
+                        tenantId,
+                        bookingId,
+                        BookingStatus.PENDING_CONFIRMATION,
+                        previousStart,
+                        previousUpdatedAt,
+                        EXPECTED_SCHEDULE_REVISION,
+                        requestedStart,
+                        newEnd,
+                        requestedStart,
+                        newEnd,
+                        clock.instant()
+                );
+    }
+
+    private void verifyRescheduleHistory() {
+
+        verify(historyUseCase, times(1)).execute(
+                tenantId,
+                bookingId,
+                previousStart,
+                previousEnd,
+                requestedStart,
+                newEnd,
+                changedBy,
+                REASON
+        );
+    }
+
+    private void verifyRecoveryInvocationCounts() {
+
+        verify(expireProfessionalPendingBookings, times(2))
+                .execute(
+                        tenantId,
+                        professionalId,
+                        requestedStart,
+                        newEnd
+                );
+
+        verify(findAvailableSlots, times(2))
+                .executeForWrite(
+                        tenantId,
+                        professionalId,
+                        requestedDate,
+                        75,
+                        0,
+                        0,
+                        15,
+                        bookingId
+                );
+    }
+
+    private void assertNoScheduleWritten() {
+
+        verify(repository, never())
+                .updateScheduleIfCurrent(
+                        any(),
+                        any(),
+                        any(),
+                        any(),
+                        any(),
+                        anyLong(),
+                        any(),
+                        any(),
+                        any(),
+                        any(),
+                        any()
+                );
+
+        verifyNoInteractions(
+                historyUseCase,
+                overrideAuditUseCase
+        );
+    }
+}
+
+
+================================================================================
+ARQUIVO: src\test\java\com\spaflow\booking\support\PostgresConcurrencyTestSupport.java
+================================================================================
+package com.spaflow.booking.support;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+public final class PostgresConcurrencyTestSupport {
+
+    private PostgresConcurrencyTestSupport() {
+    }
+
+    public static int currentBackendPid(
+            JdbcTemplate jdbc
+    ) {
+        return Objects.requireNonNull(
+                jdbc.queryForObject(
+                        "SELECT pg_backend_pid()",
+                        Integer.class
+                )
+        );
+    }
+
+    // =====================================================
+    // BLOQUEIOS DIRETOS E TRANSITIVOS
+    // =====================================================
+
+    public static int blockedSessionCount(
+            JdbcTemplate jdbc,
+            int blockingPid
+    ) {
+
+        return Objects.requireNonNull(
+                jdbc.queryForObject(
+                        """
+                                WITH RECURSIVE lock_edges AS MATERIALIZED (
+                                    SELECT
+                                        a.pid AS blocked_pid,
+                                        b.blocking_pid
+                                    FROM pg_stat_activity a
+                                    CROSS JOIN LATERAL
+                                        unnest(pg_blocking_pids(a.pid))
+                                        AS b(blocking_pid)
+                                    WHERE a.datname = current_database()
+                                ),
+                                blocked_sessions(pid) AS (
+                                    SELECT CAST(? AS integer)
+                                
+                                    UNION
+                                
+                                    SELECT e.blocked_pid
+                                    FROM lock_edges e
+                                    JOIN blocked_sessions s
+                                      ON e.blocking_pid = s.pid
+                                )
+                                SELECT COUNT(*)::integer - 1
+                                FROM blocked_sessions
+                                """,
+                        Integer.class,
+                        blockingPid
+                )
+        );
+    }
+
+    // =====================================================
+    // AGUARDAR CONTENÇÃO REAL
+    // =====================================================
+
+    public static void awaitBlockedSessions(
+            JdbcTemplate jdbc,
+            int blockingPid,
+            int minimumSessions,
+            Duration timeout
+    ) throws InterruptedException {
+
+        Objects.requireNonNull(jdbc);
+        Objects.requireNonNull(timeout);
+
+        if (blockingPid <= 0) {
+            throw new IllegalArgumentException(
+                    "PID bloqueador inválido."
+            );
+        }
+
+        if (minimumSessions <= 0) {
+            throw new IllegalArgumentException(
+                    "Quantidade de sessões inválida."
+            );
+        }
+
+        if (timeout.isZero() || timeout.isNegative()) {
+            throw new IllegalArgumentException(
+                    "Timeout deve ser positivo."
+            );
+        }
+
+        long startedAt = System.nanoTime();
+
+        int lastObservedCount = 0;
+
+        while (
+                System.nanoTime() - startedAt
+                        < timeout.toNanos()
+        ) {
+
+            lastObservedCount = blockedSessionCount(
+                    jdbc,
+                    blockingPid
+            );
+
+            if (lastObservedCount >= minimumSessions) {
+                return;
+            }
+
+            TimeUnit.MILLISECONDS.sleep(25);
+        }
+
+        throw new AssertionError(
+                """
+                        Não foram observadas as sessões bloqueadas.
+                        
+                        PID bloqueador: %d
+                        Sessões esperadas: %d
+                        Sessões observadas: %d
+                        Timeout: %s
+                        
+                        Diagnóstico PostgreSQL:
+                        %s
+                        """.formatted(
+                        blockingPid,
+                        minimumSessions,
+                        lastObservedCount,
+                        timeout,
+                        describeSessions(jdbc)
+                )
+        );
+    }
+
+    // =====================================================
+    // DIAGNÓSTICO DAS SESSÕES
+    // =====================================================
+
+    public static String describeSessions(
+            JdbcTemplate jdbc
+    ) {
+
+        List<Map<String, Object>> sessions =
+                jdbc.queryForList(
+                        """
+                                SELECT
+                                    pid,
+                                    state,
+                                    wait_event_type,
+                                    wait_event,
+                                    pg_blocking_pids(pid)::text
+                                        AS blocking_pids,
+                                    xact_start
+                                FROM pg_stat_activity
+                                WHERE datname = current_database()
+                                  AND pid <> pg_backend_pid()
+                                ORDER BY pid
+                                """
+                );
+
+        StringBuilder result = new StringBuilder();
+
+        for (Map<String, Object> session : sessions) {
+
+            result.append(session)
+                    .append(System.lineSeparator());
+        }
+
+        return result.toString();
+    }
+
+    // =====================================================
+    // SINCRONIZAÇÃO ENTRE THREADS
+    // =====================================================
+
+    public static void awaitLatch(
+            CountDownLatch latch,
+            Duration timeout
+    ) {
+
+        try {
+
+            boolean released = latch.await(
+                    timeout.toMillis(),
+                    TimeUnit.MILLISECONDS
+            );
+
+            if (!released) {
+                throw new AssertionError(
+                        "Timeout aguardando sincronização."
+                );
+            }
+
+        } catch (InterruptedException exception) {
+
+            Thread.currentThread().interrupt();
+
+            throw new IllegalStateException(
+                    "Thread de teste interrompida.",
+                    exception
+            );
+        }
+    }
+}
+
+
+================================================================================
+ARQUIVO: src\test\java\com\spaflow\booking\support\PublicBookingIntegrationTestSupport.java
+================================================================================
+package com.spaflow.booking.support;
+
+import com.spaflow.customer.application.port.out.CustomerVerificationRepositoryPort;
+import com.spaflow.customer.application.usecase.OtpCryptoService;
+import com.spaflow.customer.domain.model.VerificationChannel;
+import com.spaflow.shared.support.TestJwtKeys;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import tools.jackson.databind.ObjectMapper;
+
+import java.math.BigDecimal;
+import java.security.SecureRandom;
+import java.sql.Time;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Base64;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest(properties = {
+        "spaflow.public-booking.verification.outbox.enabled=false",
+        "spaflow.booking.expiration.enabled=false",
+        "spaflow.security.rate-limit.cleanup.enabled=false",
+        "spaflow.security.rate-limit.policies[PUBLIC_BOOKING_CREATE_IP].limit=100",
+        "spaflow.security.rate-limit.policies[PUBLIC_BOOKING_CREATE_IP].window=PT10M"
+})
+@AutoConfigureMockMvc
+@Testcontainers
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+public abstract class PublicBookingIntegrationTestSupport {
+
+    @Container
+    protected static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:17-alpine");
+
+    protected static final ZoneId ZONE = ZoneId.of("America/Sao_Paulo");
+
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private static final String OTP_KEY = generateKey();
+    private static final String OUTBOX_KEY = generateKey();
+    private static final String RATE_LIMIT_KEY = generateKey();
+
+    @Autowired
+    protected MockMvc mvc;
+
+    @Autowired
+    protected JdbcTemplate jdbc;
+
+    @Autowired
+    protected OtpCryptoService otpCrypto;
+
+    @Autowired
+    protected CustomerVerificationRepositoryPort verifications;
+
+    @Autowired
+    protected PlatformTransactionManager transactionManager;
+
+    protected TransactionTemplate transactions;
+
+    protected final ObjectMapper mapper = new ObjectMapper();
+
+    public record Fixture(
+            UUID tenantId,
+            String slug,
+            UUID serviceId,
+            UUID professionalId,
+            Instant start
+    ) {
+    }
+
+    public record VerifiedToken(
+            UUID verificationId,
+            String token
+    ) {
+        @Override
+        public String toString() {
+            return "VerifiedToken[token=[REDACTED]]";
+        }
+    }
+
+    public record PublicBookingFixture(
+            UUID tenantId,
+            String slug,
+            UUID bookingId,
+            UUID verificationId
+    ) {
+    }
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+
+        registry.add(
+                "spring.datasource.url",
+                POSTGRES::getJdbcUrl
+        );
+
+        registry.add(
+                "spring.datasource.username",
+                POSTGRES::getUsername
+        );
+
+        registry.add(
+                "spring.datasource.password",
+                POSTGRES::getPassword
+        );
+
+        registry.add(
+                "spaflow.public-booking.verification.hmac-secret-base64",
+                () -> OTP_KEY
+        );
+
+        registry.add(
+                "spaflow.public-booking.verification.outbox-key-base64",
+                () -> OUTBOX_KEY
+        );
+
+        registry.add(
+                "spaflow.security.rate-limit.hmac-secret-base64",
+                () -> RATE_LIMIT_KEY
+        );
+
+        TestJwtKeys.register(registry);
+    }
+
+    private static String generateKey() {
+
+        byte[] bytes = new byte[32];
+
+        RANDOM.nextBytes(bytes);
+
+        return Base64.getEncoder().encodeToString(bytes);
+    }
+
+    @BeforeEach
+    void initializeIntegrationSupport() {
+
+        transactions = new TransactionTemplate(
+                transactionManager
+        );
+
+        // Executado exclusivamente no banco descartável.
+        jdbc.update("DELETE FROM rate_limit_counters");
+    }
+
+    protected Fixture createFixture() {
+
+        UUID tenantId = UUID.randomUUID();
+        UUID categoryId = UUID.randomUUID();
+        UUID serviceId = UUID.randomUUID();
+        UUID professionalId = UUID.randomUUID();
+
+        String slug = "public-booking-" + tenantId;
+
+        LocalDate date = LocalDate.now(ZONE)
+                .plusDays(7);
+
+        Instant start = date.atTime(14, 0)
+                .atZone(ZONE)
+                .toInstant();
+
+        Timestamp now = Timestamp.from(Instant.now());
+
+        jdbc.update("""
+                        INSERT INTO tenants (
+                            id, name, slug, status, timezone
+                        )
+                        VALUES (?, ?, ?, 'ACTIVE', ?)
+                        """,
+                tenantId,
+                "SpaFlow Integration Test",
+                slug,
+                ZONE.getId()
+        );
+
+        jdbc.update("""
+                        INSERT INTO tenant_settings (
+                            tenant_id,
+                            public_name,
+                            public_booking_enabled
+                        )
+                        VALUES (?, ?, TRUE)
+                        """,
+                tenantId,
+                "SpaFlow Integration Test"
+        );
+
+        jdbc.update("""
+                        INSERT INTO service_categories (
+                            id, tenant_id, name,
+                            active, created_at, updated_at
+                        )
+                        VALUES (?, ?, ?, TRUE, ?, ?)
+                        """,
+                categoryId,
+                tenantId,
+                "Massagens",
+                now,
+                now
+        );
+
+        jdbc.update("""
+                        INSERT INTO spa_services (
+                            id, tenant_id, category_id,
+                            name, duration_minutes, price,
+                            status, public_visible,
+                            created_at, updated_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', TRUE, ?, ?)
+                        """,
+                serviceId,
+                tenantId,
+                categoryId,
+                "Massagem Relaxante",
+                60,
+                new BigDecimal("150.00"),
+                now,
+                now
+        );
+
+        jdbc.update("""
+                        INSERT INTO professionals (
+                            id, tenant_id, full_name,
+                            status, public_visible,
+                            created_at, updated_at
+                        )
+                        VALUES (?, ?, ?, 'ACTIVE', TRUE, ?, ?)
+                        """,
+                professionalId,
+                tenantId,
+                "Profissional Teste",
+                now,
+                now
+        );
+
+        jdbc.update("""
+                        INSERT INTO professional_services (
+                            tenant_id,
+                            professional_id,
+                            service_id,
+                            created_at
+                        )
+                        VALUES (?, ?, ?, ?)
+                        """,
+                tenantId,
+                professionalId,
+                serviceId,
+                now
+        );
+
+        for (UUID owner : new UUID[]{null, professionalId}) {
+
+            jdbc.update("""
+                            INSERT INTO availability_weekly_hours (
+                                id, tenant_id, professional_id,
+                                day_of_week, start_time, end_time
+                            )
+                            VALUES (?, ?, ?, ?, ?, ?)
+                            """,
+                    UUID.randomUUID(),
+                    tenantId,
+                    owner,
+                    date.getDayOfWeek().getValue(),
+                    Time.valueOf("08:00:00"),
+                    Time.valueOf("20:00:00")
+            );
+        }
+
+        return new Fixture(
+                tenantId,
+                slug,
+                serviceId,
+                professionalId,
+                start
+        );
+    }
+
+    protected VerifiedToken createVerifiedToken(
+            Fixture fixture
+    ) {
+
+        UUID verificationId = UUID.randomUUID();
+
+        String rawToken = otpCrypto.generateToken();
+
+        String email = verificationId + "@example.test";
+
+        String phone = "+55119" + String.format(
+                "%08d",
+                RANDOM.nextInt(100_000_000)
+        );
+
+        String codeHash = otpCrypto.hashCode(
+                fixture.tenantId(),
+                verificationId,
+                VerificationChannel.EMAIL.name(),
+                "123456"
+        );
+
+        Instant now = Instant.now();
+
+        verifications.create(
+                verificationId,
+                fixture.tenantId(),
+                "Cliente Teste",
+                email,
+                phone,
+                VerificationChannel.EMAIL,
+                codeHash,
+                now.plusSeconds(300)
+        );
+
+        boolean verified = verifications.markVerified(
+                fixture.tenantId(),
+                verificationId,
+                VerificationChannel.EMAIL,
+                now,
+                otpCrypto.hashToken(rawToken),
+                now.plusSeconds(600)
+        );
+
+        assertThat(verified).isTrue();
+
+        return new VerifiedToken(
+                verificationId,
+                rawToken
+        );
+    }
+
+    protected PublicBookingFixture createPublicBooking()
+            throws Exception {
+
+        return createPublicBooking(createFixture());
+    }
+
+    protected PublicBookingFixture createPublicBooking(Fixture fixture) throws Exception {
+
+        VerifiedToken verification =
+                createVerifiedToken(fixture);
+
+        String response = mvc.perform(
+                        post("/api/v1/public/"
+                                + fixture.slug()
+                                + "/bookings")
+                                .header(
+                                        "Idempotency-Key",
+                                        UUID.randomUUID().toString()
+                                )
+                                .contentType(
+                                        MediaType.APPLICATION_JSON
+                                )
+                                .content("""
+                                        {
+                                            "verificationToken": "%s",
+                                            "serviceId": "%s",
+                                            "professionalId": "%s",
+                                            "start": "%s",
+                                            "customerMessage": "Teste de integração"
+                                        }
+                                        """.formatted(
+                                        verification.token(),
+                                        fixture.serviceId(),
+                                        fixture.professionalId(),
+                                        fixture.start()
+                                ))
+                )
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.bookingId").isNotEmpty())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        UUID bookingId = UUID.fromString(
+                mapper.readTree(response)
+                        .get("bookingId")
+                        .stringValue()
+        );
+
+        return new PublicBookingFixture(
+                fixture.tenantId(),
+                fixture.slug(),
+                bookingId,
+                verification.verificationId()
+        );
+    }
+}
+
+

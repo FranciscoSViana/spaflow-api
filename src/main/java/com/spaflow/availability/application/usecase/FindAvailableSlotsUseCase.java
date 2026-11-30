@@ -8,6 +8,7 @@ import com.spaflow.availability.domain.model.OccupiedInterval;
 import com.spaflow.availability.domain.model.TimeBlock;
 import com.spaflow.availability.domain.model.WeeklyHours;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.*;
@@ -26,7 +27,8 @@ public class FindAvailableSlotsUseCase {
     public FindAvailableSlotsUseCase(
             AvailabilityRepositoryPort repository,
             TenantTimezonePort timezonePort,
-            Clock clock, BookingOccupancyPort bookingOccupancyPort
+            Clock clock,
+            BookingOccupancyPort bookingOccupancyPort
     ) {
         this.repository = repository;
         this.timezonePort = timezonePort;
@@ -44,6 +46,80 @@ public class FindAvailableSlotsUseCase {
             int bufferAfterMinutes,
             int stepMinutes,
             UUID excludedBookingId
+    ) {
+
+        return findSlots(
+                tenantId,
+                professionalId,
+                date,
+                durationMinutes,
+                bufferBeforeMinutes,
+                bufferAfterMinutes,
+                stepMinutes,
+                excludedBookingId,
+                false
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public List<AvailableSlot> execute(
+            UUID tenantId,
+            UUID professionalId,
+            LocalDate date,
+            int durationMinutes,
+            int bufferBeforeMinutes,
+            int bufferAfterMinutes,
+            int stepMinutes
+    ) {
+
+        return findSlots(
+                tenantId,
+                professionalId,
+                date,
+                durationMinutes,
+                bufferBeforeMinutes,
+                bufferAfterMinutes,
+                stepMinutes,
+                null,
+                false
+        );
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public List<AvailableSlot> executeForWrite(
+            UUID tenantId,
+            UUID professionalId,
+            LocalDate date,
+            int durationMinutes,
+            int bufferBeforeMinutes,
+            int bufferAfterMinutes,
+            int stepMinutes,
+            UUID excludedBookingId
+    ) {
+
+        return findSlots(
+                tenantId,
+                professionalId,
+                date,
+                durationMinutes,
+                bufferBeforeMinutes,
+                bufferAfterMinutes,
+                stepMinutes,
+                excludedBookingId,
+                true
+        );
+    }
+
+    private List<AvailableSlot> findSlots(
+            UUID tenantId,
+            UUID professionalId,
+            LocalDate date,
+            int durationMinutes,
+            int bufferBeforeMinutes,
+            int bufferAfterMinutes,
+            int stepMinutes,
+            UUID excludedBookingId,
+            boolean physical
     ) {
 
         validateParameters(
@@ -99,21 +175,40 @@ public class FindAvailableSlotsUseCase {
                 .atStartOfDay(zone)
                 .toInstant();
 
-        List<OccupiedInterval> occupiedIntervals =
-                excludedBookingId == null
-                        ? bookingOccupancyPort.findOccupiedIntervals(
-                        tenantId,
-                        professionalId,
-                        dayStart,
-                        dayEnd
-                )
-                        : bookingOccupancyPort.findOccupiedIntervalsExcluding(
-                        tenantId,
-                        professionalId,
-                        dayStart,
-                        dayEnd,
-                        excludedBookingId
-                );
+        List<OccupiedInterval> occupiedIntervals;
+
+        if (physical) {
+
+            occupiedIntervals =
+                    bookingOccupancyPort.findPhysicalOccupiedIntervals(
+                            tenantId,
+                            professionalId,
+                            dayStart,
+                            dayEnd,
+                            excludedBookingId
+                    );
+
+        } else if (excludedBookingId == null) {
+
+            occupiedIntervals =
+                    bookingOccupancyPort.findOccupiedIntervals(
+                            tenantId,
+                            professionalId,
+                            dayStart,
+                            dayEnd
+                    );
+
+        } else {
+
+            occupiedIntervals =
+                    bookingOccupancyPort.findOccupiedIntervalsExcluding(
+                            tenantId,
+                            professionalId,
+                            dayStart,
+                            dayEnd,
+                            excludedBookingId
+                    );
+        }
 
         List<TimeBlock> blocks = repository.blocks(
                 tenantId,
@@ -266,33 +361,12 @@ public class FindAvailableSlotsUseCase {
         return List.copyOf(availableSlots);
     }
 
-    @Transactional(readOnly = true)
-    public List<AvailableSlot> execute(
-            UUID tenantId,
-            UUID professionalId,
-            LocalDate date,
-            int durationMinutes,
-            int bufferBeforeMinutes,
-            int bufferAfterMinutes,
-            int stepMinutes
-    ) {
-        return execute(
-                tenantId,
-                professionalId,
-                date,
-                durationMinutes,
-                bufferBeforeMinutes,
-                bufferAfterMinutes,
-                stepMinutes,
-                null
-        );
-    }
-
     private boolean hasBookingConflict(
             List<OccupiedInterval> occupiedIntervals,
             Instant candidateOccupiedStart,
             Instant candidateOccupiedEnd
     ) {
+
         return occupiedIntervals.stream()
                 .anyMatch(interval -> interval.overlaps(
                         candidateOccupiedStart,
@@ -352,11 +426,17 @@ public class FindAvailableSlotsUseCase {
         }
     }
 
-    private LocalTime max(LocalTime first, LocalTime second) {
+    private LocalTime max(
+            LocalTime first,
+            LocalTime second
+    ) {
         return first.isAfter(second) ? first : second;
     }
 
-    private LocalTime min(LocalTime first, LocalTime second) {
+    private LocalTime min(
+            LocalTime first,
+            LocalTime second
+    ) {
         return first.isBefore(second) ? first : second;
     }
 

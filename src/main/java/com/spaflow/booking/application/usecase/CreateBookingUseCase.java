@@ -31,6 +31,7 @@ import java.util.UUID;
 public class CreateBookingUseCase {
 
     private static final int SLOT_STEP_MINUTES = 15;
+
     private static final int DEFAULT_PENDING_TTL_MINUTES = 30;
 
     private final TenantSettingsRepositoryPort tenantSettingsRepository;
@@ -39,9 +40,13 @@ public class CreateBookingUseCase {
     private final TenantTimezonePort timezonePort;
     private final Clock clock;
     private final RecordBookingStatusHistoryUseCase historyUseCase;
+
     private final ExpireProfessionalPendingBookingsUseCase expireProfessionalPendingBookings;
+
     private final BookingPolicyRepositoryPort bookingPolicyRepository;
+
     private final RecordBookingPolicyOverrideAuditUseCase overrideAuditUseCase;
+
     private final ScheduleLockPort scheduleLock;
 
     public CreateBookingUseCase(
@@ -52,15 +57,22 @@ public class CreateBookingUseCase {
             Clock clock,
             RecordBookingStatusHistoryUseCase historyUseCase,
             ExpireProfessionalPendingBookingsUseCase
-                    expireProfessionalPendingBookings, BookingPolicyRepositoryPort bookingPolicyRepository, RecordBookingPolicyOverrideAuditUseCase overrideAuditUseCase, ScheduleLockPort scheduleLock
+                    expireProfessionalPendingBookings,
+            BookingPolicyRepositoryPort bookingPolicyRepository,
+            RecordBookingPolicyOverrideAuditUseCase overrideAuditUseCase,
+            ScheduleLockPort scheduleLock
     ) {
+
         this.tenantSettingsRepository = tenantSettingsRepository;
         this.repository = repository;
         this.findAvailableSlots = findAvailableSlots;
         this.timezonePort = timezonePort;
         this.clock = clock;
         this.historyUseCase = historyUseCase;
-        this.expireProfessionalPendingBookings = expireProfessionalPendingBookings;
+
+        this.expireProfessionalPendingBookings =
+                expireProfessionalPendingBookings;
+
         this.bookingPolicyRepository = bookingPolicyRepository;
         this.overrideAuditUseCase = overrideAuditUseCase;
         this.scheduleLock = scheduleLock;
@@ -76,6 +88,7 @@ public class CreateBookingUseCase {
             String customerMessage,
             UUID changedBy
     ) {
+
         return execute(
                 tenantId,
                 customerId,
@@ -99,20 +112,45 @@ public class CreateBookingUseCase {
             UUID changedBy,
             BookingPolicyOverride override
     ) {
-        Objects.requireNonNull(tenantId, "Tenant obrigatório.");
-        Objects.requireNonNull(customerId, "Cliente obrigatório.");
-        Objects.requireNonNull(professionalId, "Profissional obrigatório.");
-        Objects.requireNonNull(serviceId, "Serviço obrigatório.");
-        Objects.requireNonNull(requestedStart, "Data de início obrigatória.");
-        Objects.requireNonNull(override, "Exceção administrativa obrigatória.");
+
+        Objects.requireNonNull(
+                tenantId,
+                "Tenant obrigatório."
+        );
+
+        Objects.requireNonNull(
+                customerId,
+                "Cliente obrigatório."
+        );
+
+        Objects.requireNonNull(
+                professionalId,
+                "Profissional obrigatório."
+        );
+
+        Objects.requireNonNull(
+                serviceId,
+                "Serviço obrigatório."
+        );
+
+        Objects.requireNonNull(
+                requestedStart,
+                "Data de início obrigatória."
+        );
+
+        Objects.requireNonNull(
+                override,
+                "Exceção administrativa obrigatória."
+        );
 
         // Serializar operações que modificam a agenda.
         scheduleLock.acquire(tenantId);
 
-        // 1. Validar horário solicitado
+        // 1. Validar horário solicitado.
         Instant now = clock.instant();
 
         if (!requestedStart.isAfter(now)) {
+
             throw new IllegalArgumentException(
                     "Não é permitido agendar horários passados."
             );
@@ -129,14 +167,18 @@ public class CreateBookingUseCase {
                 override.shouldBypassAdvanceRules()
         );
 
-        // 2. Validar cliente no tenant
-        if (!repository.customerExists(tenantId, customerId)) {
+        // 2. Validar cliente no tenant.
+        if (!repository.customerExists(
+                tenantId,
+                customerId
+        )) {
+
             throw new IllegalArgumentException(
                     "Cliente não encontrado neste estabelecimento."
             );
         }
 
-        // 3. Buscar serviço e validar profissional
+        // 3. Buscar serviço e validar profissional.
         ServiceSnapshot service = repository.findServiceSnapshot(
                 tenantId,
                 professionalId,
@@ -147,6 +189,7 @@ public class CreateBookingUseCase {
 
         if (service.durationMinutes() <= 0
                 || service.durationMinutes() > 480) {
+
             throw new IllegalArgumentException(
                     "Duração do serviço inválida ou superior a 480 minutos."
             );
@@ -154,12 +197,13 @@ public class CreateBookingUseCase {
 
         if (service.bufferBeforeMinutes() < 0
                 || service.bufferAfterMinutes() < 0) {
+
             throw new IllegalArgumentException(
                     "Os intervalos de preparação não podem ser negativos."
             );
         }
 
-        // 4. Calcular os intervalos antes de consultar disponibilidade
+        // 4. Calcular os intervalos antes de consultar disponibilidade.
         Instant serviceEnd = requestedStart.plusSeconds(
                 Math.multiplyExact(
                         service.durationMinutes(),
@@ -181,15 +225,15 @@ public class CreateBookingUseCase {
                 )
         );
 
-        // 5. Resolver timezone e data local do tenant
+        // 5. Resolver timezone e data local do tenant.
         ZoneId zone = timezonePort.timezone(tenantId);
 
         LocalDate localDate = requestedStart
                 .atZone(zone)
                 .toLocalDate();
 
-        // 6. Expirar reservas vencidas que ocupam o intervalo
-        // Executado na mesma transação da criação
+        // 6. Expirar reservas vencidas que ocupam o intervalo.
+        // Executado na mesma transação da criação.
         expireProfessionalPendingBookings.execute(
                 tenantId,
                 professionalId,
@@ -197,16 +241,18 @@ public class CreateBookingUseCase {
                 occupiedEnd
         );
 
-        // 7. Consultar disponibilidade após liberar reservas vencidas
-        List<AvailableSlot> slots = findAvailableSlots.execute(
-                tenantId,
-                professionalId,
-                localDate,
-                service.durationMinutes(),
-                service.bufferBeforeMinutes(),
-                service.bufferAfterMinutes(),
-                SLOT_STEP_MINUTES
-        );
+        // 7. Consultar disponibilidade física.
+        List<AvailableSlot> slots =
+                findAvailableSlots.executeForWrite(
+                        tenantId,
+                        professionalId,
+                        localDate,
+                        service.durationMinutes(),
+                        service.bufferBeforeMinutes(),
+                        service.bufferAfterMinutes(),
+                        SLOT_STEP_MINUTES,
+                        null
+                );
 
         boolean available = slots.stream().anyMatch(
                 slot -> slot.start()
@@ -214,25 +260,71 @@ public class CreateBookingUseCase {
                         .equals(requestedStart)
         );
 
+        /*
+         * Recuperação controlada da janela residual de expiração.
+         *
+         * Uma reserva pode vencer após a primeira expiração
+         * direcionada e permanecer fisicamente ocupada.
+         *
+         * Quando o horário estiver indisponível, executar uma
+         * segunda expiração direcionada e consultar novamente
+         * a disponibilidade física.
+         *
+         * A segunda consulta é obrigatória independentemente
+         * da quantidade de reservas expiradas nesta transação,
+         * pois o scheduler pode ter liberado o intervalo em
+         * uma transação concorrente.
+         *
+         * Não executar retry de persistência nem abrir
+         * uma nova transação.
+         */
         if (!available) {
+
+            expireProfessionalPendingBookings.execute(
+                    tenantId,
+                    professionalId,
+                    occupiedStart,
+                    occupiedEnd
+            );
+
+            available = findAvailableSlots.executeForWrite(
+                    tenantId,
+                    professionalId,
+                    localDate,
+                    service.durationMinutes(),
+                    service.bufferBeforeMinutes(),
+                    service.bufferAfterMinutes(),
+                    SLOT_STEP_MINUTES,
+                    null
+            ).stream().anyMatch(
+                    slot -> slot.start()
+                            .toInstant()
+                            .equals(requestedStart)
+            );
+        }
+
+        if (!available) {
+
             throw new BookingConflictException(
                     "O horário solicitado não está disponível."
             );
         }
 
-        // 8. Consultar TTL de confirmação configurado
+        // 8. Consultar TTL de confirmação configurado.
         int pendingTtlMinutes = tenantSettingsRepository
                 .findByTenantId(tenantId)
                 .map(TenantSettings::pendingTtlMinutes)
                 .orElse(DEFAULT_PENDING_TTL_MINUTES);
 
-        if (pendingTtlMinutes < 5 || pendingTtlMinutes > 1440) {
+        if (pendingTtlMinutes < 5
+                || pendingTtlMinutes > 1440) {
+
             throw new IllegalStateException(
                     "TTL de confirmação inválido para o estabelecimento."
             );
         }
 
-        // 9. Calcular vencimento da confirmação
+        // 9. Calcular vencimento da confirmação.
         Instant createdAt = clock.instant();
 
         Instant expiresAt = createdAt.plus(
@@ -240,7 +332,7 @@ public class CreateBookingUseCase {
                 ChronoUnit.MINUTES
         );
 
-        // 10. Construir agendamento
+        // 10. Construir agendamento.
         Booking booking = new Booking(
                 UUID.randomUUID(),
                 tenantId,
@@ -263,10 +355,10 @@ public class CreateBookingUseCase {
                 createdAt
         );
 
-        // 11. Persistir agendamento
+        // 11. Persistir agendamento.
         Booking saved = repository.save(booking);
 
-        // 12. Registrar histórico de criação
+        // 12. Registrar histórico de criação.
         historyUseCase.execute(
                 tenantId,
                 booking.id(),
@@ -276,6 +368,7 @@ public class CreateBookingUseCase {
                 null
         );
 
+        // 13. Registrar eventual exceção administrativa.
         overrideAuditUseCase.execute(
                 tenantId,
                 saved.id(),

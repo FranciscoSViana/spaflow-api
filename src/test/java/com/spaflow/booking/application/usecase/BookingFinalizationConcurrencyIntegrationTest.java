@@ -1,6 +1,7 @@
 package com.spaflow.booking.application.usecase;
 
 import com.spaflow.availability.domain.exception.TimeBlockBookingConflictException;
+import com.spaflow.availability.domain.exception.WeeklyHoursBookingConflictException;
 import com.spaflow.booking.domain.exception.BookingConflictException;
 import com.spaflow.booking.domain.model.Booking;
 import com.spaflow.booking.domain.model.BookingStatus;
@@ -11,6 +12,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import java.util.concurrent.*;
@@ -394,6 +396,138 @@ class BookingFinalizationConcurrencyIntegrationTest extends BookingFinalizationT
                 .isZero();
 
         assertNoFinalizationHistory(scenario.booking());
+    }
+
+    @Test
+    void shouldAllowOnlyOneConcurrentNoShow() throws Exception {
+        Scenario scenario = prepareScenario(30);
+        assertCompetingFinalizations(scenario, BookingStatus.NO_SHOW, false);
+    }
+
+    @Test
+    void shouldRejectNoShowAfterConcurrentCompletion() throws Exception {
+        assertCompetingFinalizations(prepareScenario(65), BookingStatus.COMPLETED, false);
+    }
+
+    @Test
+    void shouldRejectCompletionAfterConcurrentNoShow() throws Exception {
+        assertCompetingFinalizations(prepareScenario(65), BookingStatus.NO_SHOW, true);
+    }
+
+    private void assertCompetingFinalizations(Scenario scenario, BookingStatus winner,
+                                              boolean secondCompletes) throws Exception {
+        Booking original = scenario.booking();
+        var result = executeWithBlockedOperation(
+                () -> winner == BookingStatus.COMPLETED ? complete(scenario)
+                        : markNoShow.execute(original.tenantId(), original.id(), null),
+                () -> attempt(() -> secondCompletes
+                        ? completeBooking.execute(original.tenantId(), original.id(), null)
+                        : markNoShow.execute(original.tenantId(), original.id(), null)),
+                false);
+        assertThat(result.first().status()).isEqualTo(winner);
+        assertThat(result.second().error()).isInstanceOf(BookingConflictException.class)
+                .hasMessage(secondCompletes
+                        ? "Somente agendamentos confirmados podem ser concluídos."
+                        : "Somente agendamentos confirmados podem ser marcados como ausência.");
+        assertThat(reload(scenario)).isEqualTo(result.first());
+        assertFinalizationHistory(original, winner);
+    }
+
+    @Test
+    void shouldRejectRescheduleAfterConcurrentCompletion() throws Exception {
+        ScheduleScenario scenario = prepareScheduleScenario(65);
+        Booking candidate = createCandidateForNextDay(scenario);
+        UUID actor = UUID.randomUUID();
+        var result = executeWithBlockedOperation(
+                () -> complete(scenario.base()),
+                () -> attempt(() -> rescheduleAt(candidate, scenario.conflictingStart(), actor)),
+                false);
+        assertThat(result.first().status()).isEqualTo(BookingStatus.COMPLETED);
+        assertThat(result.second().error()).isInstanceOf(BookingConflictException.class)
+                .hasMessage("O novo horário não está disponível.");
+        assertThat(reloadBooking(candidate)).isEqualTo(candidate);
+        assertThat(countRescheduleHistory(candidate)).isZero();
+        assertThat(reload(scenario.base())).isEqualTo(result.first());
+        assertFinalizationHistory(scenario.base().booking(), BookingStatus.COMPLETED);
+    }
+
+    @Test
+    void shouldRejectWeeklyReductionAfterConcurrentCompletion() throws Exception {
+        assertConcurrentWeeklyReduction(65, true);
+    }
+
+    @Test
+    void shouldAllowWeeklyReductionAfterConcurrentNoShow() throws Exception {
+        assertConcurrentWeeklyReduction(30, false);
+    }
+
+    private void assertConcurrentWeeklyReduction(int minutesSinceStart, boolean completion)
+            throws Exception {
+        ScheduleScenario scenario = prepareScheduleScenario(minutesSinceStart);
+        Booking original = scenario.base().booking();
+        var hours = scenario.professionalHours();
+        LocalTime proposedEnd = scenario.conflictingStart().atZone(scenario.offset()).toLocalTime();
+        var result = executeWithBlockedOperation(
+                () -> completion ? complete(scenario.base())
+                        : markNoShow.execute(original.tenantId(), original.id(), null),
+                () -> attempt(() -> availability.updateHours(hours.tenantId(), hours.id(),
+                        hours.dayOfWeek(), hours.start(), proposedEnd)), false);
+        BookingStatus expected = completion ? BookingStatus.COMPLETED : BookingStatus.NO_SHOW;
+        assertThat(result.first().status()).isEqualTo(expected);
+        if (completion) {
+            assertThat(result.second().error()).isInstanceOf(WeeklyHoursBookingConflictException.class);
+            assertThat(availability.findHours(hours.tenantId(), hours.id())).isEqualTo(hours);
+        } else {
+            assertThat(result.second().error()).isNull();
+            assertThat(result.second().value().end()).isEqualTo(proposedEnd);
+            assertThat(availability.findHours(hours.tenantId(), hours.id())).isEqualTo(result.second().value());
+        }
+        assertThat(reload(scenario.base())).isEqualTo(result.first());
+        assertFinalizationHistory(original, expected);
+    }
+
+    @Test
+    void shouldFinalizeDifferentTenantsWithoutWaitingForFirstCommit() throws Exception {
+        Scenario first = prepareScenario(65);
+        Scenario second = prepareScenario(65);
+        assertThat(first.booking().tenantId()).isNotEqualTo(second.booking().tenantId());
+        CountDownLatch release = new CountDownLatch(1);
+        CompletableFuture<Booking> uncommitted = new CompletableFuture<>();
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Booking> firstFuture = executor.submit(() -> {
+                try {
+                    TransactionTemplate tx = new TransactionTemplate(transactionManager);
+                    tx.setTimeout(60);
+                    return tx.execute(status -> {
+                        Booking completed = complete(first);
+                        uncommitted.complete(completed);
+                        PostgresConcurrencyTestSupport.awaitLatch(release, Duration.ofSeconds(30));
+                        return completed;
+                    });
+                } catch (RuntimeException | Error error) {
+                    uncommitted.completeExceptionally(error);
+                    throw error;
+                }
+            });
+            Booking firstResult = uncommitted.get(15, TimeUnit.SECONDS);
+            Future<Booking> secondFuture = executor.submit(() -> complete(second));
+            Booking secondResult = secondFuture.get(15, TimeUnit.SECONDS);
+            assertThat(firstFuture.isDone()).isFalse();
+            assertThat(reload(first)).isEqualTo(first.booking());
+            assertThat(reload(second)).isEqualTo(secondResult);
+            assertFinalizationHistory(second.booking(), BookingStatus.COMPLETED);
+            release.countDown();
+            assertThat(firstFuture.get(30, TimeUnit.SECONDS)).isEqualTo(firstResult);
+            assertThat(reload(first)).isEqualTo(firstResult);
+            assertFinalizationHistory(first.booking(), BookingStatus.COMPLETED);
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+            if (!executor.awaitTermination(30, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("As tarefas concorrentes não terminaram.");
+            }
+        }
     }
 
     private <A, B> ConcurrentResult<A, B> executeWithBlockedOperation(
