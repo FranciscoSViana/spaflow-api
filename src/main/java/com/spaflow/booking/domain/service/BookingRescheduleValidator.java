@@ -34,7 +34,7 @@ public final class BookingRescheduleValidator {
             );
         }
 
-        if (!booking.status().occupiesSchedule()) {
+        if (!booking.status().isActiveBooking()) {
             throw new BookingConflictException(
                     "O status atual não permite reagendamento."
             );

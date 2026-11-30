@@ -75,7 +75,7 @@ public record PublicBookingRescheduleIdempotency(
             );
         }
 
-        if (!resultStatus.occupiesSchedule()) {
+        if (!resultStatus.isActiveBooking()) {
 
             throw new IllegalArgumentException(
                     "Status inválido para resultado de reagendamento."

@@ -32,7 +32,7 @@ public final class PublicBookingActionsEvaluator {
             );
         }
 
-        if (!booking.status().occupiesSchedule()) {
+        if (!booking.status().isActiveBooking()) {
 
             return PublicBookingActions.unavailable();
         }

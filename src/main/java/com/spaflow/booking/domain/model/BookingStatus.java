@@ -9,9 +9,14 @@ public enum BookingStatus {
     NO_SHOW,
     EXPIRED;
 
-    public boolean occupiesSchedule() {
+    public boolean isActiveBooking() {
         return this == PENDING_CONFIRMATION
                 || this == CONFIRMED;
+    }
+
+    public boolean hasProtectedOccupiedInterval() {
+        return isActiveBooking()
+                || this == COMPLETED;
     }
 
     public boolean canConfirm() {
@@ -19,8 +24,7 @@ public enum BookingStatus {
     }
 
     public boolean canCancel() {
-        return this == PENDING_CONFIRMATION
-                || this == CONFIRMED;
+        return isActiveBooking();
     }
 
     public boolean canComplete() {

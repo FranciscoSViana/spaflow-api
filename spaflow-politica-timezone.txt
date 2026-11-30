@@ -1,0 +1,363 @@
+﻿====================================================================================================
+ARQUIVO: src\main\java\com\spaflow\availability\adapter\out\persistence\JdbcTenantTimezoneAdapter.java
+====================================================================================================
+package com.spaflow.availability.adapter.out.persistence;
+
+import com.spaflow.availability.application.port.out.TenantTimezonePort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+import java.time.DateTimeException;
+import java.time.ZoneId;
+import java.util.UUID;
+
+@Repository
+public class JdbcTenantTimezoneAdapter
+        implements TenantTimezonePort {
+
+    private final JdbcTemplate jdbcTemplate;
+
+    public JdbcTenantTimezoneAdapter(
+            JdbcTemplate jdbcTemplate
+    ) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    @Override
+    public ZoneId timezone(UUID tenantId) {
+
+        if (tenantId == null) {
+            throw new IllegalArgumentException(
+                    "Tenant Ã© obrigatÃ³rio."
+            );
+        }
+
+        String timezone = jdbcTemplate.query(
+                """
+                        SELECT timezone
+                        FROM tenants
+                        WHERE id = ?
+                        """,
+                rs -> rs.next()
+                        ? rs.getString("timezone")
+                        : null,
+                tenantId
+        );
+
+        if (timezone == null || timezone.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Tenant inexistente ou sem fuso horÃ¡rio."
+            );
+        }
+
+        try {
+            return ZoneId.of(timezone);
+        } catch (DateTimeException exception) {
+            throw new IllegalStateException(
+                    "Fuso horÃ¡rio invÃ¡lido configurado no tenant.",
+                    exception
+            );
+        }
+    }
+}
+
+
+====================================================================================================
+ARQUIVO: src\main\java\com\spaflow\availability\application\port\out\TenantTimezonePort.java
+====================================================================================================
+package com.spaflow.availability.application.port.out;
+
+import java.time.ZoneId;
+import java.util.UUID;
+
+public interface TenantTimezonePort {
+
+    ZoneId timezone(UUID tenantId);
+}
+
+
+====================================================================================================
+ARQUIVO: src\main\java\com\spaflow\booking\adapter\out\persistence\JdbcBookingPolicyOverrideAuditAdapter.java
+====================================================================================================
+package com.spaflow.booking.adapter.out.persistence;
+
+import com.spaflow.booking.application.port.out.BookingPolicyOverrideAuditPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Objects;
+import java.util.UUID;
+
+@Repository
+public class JdbcBookingPolicyOverrideAuditAdapter
+        implements BookingPolicyOverrideAuditPort {
+
+    private final JdbcTemplate jdbcTemplate;
+
+    public JdbcBookingPolicyOverrideAuditAdapter(
+            JdbcTemplate jdbcTemplate
+    ) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void record(
+            UUID tenantId,
+            UUID bookingId,
+            UUID actorUserId,
+            String operation,
+            String reason
+    ) {
+        Objects.requireNonNull(tenantId);
+        Objects.requireNonNull(bookingId);
+        Objects.requireNonNull(actorUserId);
+        Objects.requireNonNull(operation);
+        Objects.requireNonNull(reason);
+
+        jdbcTemplate.update(
+                """
+                        INSERT INTO booking_policy_override_audit (
+                            id,
+                            tenant_id,
+                            booking_id,
+                            actor_user_id,
+                            operation,
+                            reason,
+                            created_at
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, NOW())
+                        """,
+                UUID.randomUUID(),
+                tenantId,
+                bookingId,
+                actorUserId,
+                operation,
+                reason
+        );
+    }
+}
+
+
+====================================================================================================
+ARQUIVO: src\main\java\com\spaflow\booking\adapter\out\persistence\JdbcBookingPolicyRepositoryAdapter.java
+====================================================================================================
+package com.spaflow.booking.adapter.out.persistence;
+
+import com.spaflow.booking.application.port.out.BookingPolicyRepositoryPort;
+import com.spaflow.booking.domain.model.BookingPolicy;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+import java.util.Optional;
+import java.util.UUID;
+
+@Repository
+public class JdbcBookingPolicyRepositoryAdapter implements BookingPolicyRepositoryPort {
+
+    private final JdbcTemplate jdbc;
+
+    public JdbcBookingPolicyRepositoryAdapter(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    public Optional<BookingPolicy> findByTenantId(UUID tenantId) {
+        var results = jdbc.query("""
+                SELECT
+                  COALESCE((booking_policy_json ->> 'minimumBookingNoticeMinutes')::integer, 120),
+                  COALESCE((booking_policy_json ->> 'maximumBookingAdvanceDays')::integer, 60),
+                  COALESCE((booking_policy_json ->> 'minimumCancellationNoticeHours')::integer, 12),
+                  COALESCE((booking_policy_json ->> 'minimumRescheduleNoticeHours')::integer, 24),
+                  COALESCE((booking_policy_json ->> 'maximumFutureBookingsPerCustomer')::integer, 3),
+                  COALESCE((booking_policy_json ->> 'maximumReschedulesPerBooking')::integer, 2)
+                FROM tenant_settings WHERE tenant_id = ?
+                """, (rs, rowNum) -> new BookingPolicy(
+                rs.getInt(1), rs.getInt(2), rs.getInt(3),
+                rs.getInt(4), rs.getInt(5), rs.getInt(6)
+        ), tenantId);
+        return results.stream().findFirst();
+    }
+
+    @Override
+    public boolean update(UUID tenantId, BookingPolicy policy) {
+        int updated = jdbc.update("""
+                        UPDATE tenant_settings
+                        SET booking_policy_json = jsonb_build_object(
+                            'minimumBookingNoticeMinutes', ?,
+                            'maximumBookingAdvanceDays', ?,
+                            'minimumCancellationNoticeHours', ?,
+                            'minimumRescheduleNoticeHours', ?,
+                            'maximumFutureBookingsPerCustomer', ?,
+                            'maximumReschedulesPerBooking', ?
+                        ), updated_at = now()
+                        WHERE tenant_id = ?
+                        """,
+                policy.minimumBookingNoticeMinutes(),
+                policy.maximumBookingAdvanceDays(),
+                policy.minimumCancellationNoticeHours(),
+                policy.minimumRescheduleNoticeHours(),
+                policy.maximumFutureBookingsPerCustomer(),
+                policy.maximumReschedulesPerBooking(),
+                tenantId);
+        return updated == 1;
+    }
+}
+
+
+====================================================================================================
+ARQUIVO: src\main\java\com\spaflow\booking\application\port\out\BookingPolicyRepositoryPort.java
+====================================================================================================
+package com.spaflow.booking.application.port.out;
+
+import com.spaflow.booking.domain.model.BookingPolicy;
+
+import java.util.Optional;
+import java.util.UUID;
+
+public interface BookingPolicyRepositoryPort {
+
+    Optional<BookingPolicy> findByTenantId(UUID tenantId);
+
+    boolean update(UUID tenantId, BookingPolicy policy);
+}
+
+
+====================================================================================================
+ARQUIVO: src\main\java\com\spaflow\tenant\adapter\out\persistence\TenantSettingsPersistenceAdapter.java
+====================================================================================================
+package com.spaflow.tenant.adapter.out.persistence;
+
+import com.spaflow.tenant.application.port.out.TenantSettingsRepositoryPort;
+import com.spaflow.tenant.domain.model.TenantSettings;
+
+import org.springframework.stereotype.Repository;
+
+import java.util.Optional;
+import java.util.UUID;
+
+@Repository
+public class TenantSettingsPersistenceAdapter
+        implements TenantSettingsRepositoryPort {
+
+    private final SpringDataTenantSettingsRepository repository;
+
+    public TenantSettingsPersistenceAdapter(
+            SpringDataTenantSettingsRepository repository
+    ) {
+        this.repository = repository;
+    }
+
+    @Override
+    public Optional<TenantSettings> findByTenantId(UUID tenantId) {
+        return repository.findById(tenantId)
+                .map(TenantSettingsJpaEntity::toDomain);
+    }
+
+    @Override
+    public TenantSettings save(TenantSettings settings) {
+        TenantSettingsJpaEntity entity = repository
+                .findById(settings.tenantId())
+                .orElseGet(
+                        () -> new TenantSettingsJpaEntity(settings)
+                );
+
+        entity.update(settings);
+
+        return repository.saveAndFlush(entity).toDomain();
+    }
+}
+
+
+====================================================================================================
+ARQUIVO: src\main\java\com\spaflow\tenant\application\port\out\TenantSettingsRepositoryPort.java
+====================================================================================================
+package com.spaflow.tenant.application.port.out;
+
+import com.spaflow.tenant.domain.model.TenantSettings;
+
+import java.util.Optional;
+import java.util.UUID;
+
+public interface TenantSettingsRepositoryPort {
+
+    Optional<TenantSettings> findByTenantId(UUID tenantId);
+
+    TenantSettings save(TenantSettings settings);
+}
+
+
+====================================================================================================
+ARQUIVO: src\main\java\com\spaflow\tenant\domain\model\TenantSettings.java
+====================================================================================================
+package com.spaflow.tenant.domain.model;
+
+import com.spaflow.tenant.domain.exception.TenantDomainException;
+
+import java.util.UUID;
+
+public record TenantSettings(
+        UUID tenantId,
+        String publicName,
+        String logoUrl,
+        String primaryColor,
+        String secondaryColor,
+        String whatsappPhone,
+        String contactEmail,
+        PaymentPolicy paymentPolicy,
+        int pendingTtlMinutes
+) {
+    public TenantSettings {
+        if (tenantId == null) {
+            throw new TenantDomainException("Tenant obrigatÃ³rio.");
+        }
+
+        if (publicName == null || publicName.isBlank()
+                || publicName.length() > 150) {
+            throw new TenantDomainException(
+                    "Nome pÃºblico invÃ¡lido."
+            );
+        }
+
+        publicName = publicName.trim();
+
+        if (paymentPolicy == null) {
+            throw new TenantDomainException(
+                    "PolÃ­tica de pagamento obrigatÃ³ria."
+            );
+        }
+
+        if (pendingTtlMinutes < 5 || pendingTtlMinutes > 1440) {
+            throw new TenantDomainException(
+                    "Prazo deve estar entre 5 e 1440 minutos."
+            );
+        }
+
+        validateColor(primaryColor);
+        validateColor(secondaryColor);
+
+        if (logoUrl != null && logoUrl.length() > 2048) {
+            throw new TenantDomainException("URL do logo muito longa.");
+        }
+
+        if (contactEmail != null && contactEmail.length() > 254) {
+            throw new TenantDomainException("E-mail muito longo.");
+        }
+
+        if (whatsappPhone != null && whatsappPhone.length() > 20) {
+            throw new TenantDomainException("Telefone muito longo.");
+        }
+    }
+
+    private static void validateColor(String color) {
+        if (color != null && !color.matches("^#[0-9a-fA-F]{6}$")) {
+            throw new TenantDomainException(
+                    "Cor deve seguir o formato #RRGGBB."
+            );
+        }
+    }
+}
+
+
