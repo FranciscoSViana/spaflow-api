@@ -1,6 +1,7 @@
 package com.spaflow.service.domain.model;
 
 import com.spaflow.service.domain.exception.ServiceDomainException;
+import com.spaflow.shared.domain.policy.ServiceDurationPolicy;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -21,8 +22,6 @@ public record SpaService(
         Instant createdAt,
         Instant updatedAt
 ) {
-
-    private static final int MAX_BUFFER_MINUTES = 240;
 
     public SpaService {
         if (id == null || tenantId == null || categoryId == null
@@ -52,9 +51,11 @@ public record SpaService(
                 ? null
                 : description.trim();
 
-        if (durationMinutes < 5 || durationMinutes > 1440) {
+        if (!ServiceDurationPolicy.isValidDuration(
+                durationMinutes
+        )) {
             throw new ServiceDomainException(
-                    "A duração deve estar entre 5 e 1440 minutos."
+                    ServiceDurationPolicy.durationValidationMessage()
             );
         }
 
@@ -90,10 +91,12 @@ public record SpaService(
             int minutes,
             String field
     ) {
-        if (minutes < 0 || minutes > MAX_BUFFER_MINUTES) {
+        if (!ServiceDurationPolicy.isValidBuffer(minutes)) {
+
             throw new ServiceDomainException(
-                    field + " deve estar entre 0 e "
-                            + MAX_BUFFER_MINUTES + " minutos."
+                    ServiceDurationPolicy.bufferValidationMessage(
+                            field
+                    )
             );
         }
     }
@@ -169,12 +172,11 @@ public record SpaService(
     }
 
     public int totalOccupiedMinutes() {
-        return Math.addExact(
+
+        return ServiceDurationPolicy.totalOccupiedMinutes(
                 durationMinutes,
-                Math.addExact(
-                        bufferBeforeMinutes,
-                        bufferAfterMinutes
-                )
+                bufferBeforeMinutes,
+                bufferAfterMinutes
         );
     }
 }

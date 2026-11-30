@@ -7,6 +7,7 @@ import com.spaflow.availability.domain.model.AvailableSlot;
 import com.spaflow.availability.domain.model.OccupiedInterval;
 import com.spaflow.availability.domain.model.TimeBlock;
 import com.spaflow.availability.domain.model.WeeklyHours;
+import com.spaflow.shared.domain.policy.ServiceDurationPolicy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -386,40 +387,50 @@ public class FindAvailableSlotsUseCase {
 
         Objects.requireNonNull(
                 tenantId,
-                "Tenant é obrigatório."
+                "Tenant obrigatório."
         );
 
         Objects.requireNonNull(
                 professionalId,
-                "Profissional é obrigatório."
+                "Profissional obrigatório."
         );
 
         Objects.requireNonNull(
                 date,
-                "Data é obrigatória."
+                "Data obrigatória."
         );
 
-        if (durationMinutes < 5 || durationMinutes > 480) {
+        if (!ServiceDurationPolicy.isValidDuration(
+                durationMinutes
+        )) {
+
             throw new IllegalArgumentException(
-                    "Duração deve estar entre 5 e 480 minutos."
+                    ServiceDurationPolicy.durationValidationMessage()
             );
         }
 
-        if (bufferBeforeMinutes < 0
-                || bufferBeforeMinutes > 240) {
+        if (!ServiceDurationPolicy.isValidBuffer(
+                bufferBeforeMinutes
+        )) {
+
             throw new IllegalArgumentException(
                     "Buffer anterior inválido."
             );
         }
 
-        if (bufferAfterMinutes < 0
-                || bufferAfterMinutes > 240) {
+        if (!ServiceDurationPolicy.isValidBuffer(
+                bufferAfterMinutes
+        )) {
+
             throw new IllegalArgumentException(
                     "Buffer posterior inválido."
             );
         }
 
-        if (stepMinutes < 5 || stepMinutes > 120) {
+        if (!ServiceDurationPolicy.isValidSlotStep(
+                stepMinutes
+        )) {
+
             throw new IllegalArgumentException(
                     "Intervalo entre slots inválido."
             );

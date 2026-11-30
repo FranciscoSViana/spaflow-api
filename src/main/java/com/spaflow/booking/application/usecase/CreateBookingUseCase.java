@@ -13,6 +13,7 @@ import com.spaflow.booking.domain.model.BookingPolicy;
 import com.spaflow.booking.domain.model.BookingStatus;
 import com.spaflow.booking.domain.service.BookingPolicyValidator;
 import com.spaflow.shared.application.port.out.ScheduleLockPort;
+import com.spaflow.shared.domain.policy.ServiceDurationPolicy;
 import com.spaflow.tenant.application.port.out.TenantSettingsRepositoryPort;
 import com.spaflow.tenant.domain.model.TenantSettings;
 import org.springframework.stereotype.Service;
@@ -30,7 +31,7 @@ import java.util.UUID;
 @Service
 public class CreateBookingUseCase {
 
-    private static final int SLOT_STEP_MINUTES = 15;
+    private static final int SLOT_STEP_MINUTES = ServiceDurationPolicy.DEFAULT_SLOT_STEP_MINUTES;
 
     private static final int DEFAULT_PENDING_TTL_MINUTES = 30;
 
@@ -187,21 +188,7 @@ public class CreateBookingUseCase {
                 "Serviço indisponível para o profissional informado."
         ));
 
-        if (service.durationMinutes() <= 0
-                || service.durationMinutes() > 480) {
-
-            throw new IllegalArgumentException(
-                    "Duração do serviço inválida ou superior a 480 minutos."
-            );
-        }
-
-        if (service.bufferBeforeMinutes() < 0
-                || service.bufferAfterMinutes() < 0) {
-
-            throw new IllegalArgumentException(
-                    "Os intervalos de preparação não podem ser negativos."
-            );
-        }
+        validateServiceDuration(service);
 
         // 4. Calcular os intervalos antes de consultar disponibilidade.
         Instant serviceEnd = requestedStart.plusSeconds(
@@ -272,8 +259,8 @@ public class CreateBookingUseCase {
          *
          * A segunda consulta é obrigatória independentemente
          * da quantidade de reservas expiradas nesta transação,
-         * pois o scheduler pode ter liberado o intervalo em
-         * uma transação concorrente.
+         * pois o scheduler pode ter liberado o intervalo
+         * numa transação concorrente.
          *
          * Não executar retry de persistência nem abrir
          * uma nova transação.
@@ -378,5 +365,46 @@ public class CreateBookingUseCase {
         );
 
         return saved;
+    }
+
+    private void validateServiceDuration(
+            ServiceSnapshot service
+    ) {
+
+        Objects.requireNonNull(
+                service,
+                "Snapshot do serviço obrigatório."
+        );
+
+        if (!ServiceDurationPolicy.isValidDuration(
+                service.durationMinutes()
+        )) {
+
+            throw new IllegalArgumentException(
+                    ServiceDurationPolicy.durationValidationMessage()
+            );
+        }
+
+        if (!ServiceDurationPolicy.isValidBuffer(
+                service.bufferBeforeMinutes()
+        )) {
+
+            throw new IllegalArgumentException(
+                    ServiceDurationPolicy.bufferValidationMessage(
+                            "Buffer anterior"
+                    )
+            );
+        }
+
+        if (!ServiceDurationPolicy.isValidBuffer(
+                service.bufferAfterMinutes()
+        )) {
+
+            throw new IllegalArgumentException(
+                    ServiceDurationPolicy.bufferValidationMessage(
+                            "Buffer posterior"
+                    )
+            );
+        }
     }
 }

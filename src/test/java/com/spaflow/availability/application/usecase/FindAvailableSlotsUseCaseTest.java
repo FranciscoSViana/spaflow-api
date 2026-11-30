@@ -7,6 +7,8 @@ import com.spaflow.availability.domain.model.OccupiedInterval;
 import com.spaflow.availability.domain.model.WeeklyHours;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.time.*;
 import java.util.List;
@@ -636,6 +638,426 @@ class FindAvailableSlotsUseCaseTest {
                         any(),
                         any()
                 );
+    }
+
+    @ParameterizedTest(
+            name = "Duração={0}, anterior={1}, posterior={2}, step={3}"
+    )
+    @CsvSource({
+            "-1, 0, 0, 15",
+            "0, 0, 0, 15",
+            "1, 0, 0, 15",
+            "4, 0, 0, 15",
+            "481, 0, 0, 15",
+            "1440, 0, 0, 15",
+            "60, -1, 0, 15",
+            "60, 241, 0, 15",
+            "60, 0, -1, 15",
+            "60, 0, 241, 15",
+            "60, 0, 0, -1",
+            "60, 0, 0, 0",
+            "60, 0, 0, 4",
+            "60, 0, 0, 121"
+    })
+    void shouldRejectInvalidAvailabilityParameters(
+            int durationMinutes,
+            int bufferBeforeMinutes,
+            int bufferAfterMinutes,
+            int stepMinutes
+    ) {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> useCase.execute(
+                        tenantId,
+                        professionalId,
+                        date,
+                        durationMinutes,
+                        bufferBeforeMinutes,
+                        bufferAfterMinutes,
+                        stepMinutes
+                )
+        );
+
+        verifyNoInteractions(
+                repository,
+                timezonePort,
+                bookingOccupancyPort
+        );
+    }
+
+    @ParameterizedTest(
+            name = "Escrita: duração={0}, anterior={1}, posterior={2}, step={3}"
+    )
+    @CsvSource({
+            "4, 0, 0, 15",
+            "481, 0, 0, 15",
+            "60, -1, 0, 15",
+            "60, 241, 0, 15",
+            "60, 0, -1, 15",
+            "60, 0, 241, 15",
+            "60, 0, 0, 4",
+            "60, 0, 0, 121"
+    })
+    void shouldRejectInvalidPhysicalAvailabilityParameters(
+            int durationMinutes,
+            int bufferBeforeMinutes,
+            int bufferAfterMinutes,
+            int stepMinutes
+    ) {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> useCase.executeForWrite(
+                        tenantId,
+                        professionalId,
+                        date,
+                        durationMinutes,
+                        bufferBeforeMinutes,
+                        bufferAfterMinutes,
+                        stepMinutes,
+                        null
+                )
+        );
+
+        verifyNoInteractions(
+                repository,
+                timezonePort,
+                bookingOccupancyPort
+        );
+    }
+
+    @Test
+    void shouldReturnSlotsForMinimumServiceDuration() {
+
+        configureHours(
+                LocalTime.of(9, 0),
+                LocalTime.of(9, 15),
+                LocalTime.of(9, 0),
+                LocalTime.of(9, 15)
+        );
+
+        var slots = useCase.execute(
+                tenantId,
+                professionalId,
+                date,
+                5,
+                0,
+                0,
+                5
+        );
+
+        assertEquals(3, slots.size());
+
+        assertEquals(
+                List.of(
+                        LocalTime.of(9, 0),
+                        LocalTime.of(9, 5),
+                        LocalTime.of(9, 10)
+                ),
+                slots.stream()
+                        .map(slot -> slot.start().toLocalTime())
+                        .toList()
+        );
+
+        assertEquals(
+                LocalTime.of(9, 15),
+                slots.getLast().end().toLocalTime()
+        );
+
+        assertTrue(
+                slots.stream().allMatch(slot ->
+                        Duration.between(
+                                slot.start().toInstant(),
+                                slot.end().toInstant()
+                        ).toMinutes() == 5
+                )
+        );
+    }
+
+    @Test
+    void shouldReturnSlotForMaximumServiceDuration() {
+
+        configureHours(
+                LocalTime.of(8, 0),
+                LocalTime.of(16, 0),
+                LocalTime.of(8, 0),
+                LocalTime.of(16, 0)
+        );
+
+        var slots = useCase.execute(
+                tenantId,
+                professionalId,
+                date,
+                480,
+                0,
+                0,
+                15
+        );
+
+        assertEquals(1, slots.size());
+
+        assertEquals(
+                LocalTime.of(8, 0),
+                slots.getFirst().start().toLocalTime()
+        );
+
+        assertEquals(
+                LocalTime.of(16, 0),
+                slots.getFirst().end().toLocalTime()
+        );
+
+        assertEquals(
+                480L,
+                Duration.between(
+                        slots.getFirst().start().toInstant(),
+                        slots.getFirst().end().toInstant()
+                ).toMinutes()
+        );
+    }
+
+    @Test
+    void shouldReturnSlotsUsingMaximumSlotStep() {
+
+        configureHours(
+                LocalTime.of(8, 0),
+                LocalTime.of(16, 0),
+                LocalTime.of(8, 0),
+                LocalTime.of(16, 0)
+        );
+
+        var slots = useCase.execute(
+                tenantId,
+                professionalId,
+                date,
+                60,
+                0,
+                0,
+                120
+        );
+
+        assertEquals(4, slots.size());
+
+        assertEquals(
+                List.of(
+                        LocalTime.of(8, 0),
+                        LocalTime.of(10, 0),
+                        LocalTime.of(12, 0),
+                        LocalTime.of(14, 0)
+                ),
+                slots.stream()
+                        .map(slot -> slot.start().toLocalTime())
+                        .toList()
+        );
+
+        assertEquals(
+                LocalTime.of(15, 0),
+                slots.getLast().end().toLocalTime()
+        );
+    }
+
+    @Test
+    void shouldReturnSlotForMaximumCombinedOccupiedDuration() {
+
+        configureHours(
+                LocalTime.of(6, 0),
+                LocalTime.of(22, 0),
+                LocalTime.of(6, 0),
+                LocalTime.of(22, 0)
+        );
+
+        var slots = useCase.execute(
+                tenantId,
+                professionalId,
+                date,
+                480,
+                240,
+                240,
+                15
+        );
+
+        assertEquals(1, slots.size());
+
+        var slot = slots.getFirst();
+
+        assertEquals(
+                LocalTime.of(10, 0),
+                slot.start().toLocalTime()
+        );
+
+        assertEquals(
+                LocalTime.of(18, 0),
+                slot.end().toLocalTime()
+        );
+
+        assertEquals(
+                LocalTime.of(6, 0),
+                slot.start()
+                        .minusMinutes(240)
+                        .toLocalTime()
+        );
+
+        assertEquals(
+                LocalTime.of(22, 0),
+                slot.end()
+                        .plusMinutes(240)
+                        .toLocalTime()
+        );
+
+        assertEquals(
+                960L,
+                Duration.between(
+                        slot.start().minusMinutes(240).toInstant(),
+                        slot.end().plusMinutes(240).toInstant()
+                ).toMinutes()
+        );
+    }
+
+    @Test
+    void shouldReturnEmptyWhenWorkingWindowIsOneMinuteTooShort() {
+
+        configureHours(
+                LocalTime.of(6, 0),
+                LocalTime.of(21, 59),
+                LocalTime.of(6, 0),
+                LocalTime.of(21, 59)
+        );
+
+        var slots = useCase.execute(
+                tenantId,
+                professionalId,
+                date,
+                480,
+                240,
+                240,
+                15
+        );
+
+        assertTrue(slots.isEmpty());
+    }
+
+    @Test
+    void shouldRejectMaximumOccupationWhenProfessionalWindowIsTooShort() {
+
+        configureHours(
+                LocalTime.of(6, 0),
+                LocalTime.of(22, 0),
+                LocalTime.of(7, 0),
+                LocalTime.of(22, 0)
+        );
+
+        var slots = useCase.execute(
+                tenantId,
+                professionalId,
+                date,
+                480,
+                240,
+                240,
+                15
+        );
+
+        assertTrue(slots.isEmpty());
+    }
+
+    @Test
+    void shouldReturnPhysicalSlotForMaximumCombinedOccupiedDuration() {
+
+        configureHours(
+                LocalTime.of(6, 0),
+                LocalTime.of(22, 0),
+                LocalTime.of(6, 0),
+                LocalTime.of(22, 0)
+        );
+
+        var slots = useCase.executeForWrite(
+                tenantId,
+                professionalId,
+                date,
+                480,
+                240,
+                240,
+                15,
+                null
+        );
+
+        assertEquals(1, slots.size());
+
+        assertEquals(
+                LocalTime.of(10, 0),
+                slots.getFirst().start().toLocalTime()
+        );
+
+        assertEquals(
+                LocalTime.of(18, 0),
+                slots.getFirst().end().toLocalTime()
+        );
+
+        verify(bookingOccupancyPort, times(1))
+                .findPhysicalOccupiedIntervals(
+                        eq(tenantId),
+                        eq(professionalId),
+                        any(Instant.class),
+                        any(Instant.class),
+                        isNull()
+                );
+
+        verifyNoMoreInteractions(bookingOccupancyPort);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "06:00, 06:01",
+            "21:59, 22:00"
+    })
+    void shouldRejectMaximumOccupationWhenOnlyBufferConflicts(
+            String conflictStart,
+            String conflictEnd
+    ) {
+
+        configureHours(
+                LocalTime.of(6, 0),
+                LocalTime.of(22, 0),
+                LocalTime.of(6, 0),
+                LocalTime.of(22, 0)
+        );
+
+        Instant occupiedStart = date
+                .atTime(LocalTime.parse(conflictStart))
+                .atZone(zone)
+                .toInstant();
+
+        Instant occupiedEnd = date
+                .atTime(LocalTime.parse(conflictEnd))
+                .atZone(zone)
+                .toInstant();
+
+        when(bookingOccupancyPort.findPhysicalOccupiedIntervals(
+                eq(tenantId),
+                eq(professionalId),
+                any(Instant.class),
+                any(Instant.class),
+                isNull()
+        )).thenReturn(
+                List.of(
+                        new OccupiedInterval(
+                                occupiedStart,
+                                occupiedEnd
+                        )
+                )
+        );
+
+        var slots = useCase.executeForWrite(
+                tenantId,
+                professionalId,
+                date,
+                480,
+                240,
+                240,
+                15,
+                null
+        );
+
+        assertTrue(slots.isEmpty());
     }
 
     private void configureOccupiedInterval(

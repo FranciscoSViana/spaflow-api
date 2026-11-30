@@ -1,6 +1,7 @@
 package com.spaflow.professional.domain.model;
 
 import com.spaflow.professional.domain.exception.ProfessionalDomainException;
+import com.spaflow.shared.domain.policy.ServiceDurationPolicy;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -16,8 +17,10 @@ public record ProfessionalService(
 ) {
 
     public ProfessionalService {
+
         if (tenantId == null || professionalId == null
                 || serviceId == null || createdAt == null) {
+
             throw new ProfessionalDomainException(
                     "Identificação da especialidade inválida."
             );
@@ -29,14 +32,16 @@ public record ProfessionalService(
                 || customPrice.compareTo(
                 new BigDecimal("9999999999.99")
         ) > 0)) {
+
             throw new ProfessionalDomainException(
                     "Preço personalizado inválido."
             );
         }
 
-        if (customDurationMinutes != null
-                && (customDurationMinutes < 5
-                || customDurationMinutes > 1440)) {
+        if (!ServiceDurationPolicy.isValidCustomDuration(
+                customDurationMinutes
+        )) {
+
             throw new ProfessionalDomainException(
                     "Duração personalizada inválida."
             );
@@ -61,10 +66,14 @@ public record ProfessionalService(
     }
 
     public BigDecimal effectivePrice(BigDecimal defaultPrice) {
-        return customPrice != null ? customPrice : defaultPrice;
+
+        return customPrice != null
+                ? customPrice
+                : defaultPrice;
     }
 
     public int effectiveDuration(int defaultDuration) {
+
         return customDurationMinutes != null
                 ? customDurationMinutes
                 : defaultDuration;

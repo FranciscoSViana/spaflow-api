@@ -2,6 +2,7 @@ package com.spaflow.availability.adapter.in.web;
 
 import com.spaflow.availability.application.usecase.FindAvailableSlotsUseCase;
 import com.spaflow.availability.domain.model.AvailableSlot;
+import com.spaflow.shared.domain.policy.ServiceDurationPolicy;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
@@ -50,23 +51,26 @@ public class AvailableSlotsController {
             LocalDate date,
 
             @RequestParam
-            @Min(5)
-            @Max(480)
+            @Min(ServiceDurationPolicy.MIN_DURATION_MINUTES)
+            @Max(ServiceDurationPolicy.MAX_DURATION_MINUTES)
             int durationMinutes,
 
             @RequestParam(defaultValue = "0")
-            @Min(0)
-            @Max(240)
+            @Min(ServiceDurationPolicy.MIN_BUFFER_MINUTES)
+            @Max(ServiceDurationPolicy.MAX_BUFFER_MINUTES)
             int bufferBeforeMinutes,
 
             @RequestParam(defaultValue = "0")
-            @Min(0)
-            @Max(240)
+            @Min(ServiceDurationPolicy.MIN_BUFFER_MINUTES)
+            @Max(ServiceDurationPolicy.MAX_BUFFER_MINUTES)
             int bufferAfterMinutes,
 
-            @RequestParam(defaultValue = "15")
-            @Min(5)
-            @Max(120)
+            @RequestParam(
+                    defaultValue = ""
+                            + ServiceDurationPolicy.DEFAULT_SLOT_STEP_MINUTES
+            )
+            @Min(ServiceDurationPolicy.MIN_SLOT_STEP_MINUTES)
+            @Max(ServiceDurationPolicy.MAX_SLOT_STEP_MINUTES)
             int stepMinutes
     ) {
 

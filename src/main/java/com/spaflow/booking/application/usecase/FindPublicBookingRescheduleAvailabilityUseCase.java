@@ -10,6 +10,7 @@ import com.spaflow.booking.domain.exception.BookingNotFoundException;
 import com.spaflow.booking.domain.model.Booking;
 import com.spaflow.booking.domain.model.BookingPolicy;
 import com.spaflow.booking.domain.service.BookingRescheduleValidator;
+import com.spaflow.shared.domain.policy.ServiceDurationPolicy;
 import com.spaflow.tenant.application.usecase.FindPublicTenantUseCase;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,7 +31,7 @@ public class FindPublicBookingRescheduleAvailabilityUseCase {
 
     private static final int MAX_DAYS_AHEAD = 90;
 
-    private static final int SLOT_STEP_MINUTES = 15;
+    private static final int SLOT_STEP_MINUTES = ServiceDurationPolicy.DEFAULT_SLOT_STEP_MINUTES;
 
     private final FindPublicTenantUseCase tenantFinder;
 

@@ -1,5 +1,6 @@
 package com.spaflow.service.adapter.in.web.dto;
 
+import com.spaflow.shared.domain.policy.ServiceDurationPolicy;
 import jakarta.validation.constraints.*;
 
 import java.math.BigDecimal;
@@ -17,16 +18,16 @@ public record SpaServiceRequest(
         String description,
 
         @NotNull
-        @Min(5)
-        @Max(1440)
+        @Min(ServiceDurationPolicy.MIN_DURATION_MINUTES)
+        @Max(ServiceDurationPolicy.MAX_DURATION_MINUTES)
         Integer durationMinutes,
 
-        @Min(0)
-        @Max(240)
+        @Min(ServiceDurationPolicy.MIN_BUFFER_MINUTES)
+        @Max(ServiceDurationPolicy.MAX_BUFFER_MINUTES)
         Integer bufferBeforeMinutes,
 
-        @Min(0)
-        @Max(240)
+        @Min(ServiceDurationPolicy.MIN_BUFFER_MINUTES)
+        @Max(ServiceDurationPolicy.MAX_BUFFER_MINUTES)
         Integer bufferAfterMinutes,
 
         @NotNull

@@ -14,6 +14,8 @@ import com.spaflow.tenant.application.port.out.TenantSettingsRepositoryPort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -652,6 +654,273 @@ class CreateBookingUseCaseTest {
                 eq(changedBy),
                 isNull()
         );
+    }
+
+    @ParameterizedTest(
+            name = "Rejeitar duração={0}, buffer anterior={1}, buffer posterior={2}"
+    )
+    @CsvSource({
+            "-1, 0, 0",
+            "0, 0, 0",
+            "1, 0, 0",
+            "4, 0, 0",
+            "481, 0, 0",
+            "1440, 0, 0",
+            "60, -1, 0",
+            "60, 241, 0",
+            "60, 0, -1",
+            "60, 0, 241",
+            "60, 241, 241",
+            "481, 241, 241"
+    })
+    void shouldRejectInvalidServiceSnapshotBeforeScheduleOperations(
+            int durationMinutes,
+            int bufferBeforeMinutes,
+            int bufferAfterMinutes
+    ) {
+
+        when(repository.customerExists(
+                tenantId,
+                customerId
+        )).thenReturn(true);
+
+        when(repository.findServiceSnapshot(
+                tenantId,
+                professionalId,
+                serviceId
+        )).thenReturn(
+                Optional.of(
+                        new ServiceSnapshot(
+                                serviceId,
+                                "Massagem",
+                                durationMinutes,
+                                bufferBeforeMinutes,
+                                bufferAfterMinutes,
+                                new BigDecimal("150.00")
+                        )
+                )
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> create(START)
+        );
+
+        verify(repository, never()).save(any());
+
+        verifyNoInteractions(
+                expireProfessionalPendingBookings,
+                findAvailableSlots,
+                tenantSettingsRepository,
+                historyUseCase,
+                overrideAuditUseCase
+        );
+    }
+
+    @ParameterizedTest(
+            name = "Aceitar duração={0}, buffer anterior={1}, buffer posterior={2}"
+    )
+    @CsvSource({
+            "5, 0, 0",
+            "480, 0, 0",
+            "60, 240, 0",
+            "60, 0, 240",
+            "60, 240, 240",
+            "5, 240, 240",
+            "480, 240, 240",
+            "480, 240, 0",
+            "480, 0, 240"
+    })
+    void shouldCreateBookingWithValidDurationBoundaries(
+            int durationMinutes,
+            int bufferBeforeMinutes,
+            int bufferAfterMinutes
+    ) {
+
+        Instant expectedEnd = START.plusSeconds(
+                durationMinutes * 60L
+        );
+
+        Instant expectedOccupiedStart = START.minusSeconds(
+                bufferBeforeMinutes * 60L
+        );
+
+        Instant expectedOccupiedEnd = expectedEnd.plusSeconds(
+                bufferAfterMinutes * 60L
+        );
+
+        when(repository.customerExists(
+                tenantId,
+                customerId
+        )).thenReturn(true);
+
+        when(repository.findServiceSnapshot(
+                tenantId,
+                professionalId,
+                serviceId
+        )).thenReturn(
+                Optional.of(
+                        new ServiceSnapshot(
+                                serviceId,
+                                "Massagem",
+                                durationMinutes,
+                                bufferBeforeMinutes,
+                                bufferAfterMinutes,
+                                new BigDecimal("150.00")
+                        )
+                )
+        );
+
+        when(timezonePort.timezone(
+                tenantId
+        )).thenReturn(ZONE);
+
+        when(findAvailableSlots.executeForWrite(
+                tenantId,
+                professionalId,
+                LOCAL_DATE,
+                durationMinutes,
+                bufferBeforeMinutes,
+                bufferAfterMinutes,
+                15,
+                null
+        )).thenReturn(
+                List.of(
+                        new AvailableSlot(
+                                START.atZone(ZONE).toOffsetDateTime(),
+                                expectedEnd.atZone(ZONE).toOffsetDateTime()
+                        )
+                )
+        );
+
+        when(tenantSettingsRepository.findByTenantId(
+                tenantId
+        )).thenReturn(Optional.empty());
+
+        when(repository.save(
+                any(Booking.class)
+        )).thenAnswer(
+                invocation -> invocation.getArgument(0)
+        );
+
+        Booking booking = create(START);
+
+        assertEquals(
+                BookingStatus.PENDING_CONFIRMATION,
+                booking.status()
+        );
+
+        assertEquals(tenantId, booking.tenantId());
+        assertEquals(customerId, booking.customerId());
+        assertEquals(professionalId, booking.professionalId());
+        assertEquals(serviceId, booking.serviceId());
+
+        assertEquals(START, booking.start());
+        assertEquals(expectedEnd, booking.end());
+
+        assertEquals(
+                expectedOccupiedStart,
+                booking.occupiedStart()
+        );
+
+        assertEquals(
+                expectedOccupiedEnd,
+                booking.occupiedEnd()
+        );
+
+        assertEquals(
+                durationMinutes,
+                booking.durationMinutesSnapshot()
+        );
+
+        assertEquals(
+                bufferBeforeMinutes,
+                booking.bufferBeforeMinutesSnapshot()
+        );
+
+        assertEquals(
+                bufferAfterMinutes,
+                booking.bufferAfterMinutesSnapshot()
+        );
+
+        assertEquals(
+                new BigDecimal("150.00"),
+                booking.priceSnapshot()
+        );
+
+        assertEquals(
+                NOW.plusSeconds(1800),
+                booking.expiresAt()
+        );
+
+        assertEquals(
+                0L,
+                booking.scheduleRevision()
+        );
+
+        InOrder order = inOrder(
+                scheduleLock,
+                expireProfessionalPendingBookings,
+                findAvailableSlots,
+                repository,
+                historyUseCase
+        );
+
+        order.verify(scheduleLock).acquire(tenantId);
+
+        order.verify(expireProfessionalPendingBookings)
+                .execute(
+                        tenantId,
+                        professionalId,
+                        expectedOccupiedStart,
+                        expectedOccupiedEnd
+                );
+
+        order.verify(findAvailableSlots)
+                .executeForWrite(
+                        tenantId,
+                        professionalId,
+                        LOCAL_DATE,
+                        durationMinutes,
+                        bufferBeforeMinutes,
+                        bufferAfterMinutes,
+                        15,
+                        null
+                );
+
+        order.verify(repository).save(any(Booking.class));
+
+        order.verify(historyUseCase).execute(
+                tenantId,
+                booking.id(),
+                null,
+                BookingStatus.PENDING_CONFIRMATION,
+                changedBy,
+                null
+        );
+
+        verify(repository, times(1))
+                .save(any(Booking.class));
+
+        verify(expireProfessionalPendingBookings, times(1))
+                .execute(
+                        tenantId,
+                        professionalId,
+                        expectedOccupiedStart,
+                        expectedOccupiedEnd
+                );
+
+        verify(findAvailableSlots, times(1))
+                .executeForWrite(
+                        tenantId,
+                        professionalId,
+                        LOCAL_DATE,
+                        durationMinutes,
+                        bufferBeforeMinutes,
+                        bufferAfterMinutes,
+                        15,
+                        null
+                );
     }
 
     // =========================================================

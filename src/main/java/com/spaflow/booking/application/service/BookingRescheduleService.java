@@ -10,6 +10,7 @@ import com.spaflow.booking.domain.exception.BookingConflictException;
 import com.spaflow.booking.domain.model.Booking;
 import com.spaflow.booking.domain.model.BookingActor;
 import com.spaflow.booking.domain.model.BookingActorType;
+import com.spaflow.shared.domain.policy.ServiceDurationPolicy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,7 +25,7 @@ import java.util.UUID;
 @Service
 public class BookingRescheduleService {
 
-    private static final int SLOT_STEP_MINUTES = 15;
+    private static final int SLOT_STEP_MINUTES = ServiceDurationPolicy.DEFAULT_SLOT_STEP_MINUTES;
 
     private final BookingRepositoryPort repository;
 

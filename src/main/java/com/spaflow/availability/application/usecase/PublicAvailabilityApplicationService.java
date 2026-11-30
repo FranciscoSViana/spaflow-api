@@ -7,20 +7,21 @@ import com.spaflow.booking.application.port.out.ServiceSnapshot;
 import com.spaflow.booking.domain.model.BookingPolicy;
 import com.spaflow.booking.domain.service.BookingPolicyValidator;
 import com.spaflow.service.application.port.out.PublicCatalogQueryPort;
+import com.spaflow.shared.domain.policy.ServiceDurationPolicy;
 import com.spaflow.tenant.application.usecase.FindPublicTenantUseCase;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
-import java.time.LocalDate;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
 @Service
 public class PublicAvailabilityApplicationService {
 
-    private static final int SLOT_STEP_MINUTES = 15;
+    private static final int SLOT_STEP_MINUTES = ServiceDurationPolicy.DEFAULT_SLOT_STEP_MINUTES;
 
     private final FindPublicTenantUseCase tenantUseCase;
     private final PublicCatalogQueryPort publicCatalog;

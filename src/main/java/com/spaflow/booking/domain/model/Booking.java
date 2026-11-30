@@ -1,5 +1,7 @@
 package com.spaflow.booking.domain.model;
 
+import com.spaflow.shared.domain.policy.ServiceDurationPolicy;
+
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Objects;
@@ -80,17 +82,34 @@ public record Booking(
             );
         }
 
-        if (durationMinutesSnapshot < 5
-                || durationMinutesSnapshot > 1440) {
+        if (!ServiceDurationPolicy.isValidDuration(
+                durationMinutesSnapshot
+        )) {
+
             throw new IllegalArgumentException(
                     "Duração do serviço inválida."
             );
         }
 
-        if (bufferBeforeMinutesSnapshot < 0
-                || bufferAfterMinutesSnapshot < 0) {
+        if (!ServiceDurationPolicy.isValidBuffer(
+                bufferBeforeMinutesSnapshot
+        )) {
+
             throw new IllegalArgumentException(
-                    "Buffers não podem ser negativos."
+                    ServiceDurationPolicy.bufferValidationMessage(
+                            "Buffer anterior"
+                    )
+            );
+        }
+
+        if (!ServiceDurationPolicy.isValidBuffer(
+                bufferAfterMinutesSnapshot
+        )) {
+
+            throw new IllegalArgumentException(
+                    ServiceDurationPolicy.bufferValidationMessage(
+                            "Buffer posterior"
+                    )
             );
         }
 
