@@ -98,8 +98,9 @@ public class JdbcBookingOccupancyAdapter implements BookingOccupancyPort {
         }
 
         // Ocupação lógica:
-        // reservas confirmadas e reservas pendentes
-        // que ainda estão dentro do prazo de confirmação.
+        // - reservas confirmadas;
+        // - atendimentos concluídos, preservando o intervalo operacional;
+        // - reservas pendentes dentro do prazo de confirmação.
         String sql = """
                 SELECT
                     occupied_start_at,
@@ -108,7 +109,7 @@ public class JdbcBookingOccupancyAdapter implements BookingOccupancyPort {
                 WHERE tenant_id = ?
                   AND professional_id = ?
                   AND (
-                      status = 'CONFIRMED'
+                      status IN ('CONFIRMED', 'COMPLETED')
                       OR (
                           status = 'PENDING_CONFIRMATION'
                           AND expires_at > statement_timestamp()

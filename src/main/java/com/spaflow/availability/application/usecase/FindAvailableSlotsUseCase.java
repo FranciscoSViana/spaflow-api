@@ -126,14 +126,6 @@ public class FindAvailableSlotsUseCase {
 
         Set<Instant> processedStarts = new HashSet<>();
 
-        int totalMinutes = Math.addExact(
-                durationMinutes,
-                Math.addExact(
-                        bufferBeforeMinutes,
-                        bufferAfterMinutes
-                )
-        );
-
         Instant now = clock.instant();
 
         for (WeeklyHours spa : spaHours) {

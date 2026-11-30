@@ -46,7 +46,8 @@ class JdbcProtectedBookingQueryIntegrationTest extends PublicBookingIntegrationT
     @ParameterizedTest
     @ValueSource(strings = {
             "PENDING_CONFIRMATION",
-            "CONFIRMED"
+            "CONFIRMED",
+            "COMPLETED"
     })
     void shouldIncludeActiveBooking(String status) {
 
@@ -60,7 +61,6 @@ class JdbcProtectedBookingQueryIntegrationTest extends PublicBookingIntegrationT
     @ParameterizedTest
     @ValueSource(strings = {
             "CANCELLED",
-            "COMPLETED",
             "NO_SHOW",
             "EXPIRED"
     })
@@ -206,10 +206,14 @@ class JdbcProtectedBookingQueryIntegrationTest extends PublicBookingIntegrationT
     // INTERVALOS TEMPORAIS
     // =====================================================
 
-    @Test
-    void shouldIncludeBookingAlreadyInProgress() {
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "CONFIRMED",
+            "COMPLETED"
+    })
+    void shouldIncludeBookingAlreadyInProgress(String status) {
 
-        setStatus("CONFIRMED");
+        setStatus(status);
 
         Instant duringBooking =
                 fixture.start().plusSeconds(1800);
@@ -224,10 +228,14 @@ class JdbcProtectedBookingQueryIntegrationTest extends PublicBookingIntegrationT
                 .containsExactly(booking.bookingId());
     }
 
-    @Test
-    void shouldExcludeBookingAfterOccupiedEnd() {
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "CONFIRMED",
+            "COMPLETED"
+    })
+    void shouldExcludeBookingAfterOccupiedEnd(String status) {
 
-        setStatus("CONFIRMED");
+        setStatus(status);
 
         Instant occupiedEnd = findAll()
                 .getFirst()
@@ -242,10 +250,16 @@ class JdbcProtectedBookingQueryIntegrationTest extends PublicBookingIntegrationT
         ).isEmpty();
     }
 
-    @Test
-    void shouldExcludeBookingEndingExactlyAtReferenceTime() {
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "CONFIRMED",
+            "COMPLETED"
+    })
+    void shouldExcludeBookingEndingExactlyAtReferenceTime(
+            String status
+    ) {
 
-        setStatus("CONFIRMED");
+        setStatus(status);
 
         Instant occupiedEnd = findAll()
                 .getFirst()
@@ -350,6 +364,130 @@ class JdbcProtectedBookingQueryIntegrationTest extends PublicBookingIntegrationT
                     assertThat(result.occupiedEnd())
                             .isEqualTo(expectedEnd);
                 });
+    }
+
+    @Test
+    void shouldProtectCompletedBookingDuringBufferAfter() {
+
+        Instant serviceEnd =
+                fixture.start().plusSeconds(3600);
+
+        Instant occupiedEnd =
+                serviceEnd.plusSeconds(1800);
+
+        int updated = jdbc.update("""
+                        UPDATE appointments
+                           SET status = 'COMPLETED',
+                               buffer_after_minutes_snapshot = 30,
+                               occupied_end_at = ?,
+                               updated_at = clock_timestamp()
+                         WHERE tenant_id = ?
+                           AND id = ?
+                        """,
+                Timestamp.from(occupiedEnd),
+                fixture.tenantId(),
+                booking.bookingId()
+        );
+
+        assertThat(updated).isEqualTo(1);
+
+        Instant duringBuffer =
+                serviceEnd.plusSeconds(900);
+
+        assertThat(
+                query.findActiveBookings(
+                        fixture.tenantId(),
+                        fixture.professionalId(),
+                        duringBuffer
+                )
+        ).singleElement()
+                .satisfies(result -> {
+
+                    assertThat(result.bookingId())
+                            .isEqualTo(booking.bookingId());
+
+                    assertThat(result.occupiedEnd())
+                            .isEqualTo(occupiedEnd);
+                });
+    }
+
+    @Test
+    void shouldFindConflictWithCompletedBookingBufferAfter() {
+
+        Instant serviceEnd =
+                fixture.start().plusSeconds(3600);
+
+        Instant occupiedEnd =
+                serviceEnd.plusSeconds(1800);
+
+        int updated = jdbc.update("""
+                        UPDATE appointments
+                           SET status = 'COMPLETED',
+                               buffer_after_minutes_snapshot = 30,
+                               occupied_end_at = ?,
+                               updated_at = clock_timestamp()
+                         WHERE tenant_id = ?
+                           AND id = ?
+                        """,
+                Timestamp.from(occupiedEnd),
+                fixture.tenantId(),
+                booking.bookingId()
+        );
+
+        assertThat(updated).isEqualTo(1);
+
+        Instant blockStart =
+                serviceEnd.plusSeconds(300);
+
+        Instant blockEnd =
+                serviceEnd.plusSeconds(1200);
+
+        assertThat(
+                query.findConflictingBookings(
+                        fixture.tenantId(),
+                        fixture.professionalId(),
+                        blockStart,
+                        blockEnd,
+                        serviceEnd
+                )
+        ).extracting(ProtectedBooking::bookingId)
+                .containsExactly(booking.bookingId());
+    }
+
+    @Test
+    void shouldNotFindConflictAfterCompletedBookingBuffer() {
+
+        Instant serviceEnd =
+                fixture.start().plusSeconds(3600);
+
+        Instant occupiedEnd =
+                serviceEnd.plusSeconds(1800);
+
+        int updated = jdbc.update("""
+                        UPDATE appointments
+                           SET status = 'COMPLETED',
+                               buffer_after_minutes_snapshot = 30,
+                               occupied_end_at = ?,
+                               updated_at = clock_timestamp()
+                         WHERE tenant_id = ?
+                           AND id = ?
+                        """,
+                Timestamp.from(occupiedEnd),
+                fixture.tenantId(),
+                booking.bookingId()
+        );
+
+        assertThat(updated).isEqualTo(1);
+
+        assertThat(
+                query.findConflictingBookings(
+                        fixture.tenantId(),
+                        fixture.professionalId(),
+                        occupiedEnd,
+                        occupiedEnd.plusSeconds(1800),
+                        serviceEnd
+                )
+        ).isEmpty();
     }
 
     // =====================================================

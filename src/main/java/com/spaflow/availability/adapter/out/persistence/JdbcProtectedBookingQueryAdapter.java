@@ -52,7 +52,7 @@ public class JdbcProtectedBookingQueryAdapter implements ProtectedBookingQueryPo
                 FROM appointments
                 WHERE tenant_id = ?
                   AND (
-                      status = 'CONFIRMED'
+                      status IN ('CONFIRMED', 'COMPLETED')
                       OR (
                           status = 'PENDING_CONFIRMATION'
                           AND expires_at > statement_timestamp()
@@ -129,7 +129,7 @@ public class JdbcProtectedBookingQueryAdapter implements ProtectedBookingQueryPo
                 FROM appointments
                 WHERE tenant_id = ?
                   AND (
-                      status = 'CONFIRMED'
+                      status IN ('CONFIRMED', 'COMPLETED')
                       OR (
                           status = 'PENDING_CONFIRMATION'
                           AND expires_at > statement_timestamp()

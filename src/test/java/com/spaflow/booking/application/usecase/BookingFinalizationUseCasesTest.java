@@ -5,8 +5,10 @@ import com.spaflow.booking.application.port.out.BookingRepositoryPort;
 import com.spaflow.booking.domain.exception.BookingConflictException;
 import com.spaflow.booking.domain.model.Booking;
 import com.spaflow.booking.domain.model.BookingStatus;
+import com.spaflow.shared.application.port.out.ScheduleLockPort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -17,7 +19,8 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 class BookingFinalizationUseCasesTest {
@@ -34,29 +37,26 @@ class BookingFinalizationUseCasesTest {
 
     private final Instant end = Instant.parse("2026-11-23T14:00:00Z");
 
+    private ScheduleLockPort scheduleLock;
+
     @BeforeEach
     void setUp() {
+
         repository = mock(BookingRepositoryPort.class);
 
-        historyUseCase = mock(
-                RecordBookingStatusHistoryUseCase.class
-        );
+        historyUseCase = mock(RecordBookingStatusHistoryUseCase.class);
+
+        scheduleLock = mock(ScheduleLockPort.class);
     }
 
     @Test
     void shouldCompleteAfterServiceEnds() {
 
-        Clock clock = fixedClock(
-                "2026-11-23T14:01:00Z"
-        );
+        Clock clock = fixedClock("2026-11-23T14:01:00Z");
 
-        Booking confirmed = booking(
-                BookingStatus.CONFIRMED
-        );
+        Booking confirmed = booking(BookingStatus.CONFIRMED);
 
-        Booking completed = booking(
-                BookingStatus.COMPLETED
-        );
+        Booking completed = booking(BookingStatus.COMPLETED);
 
         when(repository.findById(tenantId, bookingId))
                 .thenReturn(Optional.of(confirmed))
@@ -74,7 +74,8 @@ class BookingFinalizationUseCasesTest {
                 new CompleteBookingUseCase(
                         repository,
                         clock,
-                        historyUseCase
+                        historyUseCase,
+                        scheduleLock
                 );
 
         Booking result = useCase.execute(
@@ -88,13 +89,43 @@ class BookingFinalizationUseCasesTest {
                 result.status()
         );
 
-        verify(historyUseCase).execute(
-                eq(tenantId),
-                eq(bookingId),
-                eq(BookingStatus.CONFIRMED),
-                eq(BookingStatus.COMPLETED),
-                eq(changedBy),
-                isNull()
+        InOrder order = inOrder(
+                scheduleLock,
+                repository,
+                historyUseCase
+        );
+
+        order.verify(scheduleLock)
+                .acquire(tenantId);
+
+        order.verify(repository)
+                .findById(tenantId, bookingId);
+
+        order.verify(repository)
+                .updateStatusIfCurrentAndTimeReached(
+                        tenantId,
+                        bookingId,
+                        BookingStatus.CONFIRMED,
+                        BookingStatus.COMPLETED,
+                        end
+                );
+
+        order.verify(historyUseCase).execute(
+                tenantId,
+                bookingId,
+                BookingStatus.CONFIRMED,
+                BookingStatus.COMPLETED,
+                changedBy,
+                null
+        );
+
+        order.verify(repository)
+                .findById(tenantId, bookingId);
+
+        verifyNoMoreInteractions(
+                scheduleLock,
+                repository,
+                historyUseCase
         );
     }
 
@@ -116,7 +147,8 @@ class BookingFinalizationUseCasesTest {
                 new CompleteBookingUseCase(
                         repository,
                         clock,
-                        historyUseCase
+                        historyUseCase,
+                        scheduleLock
                 );
 
         assertThrows(
@@ -161,7 +193,8 @@ class BookingFinalizationUseCasesTest {
                 new MarkBookingNoShowUseCase(
                         repository,
                         clock,
-                        historyUseCase
+                        historyUseCase,
+                        scheduleLock
                 );
 
         Booking result = useCase.execute(
@@ -175,13 +208,43 @@ class BookingFinalizationUseCasesTest {
                 result.status()
         );
 
-        verify(historyUseCase).execute(
-                eq(tenantId),
-                eq(bookingId),
-                eq(BookingStatus.CONFIRMED),
-                eq(BookingStatus.NO_SHOW),
-                eq(changedBy),
-                isNull()
+        InOrder order = inOrder(
+                scheduleLock,
+                repository,
+                historyUseCase
+        );
+
+        order.verify(scheduleLock)
+                .acquire(tenantId);
+
+        order.verify(repository)
+                .findById(tenantId, bookingId);
+
+        order.verify(repository)
+                .updateStatusIfCurrentAndTimeReached(
+                        tenantId,
+                        bookingId,
+                        BookingStatus.CONFIRMED,
+                        BookingStatus.NO_SHOW,
+                        start.plusSeconds(15 * 60L)
+                );
+
+        order.verify(historyUseCase).execute(
+                tenantId,
+                bookingId,
+                BookingStatus.CONFIRMED,
+                BookingStatus.NO_SHOW,
+                changedBy,
+                null
+        );
+
+        order.verify(repository)
+                .findById(tenantId, bookingId);
+
+        verifyNoMoreInteractions(
+                scheduleLock,
+                repository,
+                historyUseCase
         );
     }
 
@@ -203,7 +266,8 @@ class BookingFinalizationUseCasesTest {
                 new MarkBookingNoShowUseCase(
                         repository,
                         clock,
-                        historyUseCase
+                        historyUseCase,
+                        scheduleLock
                 );
 
         assertThrows(
@@ -244,7 +308,8 @@ class BookingFinalizationUseCasesTest {
                 new CompleteBookingUseCase(
                         repository,
                         clock,
-                        historyUseCase
+                        historyUseCase,
+                        scheduleLock
                 );
 
         assertThrows(
@@ -285,7 +350,8 @@ class BookingFinalizationUseCasesTest {
                 new MarkBookingNoShowUseCase(
                         repository,
                         clock,
-                        historyUseCase
+                        historyUseCase,
+                        scheduleLock
                 );
 
         assertThrows(

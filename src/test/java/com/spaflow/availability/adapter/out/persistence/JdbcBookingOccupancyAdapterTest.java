@@ -92,7 +92,9 @@ class JdbcBookingOccupancyAdapterTest {
 
         verify(jdbc).query(
                 argThat((String sql) ->
-                        sql.contains("status = 'CONFIRMED'")
+                        sql.contains(
+                                "status IN ('CONFIRMED', 'COMPLETED')"
+                        )
                                 && sql.contains(
                                 "status = 'PENDING_CONFIRMATION'"
                         )
