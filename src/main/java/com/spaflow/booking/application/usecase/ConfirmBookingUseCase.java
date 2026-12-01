@@ -4,12 +4,13 @@ import com.spaflow.booking.application.port.out.BookingRepositoryPort;
 import com.spaflow.booking.domain.exception.BookingConflictException;
 import com.spaflow.booking.domain.exception.BookingNotFoundException;
 import com.spaflow.booking.domain.model.Booking;
+import com.spaflow.booking.domain.model.BookingActor;
 import com.spaflow.booking.domain.model.BookingStatus;
+import com.spaflow.shared.application.port.out.DatabaseTimePort;
 import com.spaflow.shared.application.port.out.ScheduleLockPort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -19,7 +20,7 @@ public class ConfirmBookingUseCase {
 
     private final BookingRepositoryPort repository;
 
-    private final Clock clock;
+    private final DatabaseTimePort databaseTime;
 
     private final RecordBookingStatusHistoryUseCase historyUseCase;
 
@@ -27,14 +28,18 @@ public class ConfirmBookingUseCase {
 
     public ConfirmBookingUseCase(
             BookingRepositoryPort repository,
-            Clock clock,
+            DatabaseTimePort databaseTime,
             RecordBookingStatusHistoryUseCase historyUseCase,
             ScheduleLockPort scheduleLock
     ) {
-        this.repository = repository;
-        this.clock = clock;
-        this.historyUseCase = historyUseCase;
-        this.scheduleLock = scheduleLock;
+
+        this.repository = Objects.requireNonNull(repository);
+
+        this.databaseTime = Objects.requireNonNull(databaseTime);
+
+        this.historyUseCase = Objects.requireNonNull(historyUseCase);
+
+        this.scheduleLock = Objects.requireNonNull(scheduleLock);
     }
 
     @Transactional
@@ -54,11 +59,18 @@ public class ConfirmBookingUseCase {
                 "Agendamento obrigatório."
         );
 
+        Objects.requireNonNull(
+                changedBy,
+                "Usuário responsável pela confirmação obrigatório."
+        );
+
+        BookingActor actor = BookingActor.admin(changedBy);
+
         // 1. Serializar operações que modificam a agenda.
         scheduleLock.acquire(tenantId);
 
-        // 2. Consultar o estado atual após adquirir o lock.
-        Booking booking = repository.findById(
+        // 2. Bloquear a linha e consultar o seu estado atual.
+        Booking booking = repository.findByIdForUpdate(
                 tenantId,
                 bookingId
         ).orElseThrow(
@@ -73,9 +85,10 @@ public class ConfirmBookingUseCase {
             );
         }
 
-        Instant now = clock.instant();
+        // 4. Consultar o relógio do PostgreSQL após os locks.
+        Instant now = databaseTime.now();
 
-        // 4. Validar o prazo da reserva.
+        // 5. Validar o prazo de confirmação.
         if (booking.expiresAt() == null
                 || !booking.expiresAt().isAfter(now)) {
 
@@ -84,7 +97,7 @@ public class ConfirmBookingUseCase {
             );
         }
 
-        // 5. Impedir confirmação de atendimento iniciado.
+        // 6. Impedir confirmação de atendimento iniciado.
         if (!booking.start().isAfter(now)) {
 
             throw new BookingConflictException(
@@ -92,33 +105,33 @@ public class ConfirmBookingUseCase {
             );
         }
 
-        // 6. Executar atualização condicional no PostgreSQL.
-        boolean updated = repository.confirmPendingIfNotExpired(
-                tenantId,
-                bookingId,
-                now
-        );
+        // 7. Executar a atualização condicional.
+        // O banco realiza uma nova validação temporal.
+        Instant confirmedAt = repository
+                .confirmPendingIfNotExpired(
+                        tenantId,
+                        bookingId
+                )
+                .orElseThrow(
+                        () -> new BookingConflictException(
+                                "O agendamento foi alterado por outra operação "
+                                        + "ou o prazo de confirmação expirou. "
+                                        + "Consulte o status atual e tente novamente."
+                        )
+                );
 
-        if (!updated) {
-
-            throw new BookingConflictException(
-                    "O agendamento foi alterado por outra operação "
-                            + "ou o prazo de confirmação expirou. "
-                            + "Consulte o status atual e tente novamente."
-            );
-        }
-
-        // 7. Registrar histórico na mesma transação.
-        historyUseCase.execute(
+        // 8. Registrar o histórico com o instante persistido.
+        historyUseCase.executeWithActor(
                 tenantId,
                 bookingId,
                 BookingStatus.PENDING_CONFIRMATION,
                 BookingStatus.CONFIRMED,
-                changedBy,
-                null
+                actor,
+                null,
+                confirmedAt
         );
 
-        // 8. Retornar o estado persistido.
+        // 9. Retornar o estado persistido.
         return repository.findById(
                 tenantId,
                 bookingId

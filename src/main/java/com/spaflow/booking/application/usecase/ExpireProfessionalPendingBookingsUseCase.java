@@ -2,34 +2,36 @@ package com.spaflow.booking.application.usecase;
 
 import com.spaflow.booking.application.port.out.BookingExpirationRepositoryPort;
 import com.spaflow.booking.application.port.out.ExpiredBookingCandidate;
+import com.spaflow.booking.domain.model.BookingActor;
 import com.spaflow.booking.domain.model.BookingStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
 public class ExpireProfessionalPendingBookingsUseCase {
 
-    private static final int BATCH_SIZE = 500;
+    private static final String EXPIRATION_REASON = "Prazo de confirmação expirado automaticamente.";
 
     private final BookingExpirationRepositoryPort repository;
+
     private final RecordBookingStatusHistoryUseCase historyUseCase;
-    private final Clock clock;
 
     public ExpireProfessionalPendingBookingsUseCase(
             BookingExpirationRepositoryPort repository,
-            RecordBookingStatusHistoryUseCase historyUseCase,
-            Clock clock
+            RecordBookingStatusHistoryUseCase historyUseCase
     ) {
-        this.repository = repository;
-        this.historyUseCase = historyUseCase;
-        this.clock = clock;
+
+        this.repository = Objects.requireNonNull(repository);
+
+        this.historyUseCase =
+                Objects.requireNonNull(historyUseCase);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -39,18 +41,33 @@ public class ExpireProfessionalPendingBookingsUseCase {
             Instant occupiedStart,
             Instant occupiedEnd
     ) {
-        Objects.requireNonNull(tenantId);
-        Objects.requireNonNull(professionalId);
-        Objects.requireNonNull(occupiedStart);
-        Objects.requireNonNull(occupiedEnd);
+
+        Objects.requireNonNull(
+                tenantId,
+                "Tenant obrigatório."
+        );
+
+        Objects.requireNonNull(
+                professionalId,
+                "Profissional obrigatório."
+        );
+
+        Objects.requireNonNull(
+                occupiedStart,
+                "Início da ocupação obrigatório."
+        );
+
+        Objects.requireNonNull(
+                occupiedEnd,
+                "Fim da ocupação obrigatório."
+        );
 
         if (!occupiedStart.isBefore(occupiedEnd)) {
+
             throw new IllegalArgumentException(
                     "Intervalo de ocupação inválido."
             );
         }
-
-        Instant now = clock.instant();
 
         List<ExpiredBookingCandidate> candidates =
                 repository.findDueOverlappingForUpdate(
@@ -64,23 +81,24 @@ public class ExpireProfessionalPendingBookingsUseCase {
 
         for (ExpiredBookingCandidate candidate : candidates) {
 
-            boolean updated = repository.expireIfDue(
-                    candidate.tenantId(),
-                    candidate.bookingId(),
-                    now
-            );
+            Optional<Instant> expiredAt =
+                    repository.expireIfDue(
+                            candidate.tenantId(),
+                            candidate.bookingId()
+                    );
 
-            if (!updated) {
+            if (expiredAt.isEmpty()) {
                 continue;
             }
 
-            historyUseCase.execute(
+            historyUseCase.executeWithActor(
                     candidate.tenantId(),
                     candidate.bookingId(),
                     BookingStatus.PENDING_CONFIRMATION,
                     BookingStatus.EXPIRED,
-                    null,
-                    "Prazo de confirmação expirado automaticamente."
+                    BookingActor.system(),
+                    EXPIRATION_REASON,
+                    expiredAt.orElseThrow()
             );
 
             expiredCount++;

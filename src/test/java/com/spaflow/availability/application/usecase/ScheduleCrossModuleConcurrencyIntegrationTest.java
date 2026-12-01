@@ -47,8 +47,7 @@ class ScheduleCrossModuleConcurrencyIntegrationTest extends PublicBookingIntegra
     // =====================================================
 
     @Test
-    void bookingCommittedFirstMustPreventConflictingBlock()
-            throws Exception {
+    void bookingCommittedFirstMustPreventConflictingBlock() throws Exception {
 
         Fixture fixture = createFixture();
 
@@ -134,8 +133,7 @@ class ScheduleCrossModuleConcurrencyIntegrationTest extends PublicBookingIntegra
     // =====================================================
 
     @Test
-    void expiredPendingBookingMustNotPreventBlock()
-            throws Exception {
+    void expiredPendingBookingMustNotPreventBlock() throws Exception {
 
         Fixture fixture = createFixture();
 
@@ -158,7 +156,7 @@ class ScheduleCrossModuleConcurrencyIntegrationTest extends PublicBookingIntegra
                 confirmBooking.execute(
                         fixture.tenantId(),
                         booking.bookingId(),
-                        null
+                        UUID.randomUUID()
                 )
         ).isInstanceOf(
                 BookingConflictException.class
@@ -177,8 +175,7 @@ class ScheduleCrossModuleConcurrencyIntegrationTest extends PublicBookingIntegra
     // =====================================================
 
     @Test
-    void blockCommittedFirstMustPreventExpiredConfirmation()
-            throws Exception {
+    void blockCommittedFirstMustPreventExpiredConfirmation() throws Exception {
 
         Fixture fixture = createFixture();
 
@@ -202,7 +199,7 @@ class ScheduleCrossModuleConcurrencyIntegrationTest extends PublicBookingIntegra
                                 confirmBooking.execute(
                                         fixture.tenantId(),
                                         booking.bookingId(),
-                                        null
+                                        UUID.randomUUID()
                                 )
                         )
                 );
@@ -538,8 +535,8 @@ class ScheduleCrossModuleConcurrencyIntegrationTest extends PublicBookingIntegra
                     book(tenantB, customerId)
             );
 
-            // Tenant B precisa concluir enquanto A
-            // ainda mantém sua transação aberta.
+            // Tenant B precisa de concluir enquanto A
+            // ainda mantém a sua transação aberta.
             Booking booking = second.get(
                     15,
                     TimeUnit.SECONDS
@@ -590,8 +587,7 @@ class ScheduleCrossModuleConcurrencyIntegrationTest extends PublicBookingIntegra
     }
 
     @Test
-    void confirmationCommittedFirstMustPreventConflictingBlock()
-            throws Exception {
+    void confirmationCommittedFirstMustPreventConflictingBlock() throws Exception {
 
         Fixture fixture = createFixture();
 
@@ -607,7 +603,7 @@ class ScheduleCrossModuleConcurrencyIntegrationTest extends PublicBookingIntegra
                         () -> confirmBooking.execute(
                                 fixture.tenantId(),
                                 pending.bookingId(),
-                                null
+                                UUID.randomUUID()
                         ),
 
                         () -> catchThrowable(() ->
@@ -641,8 +637,7 @@ class ScheduleCrossModuleConcurrencyIntegrationTest extends PublicBookingIntegra
     }
 
     @Test
-    void confirmationBeforeExpirationMustPreventBlockEvenAfterDeadline()
-            throws Exception {
+    void confirmationBeforeExpirationMustPreventBlockEvenAfterDeadline() throws Exception {
 
         Fixture fixture = createFixture();
 
@@ -651,14 +646,11 @@ class ScheduleCrossModuleConcurrencyIntegrationTest extends PublicBookingIntegra
         UUID tenantId = fixture.tenantId();
         UUID bookingId = pending.bookingId();
 
-        CountDownLatch releaseConfirmation =
-                new CountDownLatch(1);
+        CountDownLatch releaseConfirmation = new CountDownLatch(1);
 
-        CompletableFuture<Integer> confirmationPid =
-                new CompletableFuture<>();
+        CompletableFuture<Integer> confirmationPid = new CompletableFuture<>();
 
-        ExecutorService executor =
-                Executors.newFixedThreadPool(2);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
 
         try {
 
@@ -684,7 +676,7 @@ class ScheduleCrossModuleConcurrencyIntegrationTest extends PublicBookingIntegra
                                         confirmBooking.execute(
                                                 tenantId,
                                                 bookingId,
-                                                null
+                                                UUID.randomUUID()
                                         );
 
                                 assertThat(confirmed.status())
@@ -741,7 +733,7 @@ class ScheduleCrossModuleConcurrencyIntegrationTest extends PublicBookingIntegra
                     );
 
             // Comprova que a tentativa de bloqueio está
-            // aguardando a transação de confirmação.
+            //  para aguardar a transação de confirmação.
             PostgresConcurrencyTestSupport.awaitBlockedSessions(
                     jdbc,
                     blockerPid,
@@ -807,8 +799,7 @@ class ScheduleCrossModuleConcurrencyIntegrationTest extends PublicBookingIntegra
     }
 
     @Test
-    void expiredPendingBookingMustNotPreventWeeklyHoursReduction()
-            throws Exception {
+    void expiredPendingBookingMustNotPreventWeeklyHoursReduction() throws Exception {
 
         Fixture fixture = createFixture();
 
@@ -843,7 +834,7 @@ class ScheduleCrossModuleConcurrencyIntegrationTest extends PublicBookingIntegra
                 confirmBooking.execute(
                         fixture.tenantId(),
                         pending.bookingId(),
-                        null
+                        UUID.randomUUID()
                 )
         ).isInstanceOf(
                 BookingConflictException.class
@@ -858,8 +849,7 @@ class ScheduleCrossModuleConcurrencyIntegrationTest extends PublicBookingIntegra
     }
 
     @Test
-    void expiredPendingBookingMustNotPreventWeeklyHoursDeletion()
-            throws Exception {
+    void expiredPendingBookingMustNotPreventWeeklyHoursDeletion() throws Exception {
 
         Fixture fixture = createFixture();
 
@@ -892,7 +882,7 @@ class ScheduleCrossModuleConcurrencyIntegrationTest extends PublicBookingIntegra
                 confirmBooking.execute(
                         fixture.tenantId(),
                         pending.bookingId(),
-                        null
+                        UUID.randomUUID()
                 )
         ).isInstanceOf(
                 BookingConflictException.class
@@ -1164,9 +1154,7 @@ class ScheduleCrossModuleConcurrencyIntegrationTest extends PublicBookingIntegra
         );
     }
 
-    private static void awaitSignal(
-            CountDownLatch latch
-    ) {
+    private static void awaitSignal(CountDownLatch latch) {
 
         try {
 
@@ -1219,9 +1207,7 @@ class ScheduleCrossModuleConcurrencyIntegrationTest extends PublicBookingIntegra
         return deadline;
     }
 
-    private void awaitDatabaseDeadline(
-            Instant deadline
-    ) throws InterruptedException {
+    private void awaitDatabaseDeadline(Instant deadline) throws InterruptedException {
 
         long startedAt = System.nanoTime();
 

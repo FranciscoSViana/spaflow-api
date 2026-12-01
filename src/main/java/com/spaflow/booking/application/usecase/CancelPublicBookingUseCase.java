@@ -6,14 +6,15 @@ import com.spaflow.booking.domain.exception.BookingConflictException;
 import com.spaflow.booking.domain.exception.BookingNotFoundException;
 import com.spaflow.booking.domain.model.*;
 import com.spaflow.booking.domain.service.BookingCancellationValidator;
+import com.spaflow.shared.application.port.out.DatabaseTimePort;
 import com.spaflow.tenant.application.usecase.FindPublicTenantUseCase;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.time.Clock;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -31,7 +32,7 @@ public class CancelPublicBookingUseCase {
 
     private final PublicBookingAccessRateLimitService rateLimit;
 
-    private final Clock clock;
+    private final DatabaseTimePort databaseTime;
 
     public CancelPublicBookingUseCase(
             FindPublicTenantUseCase tenantFinder,
@@ -40,16 +41,22 @@ public class CancelPublicBookingUseCase {
             BookingPolicyRepositoryPort policies,
             RecordBookingStatusHistoryUseCase history,
             PublicBookingAccessRateLimitService rateLimit,
-            Clock clock
+            DatabaseTimePort databaseTime
     ) {
 
-        this.tenantFinder = tenantFinder;
-        this.authorization = authorization;
-        this.bookings = bookings;
-        this.policies = policies;
-        this.history = history;
-        this.rateLimit = rateLimit;
-        this.clock = clock;
+        this.tenantFinder =  Objects.requireNonNull(tenantFinder);
+
+        this.authorization = Objects.requireNonNull(authorization);
+
+        this.bookings = Objects.requireNonNull(bookings);
+
+        this.policies = Objects.requireNonNull(policies);
+
+        this.history = Objects.requireNonNull(history);
+
+        this.rateLimit = Objects.requireNonNull(rateLimit);
+
+        this.databaseTime = Objects.requireNonNull(databaseTime);
     }
 
     @Transactional
@@ -66,20 +73,18 @@ public class CancelPublicBookingUseCase {
                 .execute(slug)
                 .id();
 
-        // Autorizar e bloquear a credencial.
+        // Preservar a ordem existente de aquisição dos bloqueios.
         var credential = authorization.executeForUpdate(
                 tenantId,
                 bookingId,
                 rawToken
         );
 
-        // Consumir a cota do agendamento autorizado.
         rateLimit.enforceCancel(
                 tenantId,
                 bookingId
         );
 
-        // Bloquear o agendamento.
         Booking booking = bookings.findByIdForUpdate(
                 tenantId,
                 bookingId
@@ -91,24 +96,22 @@ public class CancelPublicBookingUseCase {
                 .findByTenantId(tenantId)
                 .orElseGet(BookingPolicy::defaults);
 
-        Instant now = clock.instant();
+        // Fonte temporal autoritativa após os bloqueios.
+        Instant now = databaseTime.now();
 
-        // Revalidar após a espera pelos bloqueios.
+        // Revalidar a credencial após a espera pelos bloqueios.
         if (!credential.isActiveAt(now)) {
 
-            throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED,
-                    "Credencial de agendamento inválida ou expirada."
-            );
+            throw unauthorized();
         }
 
-        // Repetição idempotente.
+        // Preservar a repetição idempotente.
         if (booking.status() == BookingStatus.CANCELLED) {
 
             return cancelled(bookingId);
         }
 
-        // Cliente nunca pode aplicar override.
+        // Clientes nunca podem aplicar override.
         BookingCancellationValidator.validate(
                 booking,
                 policy,
@@ -116,20 +119,23 @@ public class CancelPublicBookingUseCase {
                 false
         );
 
-        boolean updated = bookings.cancelIfAllowed(
+        Instant cancelledAt = bookings.cancelIfAllowed(
                 tenantId,
                 bookingId,
-                booking.status()
-        );
+                booking.status(),
+                policy.minimumCancellationNoticeHours()
+        ).orElseThrow(() -> new BookingConflictException(
+                "O agendamento não pode mais ser cancelado."
+        ));
 
-        if (!updated) {
+        // Garantir que a credencial ainda era válida no instante
+        // efetivamente utilizado pela transição SQL.
+        if (!credential.isActiveAt(cancelledAt)) {
 
-            throw new BookingConflictException(
-                    "O agendamento não pode mais ser cancelado."
-            );
+            throw unauthorized();
         }
 
-        // Identidade derivada do banco, nunca do request.
+        // Identidade obtida exclusivamente do registro persistido.
         BookingActor actor = BookingActor.customer(
                 booking.customerId()
         );
@@ -140,10 +146,19 @@ public class CancelPublicBookingUseCase {
                 booking.status(),
                 BookingStatus.CANCELLED,
                 actor,
-                normalizedReason
+                normalizedReason,
+                cancelledAt
         );
 
         return cancelled(bookingId);
+    }
+
+    private ResponseStatusException unauthorized() {
+
+        return new ResponseStatusException(
+                HttpStatus.UNAUTHORIZED,
+                "Credencial de agendamento inválida ou expirada."
+        );
     }
 
     private Result cancelled(UUID bookingId) {
@@ -158,6 +173,7 @@ public class CancelPublicBookingUseCase {
     private String normalizeReason(String reason) {
 
         if (reason == null || reason.isBlank()) {
+
             return null;
         }
 

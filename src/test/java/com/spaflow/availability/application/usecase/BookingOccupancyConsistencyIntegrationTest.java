@@ -13,8 +13,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-class BookingOccupancyConsistencyIntegrationTest
-        extends PublicBookingIntegrationTestSupport {
+class BookingOccupancyConsistencyIntegrationTest extends PublicBookingIntegrationTestSupport {
 
     @Autowired
     private BookingOccupancyPort occupancy;
@@ -25,16 +24,14 @@ class BookingOccupancyConsistencyIntegrationTest
     @Autowired
     private ConfirmBookingUseCase confirmBooking;
 
-    private static final ZoneId ZONE =
-            ZoneId.of("America/Sao_Paulo");
+    private static final ZoneId ZONE = ZoneId.of("America/Sao_Paulo");
 
     // =====================================================
     // RESERVA PENDENTE VÁLIDA
     // =====================================================
 
     @Test
-    void validPendingBookingMustOccupyInterval()
-            throws Exception {
+    void validPendingBookingMustOccupyInterval() throws Exception {
 
         Fixture fixture = createFixture();
 
@@ -95,8 +92,7 @@ class BookingOccupancyConsistencyIntegrationTest
     // =====================================================
 
     @Test
-    void confirmedBookingMustOccupyIntervalEvenAfterDeadline()
-            throws Exception {
+    void confirmedBookingMustOccupyIntervalEvenAfterDeadline() throws Exception {
 
         Fixture fixture = createFixture();
 
@@ -105,7 +101,7 @@ class BookingOccupancyConsistencyIntegrationTest
         confirmBooking.execute(
                 fixture.tenantId(),
                 pending.bookingId(),
-                null
+                UUID.randomUUID()
         );
 
         expireDeadline(
@@ -137,8 +133,7 @@ class BookingOccupancyConsistencyIntegrationTest
     // =====================================================
 
     @Test
-    void expiredPendingBookingMustAllowNewPublicBooking()
-            throws Exception {
+    void expiredPendingBookingMustAllowNewPublicBooking() throws Exception {
 
         Fixture fixture = createFixture();
 
@@ -193,8 +188,7 @@ class BookingOccupancyConsistencyIntegrationTest
     // =====================================================
 
     @Test
-    void occupancyQueryMustExcludeCurrentBooking()
-            throws Exception {
+    void occupancyQueryMustExcludeCurrentBooking() throws Exception {
 
         Fixture fixture = createFixture();
 

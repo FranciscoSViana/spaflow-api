@@ -9,37 +9,39 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
 public class JdbcBookingExpirationRepositoryAdapter implements BookingExpirationRepositoryPort {
 
+    private static final int MAX_BATCH_SIZE = 500;
+
     private final JdbcTemplate jdbc;
 
-    public JdbcBookingExpirationRepositoryAdapter(JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public JdbcBookingExpirationRepositoryAdapter(
+            JdbcTemplate jdbc
+    ) {
+        this.jdbc = Objects.requireNonNull(jdbc);
     }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public List<ExpiredBookingCandidate> findDueForUpdate(
-            Instant now,
             int limit
     ) {
-        if (limit < 1 || limit > 500) {
-            throw new IllegalArgumentException(
-                    "O tamanho do lote deve estar entre 1 e 500."
-            );
-        }
+
+        validateBatchSize(limit);
 
         return jdbc.query(
                 """
                         SELECT tenant_id, id
                           FROM appointments
                          WHERE status = 'PENDING_CONFIRMATION'
-                           AND expires_at <= ?
+                           AND expires_at <= statement_timestamp()
                          ORDER BY expires_at ASC, id ASC
                          LIMIT ?
                          FOR UPDATE SKIP LOCKED
@@ -48,19 +50,28 @@ public class JdbcBookingExpirationRepositoryAdapter implements BookingExpiration
                         rs.getObject("tenant_id", UUID.class),
                         rs.getObject("id", UUID.class)
                 ),
-                Timestamp.from(now),
                 limit
         );
     }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public boolean expireIfDue(
+    public Optional<Instant> expireIfDue(
             UUID tenantId,
-            UUID bookingId,
-            Instant now
+            UUID bookingId
     ) {
-        int updatedRows = jdbc.update(
+
+        Objects.requireNonNull(
+                tenantId,
+                "Tenant obrigatório."
+        );
+
+        Objects.requireNonNull(
+                bookingId,
+                "Agendamento obrigatório."
+        );
+
+        return jdbc.query(
                 """
                         UPDATE appointments
                            SET status = 'EXPIRED',
@@ -69,31 +80,37 @@ public class JdbcBookingExpirationRepositoryAdapter implements BookingExpiration
                            AND id = ?
                            AND status = 'PENDING_CONFIRMATION'
                            AND expires_at <= clock_timestamp()
+                        RETURNING updated_at
                         """,
+                (rs, rowNum) -> rs.getObject(
+                        "updated_at",
+                        OffsetDateTime.class
+                ).toInstant(),
                 tenantId,
                 bookingId
-        );
-
-        return updatedRows == 1;
+        ).stream().findFirst();
     }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public List<ExpiredBookingCandidate> findDueForProfessionalForUpdate(
+    public List<ExpiredBookingCandidate>
+    findDueForProfessionalForUpdate(
             UUID tenantId,
             UUID professionalId,
-            Instant now,
             int limit
     ) {
-        Objects.requireNonNull(tenantId);
-        Objects.requireNonNull(professionalId);
-        Objects.requireNonNull(now);
 
-        if (limit < 1 || limit > 500) {
-            throw new IllegalArgumentException(
-                    "O tamanho do lote deve estar entre 1 e 500."
-            );
-        }
+        Objects.requireNonNull(
+                tenantId,
+                "Tenant obrigatório."
+        );
+
+        Objects.requireNonNull(
+                professionalId,
+                "Profissional obrigatório."
+        );
+
+        validateBatchSize(limit);
 
         return jdbc.query(
                 """
@@ -102,7 +119,7 @@ public class JdbcBookingExpirationRepositoryAdapter implements BookingExpiration
                          WHERE tenant_id = ?
                            AND professional_id = ?
                            AND status = 'PENDING_CONFIRMATION'
-                           AND expires_at <= clock_timestamp()
+                           AND expires_at <= statement_timestamp()
                          ORDER BY expires_at ASC, id ASC
                          LIMIT ?
                          FOR UPDATE SKIP LOCKED
@@ -119,17 +136,33 @@ public class JdbcBookingExpirationRepositoryAdapter implements BookingExpiration
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
-    public List<ExpiredBookingCandidate> findDueOverlappingForUpdate(
+    public List<ExpiredBookingCandidate>
+    findDueOverlappingForUpdate(
             UUID tenantId,
             UUID professionalId,
             Instant occupiedStart,
             Instant occupiedEnd
     ) {
 
-        Objects.requireNonNull(tenantId);
-        Objects.requireNonNull(professionalId);
-        Objects.requireNonNull(occupiedStart);
-        Objects.requireNonNull(occupiedEnd);
+        Objects.requireNonNull(
+                tenantId,
+                "Tenant obrigatório."
+        );
+
+        Objects.requireNonNull(
+                professionalId,
+                "Profissional obrigatório."
+        );
+
+        Objects.requireNonNull(
+                occupiedStart,
+                "Início da ocupação obrigatório."
+        );
+
+        Objects.requireNonNull(
+                occupiedEnd,
+                "Fim da ocupação obrigatório."
+        );
 
         if (!occupiedStart.isBefore(occupiedEnd)) {
 
@@ -160,5 +193,15 @@ public class JdbcBookingExpirationRepositoryAdapter implements BookingExpiration
                 Timestamp.from(occupiedEnd),
                 Timestamp.from(occupiedStart)
         );
+    }
+
+    private void validateBatchSize(int limit) {
+
+        if (limit < 1 || limit > MAX_BATCH_SIZE) {
+
+            throw new IllegalArgumentException(
+                    "O tamanho do lote deve estar entre 1 e 500."
+            );
+        }
     }
 }

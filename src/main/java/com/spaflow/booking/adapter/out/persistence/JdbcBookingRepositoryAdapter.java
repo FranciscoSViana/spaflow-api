@@ -15,10 +15,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
-import java.util.UUID;
+import java.time.OffsetDateTime;
+import java.util.*;
 
 @Repository
 public class JdbcBookingRepositoryAdapter implements BookingRepositoryPort {
@@ -348,62 +346,119 @@ public class JdbcBookingRepositoryAdapter implements BookingRepositoryPort {
     }
 
     @Override
-    public boolean confirmPendingIfNotExpired(
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<Instant> confirmPendingIfNotExpired(
             UUID tenantId,
-            UUID bookingId,
-            Instant now
+            UUID bookingId
     ) {
-        int updated = jdbc.update(
-                """
-                        UPDATE appointments
-                           SET status = 'CONFIRMED',
-                               updated_at = clock_timestamp()
-                         WHERE tenant_id = ?
-                           AND id = ?
-                           AND status = 'PENDING_CONFIRMATION'
-                           AND expires_at > clock_timestamp()
-                           AND start_at > clock_timestamp()
-                        """,
+
+        Objects.requireNonNull(
                 tenantId,
-                bookingId
+                "Tenant obrigatório."
         );
 
-        return updated == 1;
+        Objects.requireNonNull(
+                bookingId,
+                "Agendamento obrigatório."
+        );
+
+        return jdbc.query(
+                """
+                        WITH transition_time AS MATERIALIZED (
+                            SELECT clock_timestamp() AS occurred_at
+                        )
+                        UPDATE appointments AS a
+                           SET status = 'CONFIRMED',
+                               updated_at = t.occurred_at
+                          FROM transition_time AS t
+                         WHERE a.tenant_id = ?
+                           AND a.id = ?
+                           AND a.status = 'PENDING_CONFIRMATION'
+                           AND a.expires_at > t.occurred_at
+                           AND a.start_at > t.occurred_at
+                        RETURNING a.updated_at
+                        """,
+                (rs, rowNum) -> rs.getObject(
+                        "updated_at",
+                        OffsetDateTime.class
+                ).toInstant(),
+                tenantId,
+                bookingId
+        ).stream().findFirst();
     }
 
     @Override
-    public boolean cancelIfAllowed(
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<Instant> cancelIfAllowed(
             UUID tenantId,
             UUID bookingId,
-            BookingStatus expectedStatus
+            BookingStatus expectedStatus,
+            int minimumCancellationNoticeHours
     ) {
 
+        Objects.requireNonNull(
+                tenantId,
+                "Tenant obrigatório."
+        );
+
+        Objects.requireNonNull(
+                bookingId,
+                "Agendamento obrigatório."
+        );
+
+        Objects.requireNonNull(
+                expectedStatus,
+                "Status esperado obrigatório."
+        );
+
         if (!expectedStatus.canCancel()) {
+
             throw new IllegalArgumentException(
                     "Status inválido para cancelamento."
             );
         }
 
-        int updated = jdbc.update(
+        if (minimumCancellationNoticeHours < 0) {
+
+            throw new IllegalArgumentException(
+                    "A antecedência mínima não pode ser negativa."
+            );
+        }
+
+        return jdbc.query(
                 """
-                        UPDATE appointments
+                        WITH transition_time AS MATERIALIZED (
+                            SELECT clock_timestamp() AS occurred_at
+                        )
+                        UPDATE appointments AS a
                            SET status = 'CANCELLED',
-                               updated_at = clock_timestamp()
-                         WHERE tenant_id = ?
-                           AND id = ?
-                           AND status = ?
-                           AND start_at > clock_timestamp()
+                               updated_at = t.occurred_at
+                          FROM transition_time AS t
+                         WHERE a.tenant_id = ?
+                           AND a.id = ?
+                           AND a.status = ?
+                           AND a.start_at > t.occurred_at
                            AND (
-                                status <> 'PENDING_CONFIRMATION'
-                                OR expires_at > clock_timestamp()
+                                a.status <> 'PENDING_CONFIRMATION'
+                                OR a.expires_at > t.occurred_at
                            )
+                           AND t.occurred_at <= (
+                                a.start_at -
+                                make_interval(
+                                    hours => CAST(? AS INTEGER)
+                                )
+                           )
+                        RETURNING a.updated_at
                         """,
+                (rs, rowNum) -> rs.getObject(
+                        "updated_at",
+                        OffsetDateTime.class
+                ).toInstant(),
                 tenantId,
                 bookingId,
-                expectedStatus.name()
-        );
-
-        return updated == 1;
+                expectedStatus.name(),
+                minimumCancellationNoticeHours
+        ).stream().findFirst();
     }
 
     @Override

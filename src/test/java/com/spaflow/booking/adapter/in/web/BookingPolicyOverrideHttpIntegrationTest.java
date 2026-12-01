@@ -1,5 +1,10 @@
 package com.spaflow.booking.adapter.in.web;
 
+import com.spaflow.booking.application.port.out.BookingRepositoryPort;
+import com.spaflow.booking.domain.model.Booking;
+import com.spaflow.booking.domain.model.BookingPolicy;
+import com.spaflow.booking.domain.model.BookingStatus;
+import com.spaflow.booking.support.PostgresConcurrencyTestSupport;
 import com.spaflow.shared.support.TestJwtKeys;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -12,8 +17,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -22,12 +32,19 @@ import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.sql.Time;
 import java.sql.Timestamp;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneId;
+import java.time.*;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -44,6 +61,18 @@ class BookingPolicyOverrideHttpIntegrationTest {
 
     @Container
     static final PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:17");
+
+    private static final Duration SQL_BOUNDARY_MARGIN = Duration.ofSeconds(8);
+
+    private static final Duration SQL_BOUNDARY_TIMEOUT = Duration.ofSeconds(25);
+
+    private static final Duration LOCK_DEADLINE_MARGIN = Duration.ofSeconds(12);
+
+    private static final Duration LOCK_OBSERVATION_TIMEOUT = Duration.ofSeconds(8);
+
+    private static final Duration LOCK_RELEASE_TIMEOUT = Duration.ofSeconds(40);
+
+    private static final Duration CONCURRENT_RESULT_TIMEOUT = Duration.ofSeconds(50);
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
@@ -62,6 +91,12 @@ class BookingPolicyOverrideHttpIntegrationTest {
 
     @Autowired
     ObjectMapper objectMapper;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @MockitoSpyBean
+    private BookingRepositoryPort bookingRepository;
 
     private final List<Fixture> fixtures = new ArrayList<>();
     private Fixture primary;
@@ -203,8 +238,7 @@ class BookingPolicyOverrideHttpIntegrationTest {
     }
 
     @Test
-    void authorizedCancellationPersistsAudit()
-            throws Exception {
+    void authorizedCancellationPersistsAudit() throws Exception {
 
         allowManage(primary);
         allowOverride(primary);
@@ -252,6 +286,11 @@ class BookingPolicyOverrideHttpIntegrationTest {
                                 """,
                         String.class,
                         primary.tenant())
+        );
+
+        assertAdministrativeCancellationHistory(
+                primary,
+                bookingId
         );
     }
 
@@ -567,6 +606,1251 @@ class BookingPolicyOverrideHttpIntegrationTest {
         );
     }
 
+    @Test
+    void normalCancellationPersistsConsistentHistoryWithoutOverrideAudit()
+            throws Exception {
+
+        allowManage(primary);
+
+        UUID bookingId =
+                createBookingForCancellation(primary);
+
+        mvc.perform(
+                        cancelRequest(
+                                primary,
+                                bookingId,
+                                false,
+                                null
+                        )
+                )
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath("$.status")
+                                .value("CANCELLED")
+                );
+
+        assertEquals(
+                "CANCELLED",
+                bookingStatus(bookingId)
+        );
+
+        assertEquals(
+                0,
+                count(
+                        "booking_policy_override_audit",
+                        primary.tenant()
+                )
+        );
+
+        assertAdministrativeCancellationHistory(
+                primary,
+                bookingId
+        );
+    }
+
+    @Test
+    void authorizedOverrideCannotCancelExpiredPendingBooking()
+            throws Exception {
+
+        allowManage(primary);
+
+        allowOverride(primary);
+
+        UUID bookingId =
+                createBookingForCancellation(primary);
+
+        jdbc.update(
+                """
+                        UPDATE appointments
+                        SET expires_at =
+                                clock_timestamp() - INTERVAL '1 minute'
+                        WHERE tenant_id = ?
+                          AND id = ?
+                          AND status = 'PENDING_CONFIRMATION'
+                        """,
+                primary.tenant(),
+                bookingId
+        );
+
+        var audit =
+                new com.spaflow.booking.support
+                        .BookingExpirationAuditTestSupport(jdbc);
+
+        var before = audit.readBooking(
+                primary.tenant(),
+                bookingId
+        );
+
+        mvc.perform(
+                cancelRequest(
+                        primary,
+                        bookingId,
+                        true,
+                        "Solicitação excepcional"
+                )
+        ).andExpect(status().isConflict());
+
+        assertEquals(
+                before,
+                audit.readBooking(
+                        primary.tenant(),
+                        bookingId
+                )
+        );
+
+        assertEquals(
+                0,
+                count(
+                        "booking_policy_override_audit",
+                        primary.tenant()
+                )
+        );
+
+        assertEquals(
+                0,
+                jdbc.queryForObject(
+                        """
+                                SELECT COUNT(*)
+                                FROM appointment_status_history
+                                WHERE tenant_id = ?
+                                  AND appointment_id = ?
+                                  AND new_status = 'CANCELLED'
+                                """,
+                        Integer.class,
+                        primary.tenant(),
+                        bookingId
+                )
+        );
+    }
+
+    // =========================================================
+    // FRONTEIRAS TEMPORAIS DO CANCELAMENTO ADMINISTRATIVO
+    // =========================================================
+
+    @Test
+    void shouldRejectAdministrativeCancellationWhenNoticeExpiresBeforeSqlUpdate()
+            throws Exception {
+
+        allowManage(primary);
+
+        UUID bookingId =
+                createBookingForCancellation(primary);
+
+        setConfirmedBooking(bookingId);
+
+        int minimumNoticeHours =
+                BookingPolicy.defaults()
+                        .minimumCancellationNoticeHours();
+
+        assertThat(minimumNoticeHours)
+                .isPositive();
+
+        Instant deadline = newSqlBoundaryDeadline();
+
+        Instant appointmentStart =
+                deadline.plus(
+                        minimumNoticeHours,
+                        ChronoUnit.HOURS
+                );
+
+        moveBookingStart(
+                bookingId,
+                appointmentStart
+        );
+
+        Booking before =
+                persistedBooking(bookingId);
+
+        assertThat(before.start())
+                .isEqualTo(appointmentStart);
+
+        assertAdministrativeCancellationRejectedAtBoundary(
+                before,
+                deadline,
+                minimumNoticeHours,
+                false
+        );
+
+        assertThat(databaseNow())
+                .isBefore(before.start());
+    }
+
+    @Test
+    void shouldAllowAuthorizedOverrideWhenMinimumNoticeExpiresBeforeSqlUpdate() throws Exception {
+
+        allowManage(primary);
+
+        allowOverride(primary);
+
+        UUID bookingId =
+                createBookingForCancellation(primary);
+
+        setConfirmedBooking(bookingId);
+
+        int minimumNoticeHours =
+                BookingPolicy.defaults()
+                        .minimumCancellationNoticeHours();
+
+        Instant deadline =
+                newSqlBoundaryDeadline();
+
+        Instant appointmentStart =
+                deadline.plus(
+                        minimumNoticeHours,
+                        ChronoUnit.HOURS
+                );
+
+        moveBookingStart(
+                bookingId,
+                appointmentStart
+        );
+
+        Booking before =
+                persistedBooking(bookingId);
+
+        String reason =
+                "Cancelamento excepcional autorizado pela gerencia";
+
+        BookingRepositoryPort repositorySpy =
+                AopTestUtils.getUltimateTargetObject(
+                        bookingRepository
+                );
+
+        AtomicBoolean reachedSql = new AtomicBoolean(false);
+
+        AtomicReference<Instant> executedCancellation = new AtomicReference<>();
+
+        try {
+
+            doAnswer(invocation -> {
+
+                reachedSql.set(true);
+
+                assertThat(databaseNow())
+                        .isBefore(deadline);
+
+                awaitSqlBoundary(deadline);
+
+                Instant afterWaiting =
+                        databaseNow();
+
+                assertThat(afterWaiting)
+                        .isAfter(deadline)
+                        .isBefore(before.start());
+
+                @SuppressWarnings("unchecked")
+                Optional<Instant> result =
+                        (Optional<Instant>)
+                                invocation.callRealMethod();
+
+                assertThat(result)
+                        .isPresent();
+
+                Instant cancelledAt =
+                        result.orElseThrow();
+
+                assertThat(cancelledAt)
+                        .isAfter(deadline)
+                        .isBefore(before.start());
+
+                executedCancellation.set(cancelledAt);
+
+                return result;
+
+            }).when(repositorySpy).cancelIfAllowed(
+                    primary.tenant(),
+                    bookingId,
+                    before.status(),
+                    0
+            );
+
+            mvc.perform(
+                    cancelRequest(
+                            primary,
+                            bookingId,
+                            true,
+                            reason
+                    )
+            ).andExpect(
+                    status().isOk()
+            ).andExpect(
+                    jsonPath("$.status")
+                            .value("CANCELLED")
+            );
+
+            assertThat(reachedSql.get())
+                    .isTrue();
+
+            assertThat(executedCancellation.get())
+                    .isNotNull();
+
+            verify(repositorySpy, times(1))
+                    .cancelIfAllowed(
+                            primary.tenant(),
+                            bookingId,
+                            before.status(),
+                            0
+                    );
+
+            Booking after =
+                    persistedBooking(bookingId);
+
+            assertThat(after.status())
+                    .isEqualTo(
+                            BookingStatus.CANCELLED
+                    );
+
+            assertThat(after.updatedAt())
+                    .isEqualTo(
+                            executedCancellation.get()
+                    );
+
+            assertThat(after.scheduleRevision())
+                    .isEqualTo(
+                            before.scheduleRevision()
+                    );
+
+            assertThat(after.start())
+                    .isEqualTo(before.start());
+
+            assertThat(after.end())
+                    .isEqualTo(before.end());
+
+            assertThat(after.occupiedStart())
+                    .isEqualTo(before.occupiedStart());
+
+            assertThat(after.occupiedEnd())
+                    .isEqualTo(before.occupiedEnd());
+
+            assertThat(after.expiresAt())
+                    .isEqualTo(before.expiresAt());
+
+            assertThat(after.createdAt())
+                    .isEqualTo(before.createdAt());
+
+            assertAdministrativeCancellationHistory(
+                    primary,
+                    bookingId
+            );
+
+            assertCancellationOverrideAudit(
+                    bookingId,
+                    reason
+            );
+
+        } finally {
+
+            reset(repositorySpy);
+        }
+    }
+
+    @Test
+    void shouldRejectAuthorizedOverrideWhenAppointmentStartsBeforeSqlUpdate()
+            throws Exception {
+
+        allowManage(primary);
+
+        allowOverride(primary);
+
+        UUID bookingId =
+                createBookingForCancellation(primary);
+
+        setConfirmedBooking(bookingId);
+
+        Instant appointmentStart =
+                newSqlBoundaryDeadline();
+
+        moveBookingStart(
+                bookingId,
+                appointmentStart
+        );
+
+        Booking before =
+                persistedBooking(bookingId);
+
+        assertThat(before.start())
+                .isEqualTo(appointmentStart);
+
+        assertAdministrativeCancellationRejectedAtBoundary(
+                before,
+                appointmentStart,
+                0,
+                true
+        );
+
+        assertThat(databaseNow())
+                .isAfter(before.start());
+    }
+
+    @Test
+    void shouldRejectAuthorizedOverrideWhenPendingDeadlineExpiresBeforeSqlUpdate()
+            throws Exception {
+
+        allowManage(primary);
+
+        allowOverride(primary);
+
+        UUID bookingId =
+                createBookingForCancellation(primary);
+
+        Instant expiration =
+                newSqlBoundaryDeadline();
+
+        int updated = jdbc.update(
+                """
+                        UPDATE appointments
+                        SET expires_at = ?,
+                            updated_at = clock_timestamp()
+                        WHERE tenant_id = ?
+                          AND id = ?
+                          AND status = 'PENDING_CONFIRMATION'
+                        """,
+                Timestamp.from(expiration),
+                primary.tenant(),
+                bookingId
+        );
+
+        assertThat(updated)
+                .isEqualTo(1);
+
+        Booking before =
+                persistedBooking(bookingId);
+
+        assertThat(before.status())
+                .isEqualTo(
+                        BookingStatus.PENDING_CONFIRMATION
+                );
+
+        assertThat(before.expiresAt())
+                .isEqualTo(expiration);
+
+        assertAdministrativeCancellationRejectedAtBoundary(
+                before,
+                expiration,
+                0,
+                true
+        );
+
+        assertThat(databaseNow())
+                .isAfter(before.expiresAt());
+
+        assertThat(databaseNow())
+                .isBefore(before.start());
+    }
+
+    // =========================================================
+// BLOQUEIOS REAIS NO CANCELAMENTO ADMINISTRATIVO
+// =========================================================
+
+    @Test
+    void shouldAllowAuthorizedOverrideWhenMinimumNoticeExpiresWhileWaitingForBookingLock()
+            throws Exception {
+
+        allowManage(primary);
+
+        allowOverride(primary);
+
+        UUID bookingId =
+                createBookingForCancellation(primary);
+
+        setConfirmedBooking(bookingId);
+
+        int minimumNoticeHours =
+                BookingPolicy.defaults()
+                        .minimumCancellationNoticeHours();
+
+        assertThat(minimumNoticeHours)
+                .isPositive();
+
+        Instant deadline =
+                newLockBoundaryDeadline();
+
+        Instant appointmentStart =
+                deadline.plus(
+                        minimumNoticeHours,
+                        ChronoUnit.HOURS
+                );
+
+        moveBookingStart(
+                bookingId,
+                appointmentStart
+        );
+
+        Booking before =
+                persistedBooking(bookingId);
+
+        List<Map<String, Object>> historyBefore =
+                persistedHistory(bookingId);
+
+        String reason =
+                "Cancelamento excepcional autorizado durante bloqueio";
+
+        assertThat(before.status())
+                .isEqualTo(BookingStatus.CONFIRMED);
+
+        assertThat(before.start())
+                .isEqualTo(appointmentStart);
+
+        assertThat(databaseNow())
+                .isBefore(deadline);
+
+        ResultActions result =
+                executeCancellationAfterRealBookingLock(
+                        bookingId,
+                        deadline,
+                        true,
+                        reason
+                );
+
+        result.andExpect(
+                status().isOk()
+        ).andExpect(
+                jsonPath("$.status")
+                        .value("CANCELLED")
+        );
+
+        Instant upperBound =
+                databaseNow();
+
+        Booking after =
+                persistedBooking(bookingId);
+
+        assertThat(after.status())
+                .isEqualTo(BookingStatus.CANCELLED);
+
+        assertThat(after.updatedAt())
+                .isAfter(deadline)
+                .isBefore(before.start())
+                .isBeforeOrEqualTo(upperBound);
+
+        assertThat(after.updatedAt().getNano() % 1000)
+                .isZero();
+
+        assertThat(after)
+                .usingRecursiveComparison()
+                .ignoringFields(
+                        "status",
+                        "updatedAt"
+                )
+                .isEqualTo(before);
+
+        List<Map<String, Object>> historyAfter =
+                persistedHistory(bookingId);
+
+        assertThat(historyAfter)
+                .hasSize(historyBefore.size() + 1)
+                .containsAll(historyBefore);
+
+        assertAdministrativeCancellationHistory(
+                primary,
+                bookingId
+        );
+
+        assertCancellationOverrideAudit(
+                bookingId,
+                reason
+        );
+    }
+
+    @Test
+    void shouldRejectAuthorizedOverrideWhenAppointmentStartsWhileWaitingForBookingLock()
+            throws Exception {
+
+        allowManage(primary);
+
+        allowOverride(primary);
+
+        UUID bookingId =
+                createBookingForCancellation(primary);
+
+        setConfirmedBooking(bookingId);
+
+        Instant appointmentStart =
+                newLockBoundaryDeadline();
+
+        moveBookingStart(
+                bookingId,
+                appointmentStart
+        );
+
+        Booking before =
+                persistedBooking(bookingId);
+
+        List<Map<String, Object>> historyBefore =
+                persistedHistory(bookingId);
+
+        assertThat(before.status())
+                .isEqualTo(BookingStatus.CONFIRMED);
+
+        assertThat(before.start())
+                .isEqualTo(appointmentStart);
+
+        assertThat(databaseNow())
+                .isBefore(appointmentStart);
+
+        ResultActions result =
+                executeCancellationAfterRealBookingLock(
+                        bookingId,
+                        appointmentStart,
+                        true,
+                        "Tentativa de cancelamento excepcional"
+                );
+
+        result.andExpect(
+                status().isConflict()
+        );
+
+        assertThat(databaseNow())
+                .isAfter(before.start());
+
+        assertAdministrativeLockCancellationUnchanged(
+                before,
+                historyBefore
+        );
+
+        assertThat(
+                persistedBooking(bookingId).status()
+        ).isEqualTo(
+                BookingStatus.CONFIRMED
+        );
+    }
+
+    @Test
+    void shouldRejectAuthorizedOverrideWhenPendingDeadlineExpiresWhileWaitingForBookingLock()
+            throws Exception {
+
+        allowManage(primary);
+
+        allowOverride(primary);
+
+        UUID bookingId =
+                createBookingForCancellation(primary);
+
+        Instant deadline =
+                newLockBoundaryDeadline();
+
+        int updated = jdbc.update(
+                """
+                        UPDATE appointments
+                           SET expires_at = ?,
+                               updated_at = clock_timestamp()
+                         WHERE tenant_id = ?
+                           AND id = ?
+                           AND status = 'PENDING_CONFIRMATION'
+                        """,
+                Timestamp.from(deadline),
+                primary.tenant(),
+                bookingId
+        );
+
+        assertThat(updated)
+                .isEqualTo(1);
+
+        Booking before =
+                persistedBooking(bookingId);
+
+        List<Map<String, Object>> historyBefore =
+                persistedHistory(bookingId);
+
+        assertThat(before.status())
+                .isEqualTo(
+                        BookingStatus.PENDING_CONFIRMATION
+                );
+
+        assertThat(before.expiresAt())
+                .isEqualTo(deadline);
+
+        assertThat(databaseNow())
+                .isBefore(deadline);
+
+        ResultActions result =
+                executeCancellationAfterRealBookingLock(
+                        bookingId,
+                        deadline,
+                        true,
+                        "Tentativa de cancelar pendencia expirada"
+                );
+
+        result.andExpect(
+                status().isConflict()
+        );
+
+        assertThat(databaseNow())
+                .isAfter(before.expiresAt())
+                .isBefore(before.start());
+
+        assertAdministrativeLockCancellationUnchanged(
+                before,
+                historyBefore
+        );
+
+        assertThat(
+                persistedBooking(bookingId).status()
+        ).isEqualTo(
+                BookingStatus.PENDING_CONFIRMATION
+        );
+    }
+
+    private Instant newLockBoundaryDeadline() {
+
+        return databaseNow()
+                .plus(LOCK_DEADLINE_MARGIN)
+                .truncatedTo(ChronoUnit.MICROS);
+    }
+
+    private void lockAdministrativeBooking(
+            UUID bookingId
+    ) {
+
+        Booking lockedBooking =
+                bookingRepository.findByIdForUpdate(
+                        primary.tenant(),
+                        bookingId
+                ).orElseThrow();
+
+        assertThat(lockedBooking.id())
+                .isEqualTo(bookingId);
+
+        assertThat(lockedBooking.tenantId())
+                .isEqualTo(primary.tenant());
+    }
+
+    private ResultActions executeCancellationAfterRealBookingLock(
+            UUID bookingId,
+            Instant deadline,
+            boolean overrideRequested,
+            String overrideReason
+    ) throws Exception {
+
+        CountDownLatch lockAcquired =
+                new CountDownLatch(1);
+
+        CountDownLatch releaseLock =
+                new CountDownLatch(1);
+
+        AtomicReference<Integer> blockingPid =
+                new AtomicReference<>();
+
+        TransactionTemplate blockingTransaction =
+                new TransactionTemplate(
+                        transactionManager
+                );
+
+        blockingTransaction.setTimeout(45);
+
+        var executor =
+                Executors.newFixedThreadPool(2);
+
+        Future<?> blocker = null;
+
+        Future<ResultActions> operation = null;
+
+        try {
+
+            // =============================================
+            // TRANSACAO A: bloquear o agendamento
+            // =============================================
+
+            blocker = executor.submit(() -> {
+
+                blockingTransaction.executeWithoutResult(
+                        transactionStatus -> {
+
+                            int pid =
+                                    PostgresConcurrencyTestSupport
+                                            .currentBackendPid(jdbc);
+
+                            blockingPid.set(pid);
+
+                            lockAdministrativeBooking(
+                                    bookingId
+                            );
+
+                            lockAcquired.countDown();
+
+                            PostgresConcurrencyTestSupport
+                                    .awaitLatch(
+                                            releaseLock,
+                                            LOCK_RELEASE_TIMEOUT
+                                    );
+                        }
+                );
+            });
+
+            PostgresConcurrencyTestSupport.awaitLatch(
+                    lockAcquired,
+                    LOCK_OBSERVATION_TIMEOUT
+            );
+
+            assertThat(blockingPid.get())
+                    .isNotNull()
+                    .isPositive();
+
+            assertThat(databaseNow())
+                    .as("Prazo valido antes da requisicao")
+                    .isBefore(deadline);
+
+            // =============================================
+            // TRANSACAO B: cancelamento administrativo
+            // =============================================
+
+            operation = executor.submit(
+                    () -> mvc.perform(
+                            cancelRequest(
+                                    primary,
+                                    bookingId,
+                                    overrideRequested,
+                                    overrideReason
+                            )
+                    )
+            );
+
+            // Confirmar a existencia de bloqueio real.
+
+            PostgresConcurrencyTestSupport
+                    .awaitBlockedSessions(
+                            jdbc,
+                            blockingPid.get(),
+                            1,
+                            LOCK_OBSERVATION_TIMEOUT
+                    );
+
+            assertThat(operation.isDone())
+                    .as("A requisicao deve estar bloqueada")
+                    .isFalse();
+
+            assertThat(databaseNow())
+                    .as("Prazo ainda valido durante o bloqueio")
+                    .isBefore(deadline);
+
+            // =============================================
+            // ULTRAPASSAR A FRONTEIRA TEMPORAL
+            // =============================================
+
+            awaitSqlBoundary(deadline);
+
+            assertThat(databaseNow())
+                    .isAfter(deadline);
+
+            assertThat(
+                    PostgresConcurrencyTestSupport
+                            .blockedSessionCount(
+                                    jdbc,
+                                    blockingPid.get()
+                            )
+            ).as("A requisicao deve continuar bloqueada")
+                    .isGreaterThanOrEqualTo(1);
+
+            assertThat(operation.isDone())
+                    .isFalse();
+
+            // =============================================
+            // LIBERAR O LOCK E AGUARDAR O COMMIT
+            // =============================================
+
+            releaseLock.countDown();
+
+            blocker.get(
+                    CONCURRENT_RESULT_TIMEOUT.toSeconds(),
+                    TimeUnit.SECONDS
+            );
+
+            // =============================================
+            // OBTER A RESPOSTA HTTP
+            // =============================================
+
+            return operation.get(
+                    CONCURRENT_RESULT_TIMEOUT.toSeconds(),
+                    TimeUnit.SECONDS
+            );
+
+        } finally {
+
+            releaseLock.countDown();
+
+            executor.shutdown();
+
+            try {
+
+                if (!executor.awaitTermination(
+                        CONCURRENT_RESULT_TIMEOUT.toSeconds(),
+                        TimeUnit.SECONDS
+                )) {
+
+                    if (operation != null) {
+
+                        operation.cancel(true);
+                    }
+
+                    if (blocker != null) {
+
+                        blocker.cancel(true);
+                    }
+
+                    executor.shutdownNow();
+
+                    if (!executor.awaitTermination(
+                            10,
+                            TimeUnit.SECONDS
+                    )) {
+
+                        throw new AssertionError(
+                                "As threads administrativas "
+                                        + "nao foram finalizadas."
+                        );
+                    }
+                }
+
+            } catch (InterruptedException exception) {
+
+                executor.shutdownNow();
+
+                Thread.currentThread().interrupt();
+
+                throw exception;
+            }
+        }
+    }
+
+    private void assertAdministrativeLockCancellationUnchanged(
+            Booking before,
+            List<Map<String, Object>> historyBefore
+    ) {
+
+        Booking after =
+                persistedBooking(before.id());
+
+        assertThat(after)
+                .usingRecursiveComparison()
+                .isEqualTo(before);
+
+        assertThat(
+                persistedHistory(before.id())
+        ).containsExactlyElementsOf(
+                historyBefore
+        );
+
+        Integer cancellationHistoryCount =
+                jdbc.queryForObject(
+                        """
+                                SELECT COUNT(*)
+                                FROM appointment_status_history
+                                WHERE tenant_id = ?
+                                  AND appointment_id = ?
+                                  AND new_status = 'CANCELLED'
+                                """,
+                        Integer.class,
+                        primary.tenant(),
+                        before.id()
+                );
+
+        assertThat(cancellationHistoryCount)
+                .isZero();
+
+        Integer cancellationAuditCount =
+                jdbc.queryForObject(
+                        """
+                                SELECT COUNT(*)
+                                FROM booking_policy_override_audit
+                                WHERE tenant_id = ?
+                                  AND booking_id = ?
+                                  AND operation = 'CANCEL'
+                                """,
+                        Integer.class,
+                        primary.tenant(),
+                        before.id()
+                );
+
+        assertThat(cancellationAuditCount)
+                .isZero();
+    }
+
+    private Instant databaseNow() {
+
+        OffsetDateTime result =
+                jdbc.queryForObject(
+                        "SELECT clock_timestamp()",
+                        OffsetDateTime.class
+                );
+
+        return Objects.requireNonNull(result)
+                .toInstant();
+    }
+
+    private Instant newSqlBoundaryDeadline() {
+
+        return databaseNow()
+                .plus(SQL_BOUNDARY_MARGIN)
+                .truncatedTo(ChronoUnit.MICROS);
+    }
+
+    private void awaitSqlBoundary(Instant deadline) throws InterruptedException {
+
+        long startedAt = System.nanoTime();
+
+        long timeoutNanos = SQL_BOUNDARY_TIMEOUT.toNanos();
+
+        while (true) {
+
+            Instant now =
+                    databaseNow();
+
+            if (now.isAfter(deadline)) {
+
+                return;
+            }
+
+            long elapsed =
+                    System.nanoTime() - startedAt;
+
+            if (elapsed >= timeoutNanos) {
+
+                throw new AssertionError(
+                        "O PostgreSQL nao atingiu a fronteira "
+                                + "temporal dentro do timeout. "
+                                + "Deadline: " + deadline
+                                + ", databaseNow: " + now
+                );
+            }
+
+            Thread.sleep(50);
+        }
+    }
+
+    private Booking persistedBooking(UUID bookingId) {
+
+        return bookingRepository.findById(
+                primary.tenant(),
+                bookingId
+        ).orElseThrow();
+    }
+
+    private void setConfirmedBooking(UUID bookingId) {
+
+        int updated = jdbc.update(
+                """
+                        UPDATE appointments
+                        SET status = 'CONFIRMED',
+                            updated_at = clock_timestamp()
+                        WHERE tenant_id = ?
+                          AND id = ?
+                          AND status = 'PENDING_CONFIRMATION'
+                        """,
+                primary.tenant(),
+                bookingId
+        );
+
+        assertThat(updated)
+                .isEqualTo(1);
+
+        assertThat(
+                persistedBooking(bookingId).status()
+        ).isEqualTo(
+                BookingStatus.CONFIRMED
+        );
+    }
+
+    private List<Map<String, Object>> persistedHistory(UUID bookingId) {
+
+        return jdbc.queryForList(
+                """
+                        SELECT *
+                        FROM appointment_status_history
+                        WHERE tenant_id = ?
+                          AND appointment_id = ?
+                        ORDER BY changed_at, id
+                        """,
+                primary.tenant(),
+                bookingId
+        );
+    }
+
+    private void assertAdministrativeCancellationRejectedAtBoundary(
+            Booking before,
+            Instant deadline,
+            int minimumNoticeHours,
+            boolean overrideRequested
+    ) throws Exception {
+
+        UUID bookingId =
+                before.id();
+
+        List<Map<String, Object>> historyBefore =
+                persistedHistory(bookingId);
+
+        BookingRepositoryPort repositorySpy =
+                AopTestUtils.getUltimateTargetObject(
+                        bookingRepository
+                );
+
+        AtomicBoolean reachedSql =
+                new AtomicBoolean(false);
+
+        AtomicBoolean rejectedByDatabase =
+                new AtomicBoolean(false);
+
+        String reason = overrideRequested
+                ? "Cancelamento excepcional autorizado"
+                : null;
+
+        try {
+
+            doAnswer(invocation -> {
+
+                reachedSql.set(true);
+
+                Instant beforeWaiting =
+                        databaseNow();
+
+                assertThat(beforeWaiting)
+                        .as("Prazo valido apos a validacao Java")
+                        .isBefore(deadline);
+
+                awaitSqlBoundary(deadline);
+
+                Instant afterWaiting =
+                        databaseNow();
+
+                assertThat(afterWaiting)
+                        .as("Prazo ultrapassado antes do UPDATE")
+                        .isAfter(deadline);
+
+                @SuppressWarnings("unchecked")
+                Optional<Instant> result =
+                        (Optional<Instant>)
+                                invocation.callRealMethod();
+
+                assertThat(result)
+                        .as("O PostgreSQL deve rejeitar a transicao")
+                        .isEmpty();
+
+                rejectedByDatabase.set(true);
+
+                return result;
+
+            }).when(repositorySpy).cancelIfAllowed(
+                    primary.tenant(),
+                    bookingId,
+                    before.status(),
+                    minimumNoticeHours
+            );
+
+            mvc.perform(
+                    cancelRequest(
+                            primary,
+                            bookingId,
+                            overrideRequested,
+                            reason
+                    )
+            ).andExpect(
+                    status().isConflict()
+            );
+
+            assertThat(reachedSql.get())
+                    .as("A validacao Java deve alcancar o SQL")
+                    .isTrue();
+
+            assertThat(rejectedByDatabase.get())
+                    .as("A rejeicao deve ocorrer no PostgreSQL")
+                    .isTrue();
+
+            verify(repositorySpy, times(1))
+                    .cancelIfAllowed(
+                            primary.tenant(),
+                            bookingId,
+                            before.status(),
+                            minimumNoticeHours
+                    );
+
+            assertAdministrativeCancellationUnchanged(
+                    before,
+                    historyBefore
+            );
+
+        } finally {
+
+            reset(repositorySpy);
+        }
+    }
+
+    private void assertCancellationOverrideAudit(
+            UUID bookingId,
+            String expectedReason
+    ) {
+
+        assertThat(
+                count(
+                        "booking_policy_override_audit",
+                        primary.tenant()
+                )
+        ).isEqualTo(1);
+
+        Integer matchingAuditCount =
+                jdbc.queryForObject(
+                        """
+                                SELECT COUNT(*)
+                                FROM booking_policy_override_audit
+                                WHERE tenant_id = ?
+                                  AND booking_id = ?
+                                  AND actor_user_id = ?
+                                  AND operation = 'CANCEL'
+                                  AND reason = ?
+                                """,
+                        Integer.class,
+                        primary.tenant(),
+                        bookingId,
+                        primary.user(),
+                        expectedReason
+                );
+
+        assertThat(matchingAuditCount)
+                .as("Deve existir exatamente uma auditoria "
+                        + "do cancelamento excepcional autorizado")
+                .isEqualTo(1);
+    }
+
+    private void assertAdministrativeCancellationUnchanged(
+            Booking before,
+            List<Map<String, Object>> historyBefore
+    ) {
+
+        Booking after =
+                persistedBooking(before.id());
+
+        assertThat(after)
+                .isEqualTo(before);
+
+        assertThat(
+                persistedHistory(before.id())
+        ).containsExactlyElementsOf(
+                historyBefore
+        );
+
+        Integer cancellationHistoryCount =
+                jdbc.queryForObject(
+                        """
+                                SELECT COUNT(*)
+                                FROM appointment_status_history
+                                WHERE tenant_id = ?
+                                  AND appointment_id = ?
+                                  AND new_status = 'CANCELLED'
+                                """,
+                        Integer.class,
+                        primary.tenant(),
+                        before.id()
+                );
+
+        assertThat(cancellationHistoryCount)
+                .isZero();
+
+        assertThat(
+                count(
+                        "booking_policy_override_audit",
+                        primary.tenant()
+                )
+        ).isZero();
+    }
+
     private void allowOverride(Fixture f) {
         jdbc.update("INSERT INTO access_user_overrides(user_id,tenant_id,permission_code,effect) " +
                         "VALUES (?,?,'tenant.bookings.policy.override','ALLOW')",
@@ -786,5 +2070,54 @@ class BookingPolicyOverrideHttpIntegrationTest {
 
         return java.util.Objects.requireNonNull(timestamp)
                 .toInstant();
+    }
+
+    private void assertAdministrativeCancellationHistory(
+            Fixture fixture,
+            UUID bookingId
+    ) {
+
+        Integer matchingHistory = jdbc.queryForObject(
+                """
+                        SELECT COUNT(*)
+                        FROM appointment_status_history h
+                        JOIN appointments a
+                          ON a.tenant_id = h.tenant_id
+                         AND a.id = h.appointment_id
+                        WHERE h.tenant_id = ?
+                          AND h.appointment_id = ?
+                          AND a.status = 'CANCELLED'
+                          AND h.new_status = 'CANCELLED'
+                          AND h.previous_status IN (
+                              'PENDING_CONFIRMATION',
+                              'CONFIRMED'
+                          )
+                          AND h.actor_type = 'ADMIN_USER'
+                          AND h.changed_by = ?
+                          AND h.actor_customer_id IS NULL
+                          AND h.changed_at = a.updated_at
+                        """,
+                Integer.class,
+                fixture.tenant(),
+                bookingId,
+                fixture.user()
+        );
+
+        assertEquals(1, matchingHistory);
+
+        Integer totalCancellationHistory = jdbc.queryForObject(
+                """
+                        SELECT COUNT(*)
+                        FROM appointment_status_history
+                        WHERE tenant_id = ?
+                          AND appointment_id = ?
+                          AND new_status = 'CANCELLED'
+                        """,
+                Integer.class,
+                fixture.tenant(),
+                bookingId
+        );
+
+        assertEquals(1, totalCancellationHistory);
     }
 }

@@ -3,17 +3,22 @@ package com.spaflow.booking.application.usecase;
 import com.spaflow.booking.application.port.out.BookingHistoryRepositoryPort;
 import com.spaflow.booking.application.port.out.BookingRepositoryPort;
 import com.spaflow.booking.domain.model.BookingStatus;
+import com.spaflow.booking.support.BookingExpirationAuditTestSupport;
+import com.spaflow.shared.support.MutableClock;
+import com.spaflow.shared.support.MutableClockTestConfiguration;
 import com.spaflow.shared.support.TestJwtKeys;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -34,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @Testcontainers
 @SpringBootTest(properties = "spaflow.booking.expiration.enabled=false")
+@Import(MutableClockTestConfiguration.class)
 @DirtiesContext(
         classMode = DirtiesContext.ClassMode.AFTER_CLASS
 )
@@ -53,14 +59,23 @@ class ExpireProfessionalPendingBookingsIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbc;
+
     @Autowired
     private ExpireProfessionalPendingBookingsUseCase useCase;
+
     @Autowired
     private BookingRepositoryPort bookingRepository;
+
     @Autowired
     private BookingHistoryRepositoryPort historyRepository;
+
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private MutableClock mutableClock;
+
+    private BookingExpirationAuditTestSupport audit;
 
     private final List<UUID> tenantsToClean = new ArrayList<>();
     private UUID tenantId;
@@ -77,8 +92,13 @@ class ExpireProfessionalPendingBookingsIntegrationTest {
         serviceId = UUID.randomUUID();
         professionalId = UUID.randomUUID();
         bookingId = UUID.randomUUID();
+
         start = Instant.now().plus(7, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
         insertTenantFixtures(tenantId, customerId, serviceId, professionalId);
+
+        mutableClock.reset();
+
+        audit = new BookingExpirationAuditTestSupport(jdbc);
     }
 
     @AfterEach
@@ -96,10 +116,233 @@ class ExpireProfessionalPendingBookingsIntegrationTest {
         tenantsToClean.clear();
     }
 
+    @AfterEach
+    void restoreClock() {
+        mutableClock.reset();
+    }
+
     private int expire(UUID tenant, UUID professional, Instant from, Instant to) {
         Integer result = new TransactionTemplate(transactionManager).execute(
                 status -> useCase.execute(tenant, professional, from, to));
         return Objects.requireNonNull(result);
+    }
+
+    @Test
+    void shouldNotExpireOverlappingBookingWhenJvmClockIsAhead() {
+
+        Instant databaseTime = audit.databaseNow();
+
+        Instant deadline = databaseTime.plusSeconds(120);
+
+        insertBooking(
+                tenantId,
+                bookingId,
+                customerId,
+                professionalId,
+                serviceId,
+                start,
+                "PENDING_CONFIRMATION",
+                deadline
+        );
+
+        var before = audit.readBooking(
+                tenantId,
+                bookingId
+        );
+
+        mutableClock.setInstant(
+                databaseTime.plusSeconds(300)
+        );
+
+        assertTrue(
+                mutableClock.instant().isAfter(deadline)
+        );
+
+        assertTrue(
+                audit.databaseNow().isBefore(deadline)
+        );
+
+        assertEquals(
+                0,
+                expire(
+                        tenantId,
+                        professionalId,
+                        start,
+                        start.plus(75, ChronoUnit.MINUTES)
+                )
+        );
+
+        audit.assertUnchanged(
+                tenantId,
+                bookingId,
+                before
+        );
+    }
+
+    @Test
+    void shouldExpireOverlappingBookingWhenJvmClockIsBehind() {
+
+        Instant databaseTime = audit.databaseNow();
+
+        Instant deadline = databaseTime.minusSeconds(120);
+
+        insertBooking(
+                tenantId,
+                bookingId,
+                customerId,
+                professionalId,
+                serviceId,
+                start,
+                "PENDING_CONFIRMATION",
+                deadline
+        );
+
+        mutableClock.setInstant(
+                databaseTime.minusSeconds(300)
+        );
+
+        assertTrue(
+                mutableClock.instant().isBefore(deadline)
+        );
+
+        Instant before = audit.databaseNow();
+
+        assertEquals(
+                1,
+                expire(
+                        tenantId,
+                        professionalId,
+                        start,
+                        start.plus(75, ChronoUnit.MINUTES)
+                )
+        );
+
+        Instant after = audit.databaseNow();
+
+        Instant expiredAt = audit.assertExpirationAudit(
+                tenantId,
+                bookingId
+        );
+
+        assertFalse(
+                expiredAt.isBefore(before)
+        );
+
+        assertFalse(
+                expiredAt.isAfter(after)
+        );
+
+        assertNotEquals(
+                mutableClock.instant(),
+                expiredAt
+        );
+    }
+
+    @Test
+    void shouldRestoreBookingAndHistoryWhenOuterTransactionRollsBack() {
+
+        insertBooking(
+                tenantId,
+                bookingId,
+                customerId,
+                professionalId,
+                serviceId,
+                start,
+                "PENDING_CONFIRMATION",
+                audit.databaseNow().minusSeconds(120)
+        );
+
+        BookingExpirationAuditTestSupport.BookingState before = audit.readBooking(
+                tenantId,
+                bookingId
+        );
+
+        TransactionTemplate transaction =
+                new TransactionTemplate(
+                        transactionManager
+                );
+
+        transaction.setTimeout(15);
+
+        transaction.executeWithoutResult(status -> {
+
+            assertEquals(
+                    1,
+                    useCase.execute(
+                            tenantId,
+                            professionalId,
+                            start,
+                            start.plus(
+                                    75,
+                                    ChronoUnit.MINUTES
+                            )
+                    )
+            );
+
+            audit.assertExpirationAudit(
+                    tenantId,
+                    bookingId
+            );
+
+            status.setRollbackOnly();
+        });
+
+        audit.assertUnchanged(
+                tenantId,
+                bookingId,
+                before
+        );
+
+        assertEquals(
+                1,
+                expire(
+                        tenantId,
+                        professionalId,
+                        start,
+                        start.plus(75, ChronoUnit.MINUTES)
+                )
+        );
+
+        audit.assertExpirationAudit(
+                tenantId,
+                bookingId
+        );
+    }
+
+    @Test
+    void shouldRejectExecutionWithoutActiveTransaction() {
+
+        insertBooking(
+                tenantId,
+                bookingId,
+                customerId,
+                professionalId,
+                serviceId,
+                start,
+                "PENDING_CONFIRMATION",
+                audit.databaseNow().minusSeconds(120)
+        );
+
+        var before = audit.readBooking(
+                tenantId,
+                bookingId
+        );
+
+        assertThrows(
+                IllegalTransactionStateException.class,
+                () -> useCase.execute(
+                        tenantId,
+                        professionalId,
+                        start,
+                        start.plus(75, ChronoUnit.MINUTES)
+                )
+        );
+
+        audit.assertUnchanged(
+                tenantId,
+                bookingId,
+                before
+        );
     }
 
     @Test
@@ -119,49 +362,241 @@ class ExpireProfessionalPendingBookingsIntegrationTest {
         assertEquals(BookingStatus.EXPIRED, histories.getFirst().newStatus());
         assertEquals(0, expire(tenantId, professionalId, start.plusSeconds(60), start.plusSeconds(120)));
         assertEquals(1, historyRepository.findByBookingId(tenantId, bookingId).size());
+
+        audit.assertExpirationAudit(
+                tenantId,
+                bookingId
+        );
     }
 
     @Test
     void shouldNotExpireFutureOrConfirmedBookings() {
-        insertBooking(tenantId, bookingId, customerId, professionalId, serviceId,
-                start, "PENDING_CONFIRMATION", Instant.now().plusSeconds(3600));
+
+        Instant databaseTime = audit.databaseNow();
+
+        insertBooking(
+                tenantId,
+                bookingId,
+                customerId,
+                professionalId,
+                serviceId,
+                start,
+                "PENDING_CONFIRMATION",
+                databaseTime.plusSeconds(3600)
+        );
+
         UUID confirmed = UUID.randomUUID();
-        insertBooking(tenantId, confirmed, customerId, professionalId, serviceId,
-                start.plus(3, ChronoUnit.HOURS), "CONFIRMED", Instant.now().minusSeconds(120));
-        assertEquals(0, expire(tenantId, professionalId, start, start.plus(5, ChronoUnit.HOURS)));
-        assertEquals(BookingStatus.PENDING_CONFIRMATION, bookingRepository.findById(tenantId, bookingId).orElseThrow().status());
-        assertEquals(BookingStatus.CONFIRMED, bookingRepository.findById(tenantId, confirmed).orElseThrow().status());
+
+        insertBooking(
+                tenantId,
+                confirmed,
+                customerId,
+                professionalId,
+                serviceId,
+                start.plus(3, ChronoUnit.HOURS),
+                "CONFIRMED",
+                databaseTime.minusSeconds(120)
+        );
+
+        var pendingBefore = audit.readBooking(
+                tenantId,
+                bookingId
+        );
+
+        var confirmedBefore = audit.readBooking(
+                tenantId,
+                confirmed
+        );
+
+        assertEquals(
+                0,
+                expire(
+                        tenantId,
+                        professionalId,
+                        start,
+                        start.plus(5, ChronoUnit.HOURS)
+                )
+        );
+
+        assertEquals(
+                BookingStatus.PENDING_CONFIRMATION,
+                bookingRepository.findById(
+                        tenantId,
+                        bookingId
+                ).orElseThrow().status()
+        );
+
+        assertEquals(
+                BookingStatus.CONFIRMED,
+                bookingRepository.findById(
+                        tenantId,
+                        confirmed
+                ).orElseThrow().status()
+        );
+
+        audit.assertUnchanged(
+                tenantId,
+                bookingId,
+                pendingBefore
+        );
+
+        audit.assertUnchanged(
+                tenantId,
+                confirmed,
+                confirmedBefore
+        );
     }
 
     @Test
     void shouldNotExpireOtherProfessionalOrTenant() {
+
         UUID secondProfessional = UUID.randomUUID();
-        Instant now = Instant.now();
+
+        Instant now = audit.databaseNow();
+
         jdbc.update("""
-                INSERT INTO professionals (id, tenant_id, full_name, status, created_at, updated_at)
-                VALUES (?, ?, ?, 'ACTIVE', ?, ?)
-                """, secondProfessional, tenantId, "Outro profissional", Timestamp.from(now), Timestamp.from(now));
-        insertBooking(tenantId, bookingId, customerId, professionalId, serviceId,
-                start, "PENDING_CONFIRMATION", now.minusSeconds(120));
+                        INSERT INTO professionals (
+                            id,
+                            tenant_id,
+                            full_name,
+                            status,
+                            created_at,
+                            updated_at
+                        )
+                        VALUES (?, ?, ?, 'ACTIVE', ?, ?)
+                        """,
+                secondProfessional,
+                tenantId,
+                "Outro profissional",
+                Timestamp.from(now),
+                Timestamp.from(now)
+        );
+
+        insertBooking(
+                tenantId,
+                bookingId,
+                customerId,
+                professionalId,
+                serviceId,
+                start,
+                "PENDING_CONFIRMATION",
+                now.minusSeconds(120)
+        );
+
         UUID otherProfessionalBooking = UUID.randomUUID();
-        insertBooking(tenantId, otherProfessionalBooking, customerId, secondProfessional, serviceId,
-                start, "PENDING_CONFIRMATION", now.minusSeconds(120));
+
+        insertBooking(
+                tenantId,
+                otherProfessionalBooking,
+                customerId,
+                secondProfessional,
+                serviceId,
+                start,
+                "PENDING_CONFIRMATION",
+                now.minusSeconds(120)
+        );
+
         UUID otherTenant = UUID.randomUUID();
         UUID otherCustomer = UUID.randomUUID();
         UUID otherService = UUID.randomUUID();
         UUID otherProfessional = UUID.randomUUID();
         UUID otherBooking = UUID.randomUUID();
-        insertTenantFixtures(otherTenant, otherCustomer, otherService, otherProfessional);
-        insertBooking(otherTenant, otherBooking, otherCustomer, otherProfessional, otherService,
-                start, "PENDING_CONFIRMATION", now.minusSeconds(120));
 
-        assertEquals(1, expire(tenantId, professionalId, start, start.plus(75, ChronoUnit.MINUTES)));
-        assertEquals(BookingStatus.EXPIRED, bookingRepository.findById(tenantId, bookingId).orElseThrow().status());
-        assertEquals(BookingStatus.PENDING_CONFIRMATION,
-                bookingRepository.findById(tenantId, otherProfessionalBooking).orElseThrow().status());
-        assertEquals(BookingStatus.PENDING_CONFIRMATION,
-                bookingRepository.findById(otherTenant, otherBooking).orElseThrow().status());
-        assertTrue(historyRepository.findByBookingId(otherTenant, otherBooking).isEmpty());
+        insertTenantFixtures(
+                otherTenant,
+                otherCustomer,
+                otherService,
+                otherProfessional
+        );
+
+        insertBooking(
+                otherTenant,
+                otherBooking,
+                otherCustomer,
+                otherProfessional,
+                otherService,
+                start,
+                "PENDING_CONFIRMATION",
+                now.minusSeconds(120)
+        );
+
+        var otherProfessionalBefore = audit.readBooking(
+                tenantId,
+                otherProfessionalBooking
+        );
+
+        var otherTenantBefore = audit.readBooking(
+                otherTenant,
+                otherBooking
+        );
+
+        assertEquals(
+                1,
+                expire(
+                        tenantId,
+                        professionalId,
+                        start,
+                        start.plus(75, ChronoUnit.MINUTES)
+                )
+        );
+
+        assertEquals(
+                BookingStatus.EXPIRED,
+                bookingRepository.findById(
+                        tenantId,
+                        bookingId
+                ).orElseThrow().status()
+        );
+
+        assertEquals(
+                BookingStatus.PENDING_CONFIRMATION,
+                bookingRepository.findById(
+                        tenantId,
+                        otherProfessionalBooking
+                ).orElseThrow().status()
+        );
+
+        assertEquals(
+                BookingStatus.PENDING_CONFIRMATION,
+                bookingRepository.findById(
+                        otherTenant,
+                        otherBooking
+                ).orElseThrow().status()
+        );
+
+        assertTrue(
+                historyRepository.findByBookingId(
+                        otherTenant,
+                        otherBooking
+                ).isEmpty()
+        );
+
+        audit.assertExpirationAudit(
+                tenantId,
+                bookingId
+        );
+
+        audit.assertUnchanged(
+                tenantId,
+                otherProfessionalBooking,
+                otherProfessionalBefore
+        );
+
+        audit.assertUnchanged(
+                otherTenant,
+                otherBooking,
+                otherTenantBefore
+        );
+
+        audit.assertNoExpirationHistory(
+                otherTenant,
+                bookingId
+        );
+
+        audit.assertNoExpirationHistory(
+                tenantId,
+                otherBooking
+        );
     }
 
     @Test
@@ -174,29 +609,130 @@ class ExpireProfessionalPendingBookingsIntegrationTest {
                 start, "PENDING_CONFIRMATION", Instant.now().plusSeconds(1800)));
         assertEquals(BookingStatus.PENDING_CONFIRMATION,
                 bookingRepository.findById(tenantId, replacement).orElseThrow().status());
+
+        audit.assertExpirationAudit(
+                tenantId,
+                bookingId
+        );
     }
 
     @Test
     void shouldRollbackWhenHistoryInsertFails() {
-        insertBooking(tenantId, bookingId, customerId, professionalId, serviceId,
-                start, "PENDING_CONFIRMATION", Instant.now().minusSeconds(120));
+
+        insertBooking(
+                tenantId,
+                bookingId,
+                customerId,
+                professionalId,
+                serviceId,
+                start,
+                "PENDING_CONFIRMATION",
+                audit.databaseNow().minusSeconds(120)
+        );
+
+        var before = audit.readBooking(
+                tenantId,
+                bookingId
+        );
+
         jdbc.execute("""
                 ALTER TABLE appointment_status_history
                 ADD CONSTRAINT ck_test_targeted_expiration_history_failure
-                CHECK (reason <> 'Prazo de confirmação expirado automaticamente.')
-                """);
+                CHECK (
+                    appointment_id <> '%s'::uuid
+                    OR new_status <> 'EXPIRED'
+                )
+                """.formatted(bookingId));
+
         try {
-            assertThrows(DataIntegrityViolationException.class,
-                    () -> expire(tenantId, professionalId, start, start.plus(75, ChronoUnit.MINUTES)));
-            assertEquals(BookingStatus.PENDING_CONFIRMATION,
-                    bookingRepository.findById(tenantId, bookingId).orElseThrow().status());
-            assertTrue(historyRepository.findByBookingId(tenantId, bookingId).isEmpty());
+
+            DataIntegrityViolationException failure =
+                    assertThrows(
+                            DataIntegrityViolationException.class,
+                            () -> expire(
+                                    tenantId,
+                                    professionalId,
+                                    start,
+                                    start.plus(
+                                            75,
+                                            ChronoUnit.MINUTES
+                                    )
+                            )
+                    );
+
+            assertTrue(
+                    failure.getMostSpecificCause()
+                            .getMessage()
+                            .contains(
+                                    "ck_test_targeted_expiration_history_failure"
+                            )
+            );
+
+            assertEquals(
+                    BookingStatus.PENDING_CONFIRMATION,
+                    bookingRepository.findById(
+                            tenantId,
+                            bookingId
+                    ).orElseThrow().status()
+            );
+
+            assertTrue(
+                    historyRepository.findByBookingId(
+                            tenantId,
+                            bookingId
+                    ).isEmpty()
+            );
+
+            audit.assertUnchanged(
+                    tenantId,
+                    bookingId,
+                    before
+            );
+
         } finally {
+
             jdbc.execute("""
                     ALTER TABLE appointment_status_history
-                    DROP CONSTRAINT IF EXISTS ck_test_targeted_expiration_history_failure
+                    DROP CONSTRAINT IF EXISTS
+                        ck_test_targeted_expiration_history_failure
                     """);
         }
+
+        audit.assertUnchanged(
+                tenantId,
+                bookingId,
+                before
+        );
+
+        assertEquals(
+                1,
+                expire(
+                        tenantId,
+                        professionalId,
+                        start,
+                        start.plus(75, ChronoUnit.MINUTES)
+                )
+        );
+
+        audit.assertExpirationAudit(
+                tenantId,
+                bookingId
+        );
+
+        assertEquals(
+                0,
+                expire(
+                        tenantId,
+                        professionalId,
+                        start,
+                        start.plus(75, ChronoUnit.MINUTES)
+                )
+        );
+
+        audit.assertExpirationAudit(
+                tenantId,
+                bookingId
+        );
     }
 
     @Test
@@ -227,6 +763,11 @@ class ExpireProfessionalPendingBookingsIntegrationTest {
         assertEquals(BookingStatus.EXPIRED,
                 bookingRepository.findById(tenantId, bookingId).orElseThrow().status());
         assertEquals(1, historyRepository.findByBookingId(tenantId, bookingId).size());
+
+        audit.assertExpirationAudit(
+                tenantId,
+                bookingId
+        );
     }
 
     private void insertTenantFixtures(

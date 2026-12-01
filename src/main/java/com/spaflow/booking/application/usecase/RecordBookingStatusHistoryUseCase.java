@@ -9,20 +9,23 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
 public class RecordBookingStatusHistoryUseCase {
 
     private final BookingHistoryRepositoryPort repository;
+
     private final Clock clock;
 
     public RecordBookingStatusHistoryUseCase(
             BookingHistoryRepositoryPort repository,
             Clock clock
     ) {
-        this.repository = repository;
-        this.clock = clock;
+        this.repository = Objects.requireNonNull(repository);
+        this.clock = Objects.requireNonNull(clock);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -34,8 +37,8 @@ public class RecordBookingStatusHistoryUseCase {
             UUID changedBy,
             String reason
     ) {
-        BookingStatusHistory history = new BookingStatusHistory(
-                UUID.randomUUID(),
+
+        execute(
                 tenantId,
                 bookingId,
                 previousStatus,
@@ -44,6 +47,35 @@ public class RecordBookingStatusHistoryUseCase {
                 reason,
                 clock.instant()
         );
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void execute(
+            UUID tenantId,
+            UUID bookingId,
+            BookingStatus previousStatus,
+            BookingStatus newStatus,
+            UUID changedBy,
+            String reason,
+            Instant occurredAt
+    ) {
+
+        Objects.requireNonNull(
+                occurredAt,
+                "Instante da transição obrigatório."
+        );
+
+        BookingStatusHistory history =
+                new BookingStatusHistory(
+                        UUID.randomUUID(),
+                        tenantId,
+                        bookingId,
+                        previousStatus,
+                        newStatus,
+                        changedBy,
+                        reason,
+                        occurredAt
+                );
 
         repository.save(history);
     }
@@ -58,6 +90,38 @@ public class RecordBookingStatusHistoryUseCase {
             String reason
     ) {
 
+        executeWithActor(
+                tenantId,
+                bookingId,
+                previousStatus,
+                newStatus,
+                actor,
+                reason,
+                clock.instant()
+        );
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void executeWithActor(
+            UUID tenantId,
+            UUID bookingId,
+            BookingStatus previousStatus,
+            BookingStatus newStatus,
+            BookingActor actor,
+            String reason,
+            Instant occurredAt
+    ) {
+
+        Objects.requireNonNull(
+                actor,
+                "Ator obrigatório."
+        );
+
+        Objects.requireNonNull(
+                occurredAt,
+                "Instante da transição obrigatório."
+        );
+
         BookingStatusHistory history =
                 new BookingStatusHistory(
                         UUID.randomUUID(),
@@ -67,7 +131,7 @@ public class RecordBookingStatusHistoryUseCase {
                         newStatus,
                         actor.userId(),
                         reason,
-                        clock.instant(),
+                        occurredAt,
                         actor.type(),
                         actor.customerId()
                 );

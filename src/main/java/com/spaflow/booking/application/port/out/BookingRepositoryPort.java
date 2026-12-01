@@ -12,9 +12,15 @@ public interface BookingRepositoryPort {
 
     Booking save(Booking booking);
 
-    Optional<Booking> findById(UUID tenantId, UUID bookingId);
+    Optional<Booking> findById(
+            UUID tenantId,
+            UUID bookingId
+    );
 
-    boolean customerExists(UUID tenantId, UUID customerId);
+    boolean customerExists(
+            UUID tenantId,
+            UUID customerId
+    );
 
     Optional<ServiceSnapshot> findServiceSnapshot(
             UUID tenantId,
@@ -53,16 +59,16 @@ public interface BookingRepositoryPort {
             Instant updatedAt
     );
 
-    boolean confirmPendingIfNotExpired(
+    Optional<Instant> confirmPendingIfNotExpired(
             UUID tenantId,
-            UUID bookingId,
-            Instant now
+            UUID bookingId
     );
 
-    boolean cancelIfAllowed(
+    Optional<Instant> cancelIfAllowed(
             UUID tenantId,
             UUID bookingId,
-            BookingStatus expectedStatus
+            BookingStatus expectedStatus,
+            int minimumCancellationNoticeHours
     );
 
     boolean updateStatusIfCurrentAndTimeReached(
