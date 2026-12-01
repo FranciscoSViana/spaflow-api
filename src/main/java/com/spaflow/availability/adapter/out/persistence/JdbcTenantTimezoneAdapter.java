@@ -1,16 +1,15 @@
 package com.spaflow.availability.adapter.out.persistence;
 
 import com.spaflow.availability.application.port.out.TenantTimezonePort;
+import com.spaflow.shared.domain.policy.TenantTimezonePolicy;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-import java.time.DateTimeException;
 import java.time.ZoneId;
 import java.util.UUID;
 
 @Repository
-public class JdbcTenantTimezoneAdapter
-        implements TenantTimezonePort {
+public class JdbcTenantTimezoneAdapter implements TenantTimezonePort {
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -24,6 +23,7 @@ public class JdbcTenantTimezoneAdapter
     public ZoneId timezone(UUID tenantId) {
 
         if (tenantId == null) {
+
             throw new IllegalArgumentException(
                     "Tenant é obrigatório."
             );
@@ -42,14 +42,18 @@ public class JdbcTenantTimezoneAdapter
         );
 
         if (timezone == null || timezone.isBlank()) {
+
             throw new IllegalArgumentException(
                     "Tenant inexistente ou sem fuso horário."
             );
         }
 
         try {
-            return ZoneId.of(timezone);
-        } catch (DateTimeException exception) {
+
+            return TenantTimezonePolicy.resolve(timezone);
+
+        } catch (IllegalArgumentException exception) {
+
             throw new IllegalStateException(
                     "Fuso horário inválido configurado no tenant.",
                     exception

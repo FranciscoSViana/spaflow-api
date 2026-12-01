@@ -37,7 +37,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.*;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -602,8 +601,7 @@ class RescheduleBookingIntegrationTest {
     }
 
     @Test
-    void shouldPersistOnlyOneHistoryWhenTwoReschedulesCompete()
-            throws Exception {
+    void shouldPersistOnlyOneHistoryWhenTwoReschedulesCompete() throws Exception {
 
         Instant requestedStartA = requestedStart;
 
@@ -628,7 +626,9 @@ class RescheduleBookingIntegrationTest {
                 requestedStartB.atZone(zone).toOffsetDateTime()
         );
 
-        when(findAvailableSlots.execute(
+        // CORREÇÃO 1:
+        // Configurar o método utilizado pelo fluxo transacional.
+        when(findAvailableSlots.executeForWrite(
                 eq(tenantId),
                 eq(professionalId),
                 any(LocalDate.class),
@@ -776,9 +776,26 @@ class RescheduleBookingIntegrationTest {
                     TimeUnit.SECONDS
             );
 
+            // CORREÇÃO 2:
+            // Preservar a asserção XOR e melhorar o diagnóstico.
             assertTrue(
                     resultA.success() ^ resultB.success(),
-                    "Exatamente um reagendamento deve vencer."
+                    () -> """
+                            Exatamente um reagendamento deve vencer.
+                            
+                            Operação A:
+                              Sucesso: %s
+                              Erro: %s
+                            
+                            Operação B:
+                              Sucesso: %s
+                              Erro: %s
+                            """.formatted(
+                            resultA.success(),
+                            resultA.error(),
+                            resultB.success(),
+                            resultB.error()
+                    )
             );
 
             RescheduleAttempt loser = resultA.success()
@@ -867,9 +884,23 @@ class RescheduleBookingIntegrationTest {
                     )
             );
 
-            // A operação perdedora deve ser rejeitada
-            // antes de consultar a disponibilidade.
-            verify(findAvailableSlots, times(1)).execute(
+            // CORREÇÃO 3:
+            // Somente a operação vencedora deve consultar
+            // a disponibilidade física.
+            verify(findAvailableSlots, times(1)).executeForWrite(
+                    eq(tenantId),
+                    eq(professionalId),
+                    any(LocalDate.class),
+                    eq(75),
+                    eq(0),
+                    eq(0),
+                    eq(15),
+                    eq(bookingId)
+            );
+
+            // Garantir que o fluxo de escrita não utiliza
+            // a consulta lógica de disponibilidade.
+            verify(findAvailableSlots, never()).execute(
                     eq(tenantId),
                     eq(professionalId),
                     any(LocalDate.class),
@@ -1024,10 +1055,10 @@ class RescheduleBookingIntegrationTest {
                         .toOffsetDateTime()
         );
 
-        when(findAvailableSlots.execute(
+        when(findAvailableSlots.executeForWrite(
                 eq(tenantId),
                 eq(professionalId),
-                any(),
+                any(LocalDate.class),
                 eq(75),
                 eq(0),
                 eq(0),

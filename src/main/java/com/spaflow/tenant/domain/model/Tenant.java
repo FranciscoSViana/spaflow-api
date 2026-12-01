@@ -1,19 +1,16 @@
-
 package com.spaflow.tenant.domain.model;
 
+import com.spaflow.shared.domain.policy.TenantTimezonePolicy;
 import com.spaflow.tenant.domain.exception.TenantDomainException;
 
-import java.time.DateTimeException;
 import java.time.Instant;
-import java.time.ZoneId;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
 public final class Tenant {
 
-    private static final Pattern SLUG_PATTERN =
-            Pattern.compile("^[a-z0-9]+(?:-[a-z0-9]+)*$");
+    private static final Pattern SLUG_PATTERN = Pattern.compile("^[a-z0-9]+(?:-[a-z0-9]+)*$");
 
     private final UUID id;
     private final String name;
@@ -32,8 +29,10 @@ public final class Tenant {
             Instant createdAt,
             Instant updatedAt
     ) {
+
         if (id == null || status == null
                 || createdAt == null || updatedAt == null) {
+
             throw new TenantDomainException(
                     "Os dados obrigatórios do tenant são inválidos."
             );
@@ -53,6 +52,7 @@ public final class Tenant {
             String slug,
             String timezone
     ) {
+
         Instant now = Instant.now();
 
         return new Tenant(
@@ -75,14 +75,22 @@ public final class Tenant {
             Instant createdAt,
             Instant updatedAt
     ) {
+
         return new Tenant(
-                id, name, slug, status,
-                timezone, createdAt, updatedAt
+                id,
+                name,
+                slug,
+                status,
+                timezone,
+                createdAt,
+                updatedAt
         );
     }
 
     private static String validateName(String value) {
+
         if (value == null || value.isBlank()) {
+
             throw new TenantDomainException(
                     "O nome do spa é obrigatório."
             );
@@ -91,6 +99,7 @@ public final class Tenant {
         String normalized = value.trim();
 
         if (normalized.length() > 150) {
+
             throw new TenantDomainException(
                     "O nome deve ter no máximo 150 caracteres."
             );
@@ -100,7 +109,9 @@ public final class Tenant {
     }
 
     private static String validateSlug(String value) {
+
         if (value == null || value.isBlank()) {
+
             throw new TenantDomainException(
                     "O slug é obrigatório."
             );
@@ -111,9 +122,10 @@ public final class Tenant {
 
         if (normalized.length() > 100
                 || !SLUG_PATTERN.matcher(normalized).matches()) {
+
             throw new TenantDomainException(
-                    "O slug deve conter letras minúsculas, " +
-                            "números e hífens entre palavras."
+                    "O slug deve conter letras minúsculas, "
+                            + "números e hífens entre palavras."
             );
         }
 
@@ -121,21 +133,15 @@ public final class Tenant {
     }
 
     private static String validateTimezone(String value) {
-        if (value == null || value.isBlank()
-                || value.length() > 60) {
+
+        if (!TenantTimezonePolicy.isValid(value)) {
+
             throw new TenantDomainException(
-                    "O fuso horário é inválido."
+                    TenantTimezonePolicy.validationMessage()
             );
         }
 
-        try {
-            ZoneId.of(value);
-            return value;
-        } catch (DateTimeException exception) {
-            throw new TenantDomainException(
-                    "O fuso horário informado não existe."
-            );
-        }
+        return value;
     }
 
     public boolean canOperate() {

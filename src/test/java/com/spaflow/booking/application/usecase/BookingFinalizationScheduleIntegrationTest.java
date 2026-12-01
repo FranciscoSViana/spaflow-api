@@ -13,13 +13,16 @@ import com.spaflow.booking.domain.model.Booking;
 import com.spaflow.booking.domain.model.BookingPolicy;
 import com.spaflow.booking.domain.model.BookingStatus;
 import com.spaflow.booking.support.PublicBookingIntegrationTestSupport;
+import com.spaflow.booking.support.ScheduleTestTimezoneSupport;
+import com.spaflow.shared.domain.policy.ScheduleTimePolicy;
+import com.spaflow.shared.domain.policy.ServiceDurationPolicy;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalTime;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
@@ -896,11 +899,9 @@ class BookingFinalizationScheduleIntegrationTest extends PublicBookingIntegratio
 
         Instant referenceTime = scenario.referenceTime();
 
-        int utcHour = referenceTime
-                .atOffset(ZoneOffset.UTC)
-                .getHour();
-
-        ZoneOffset offset = ZoneOffset.ofHours(12 - utcHour);
+        ZoneId offset =
+                ScheduleTestTimezoneSupport
+                        .resolveNoonTimezone(referenceTime);
 
         int updated = jdbc.update(
                 """
@@ -989,27 +990,29 @@ class BookingFinalizationScheduleIntegrationTest extends PublicBookingIntegratio
 
     private Instant alignToNextSlot(
             Instant instant,
-            ZoneOffset offset
+            ZoneId offset
     ) {
 
-        ZonedDateTime local = instant
-                .atZone(offset);
+        var localDateTime = instant
+                .atZone(offset)
+                .toLocalDateTime();
 
-        ZonedDateTime truncated = local
-                .withSecond(0)
-                .withNano(0);
+        var aligned =
+                ScheduleTimePolicy.alignToSlotGrid(
+                        localDateTime,
+                        ServiceDurationPolicy
+                                .DEFAULT_SLOT_STEP_MINUTES
+                );
 
-        int remainder = truncated.getMinute() % 15;
-
-        ZonedDateTime aligned = remainder == 0
-                ? truncated
-                : truncated.plusMinutes(15 - remainder);
-
-        if (aligned.isBefore(local)) {
-            aligned = aligned.plusMinutes(15);
-        }
-
-        return aligned.toInstant();
+        return ScheduleTimePolicy.resolveUniqueInstant(
+                aligned,
+                offset
+        ).orElseThrow(() ->
+                new IllegalStateException(
+                        "Não foi possível alinhar "
+                                + "o horário do cenário de teste."
+                )
+        );
     }
 
     private UUID createCustomer(Fixture fixture) {
@@ -1079,7 +1082,7 @@ class BookingFinalizationScheduleIntegrationTest extends PublicBookingIntegratio
 
     private record ScheduleScenario(
             Scenario base,
-            ZoneOffset offset,
+            ZoneId offset,
             WeeklyHours professionalHours,
             Instant conflictingStart,
             Instant freeStart
