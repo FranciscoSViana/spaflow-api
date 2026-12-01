@@ -5,6 +5,7 @@ import com.spaflow.customer.application.port.out.OtpNotificationDispatchPort;
 import com.spaflow.customer.application.port.out.OtpNotificationOutboxRepositoryPort;
 import com.spaflow.customer.domain.model.OtpNotification;
 import com.spaflow.customer.domain.model.VerificationChannel;
+import com.spaflow.shared.support.TestJwtKeys;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -58,6 +59,8 @@ class JdbcOtpNotificationDispatchAdapterIntegrationTest {
                 "spring.datasource.password",
                 postgres::getPassword
         );
+
+        TestJwtKeys.register(registry);
     }
 
     @Autowired

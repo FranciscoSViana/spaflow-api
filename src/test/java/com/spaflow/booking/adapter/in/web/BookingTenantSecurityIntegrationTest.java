@@ -2,6 +2,7 @@ package com.spaflow.booking.adapter.in.web;
 
 import com.spaflow.booking.application.usecase.FindBookingsUseCase;
 import com.spaflow.booking.domain.exception.BookingNotFoundException;
+import com.spaflow.shared.support.TestJwtKeys;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,6 +53,8 @@ class BookingTenantSecurityIntegrationTest {
         registry.add("spring.datasource.url", postgres::getJdbcUrl);
         registry.add("spring.datasource.username", postgres::getUsername);
         registry.add("spring.datasource.password", postgres::getPassword);
+
+        TestJwtKeys.register(registry);
     }
 
     @Autowired

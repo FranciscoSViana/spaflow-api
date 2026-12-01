@@ -1,5 +1,6 @@
 package com.spaflow.shared.security;
 
+import com.spaflow.shared.support.TestJwtKeys;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,6 +56,8 @@ class PermissionAuthorizationIntegrationTest {
                 "spring.datasource.password",
                 postgres::getPassword
         );
+
+        TestJwtKeys.register(registry);
     }
 
     @Autowired

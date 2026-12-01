@@ -1,5 +1,6 @@
 package com.spaflow.shared.integration;
 
+import com.spaflow.shared.support.TestJwtKeys;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -76,6 +77,8 @@ class ServiceDurationConstraintsIntegrationTest {
                 "spring.task.scheduling.enabled",
                 () -> false
         );
+
+        TestJwtKeys.register(registry);
     }
 
     @Autowired

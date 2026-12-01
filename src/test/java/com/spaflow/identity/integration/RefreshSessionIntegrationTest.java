@@ -9,6 +9,7 @@ import com.spaflow.identity.application.port.out.TenantMembershipRepositoryPort;
 import com.spaflow.identity.domain.model.RefreshSession;
 import com.spaflow.identity.domain.model.TenantMembership;
 import com.spaflow.identity.domain.model.TenantRole;
+import com.spaflow.shared.support.TestJwtKeys;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -62,6 +63,8 @@ class RefreshSessionIntegrationTest {
                 "spring.datasource.password",
                 postgres::getPassword
         );
+
+        TestJwtKeys.register(registry);
     }
 
     @Autowired

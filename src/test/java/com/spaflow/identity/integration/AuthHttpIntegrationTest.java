@@ -7,6 +7,7 @@ import com.spaflow.identity.domain.model.TenantMembership;
 import com.spaflow.identity.domain.model.TenantRole;
 import com.spaflow.identity.domain.model.User;
 import com.spaflow.identity.domain.model.UserStatus;
+import com.spaflow.shared.support.TestJwtKeys;
 import com.spaflow.tenant.application.port.out.TenantRepositoryPort;
 import com.spaflow.tenant.domain.model.Tenant;
 import org.junit.jupiter.api.Test;
@@ -69,6 +70,8 @@ class AuthHttpIntegrationTest {
                 "spring.datasource.password",
                 postgres::getPassword
         );
+
+        TestJwtKeys.register(registry);
     }
 
     @Autowired

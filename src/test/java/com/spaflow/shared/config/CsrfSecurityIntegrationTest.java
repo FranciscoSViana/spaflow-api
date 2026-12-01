@@ -1,5 +1,6 @@
 package com.spaflow.shared.config;
 
+import com.spaflow.shared.support.TestJwtKeys;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -54,6 +55,8 @@ class CsrfSecurityIntegrationTest {
                 "spring.datasource.password",
                 postgres::getPassword
         );
+
+        TestJwtKeys.register(registry);
     }
 
     @Autowired

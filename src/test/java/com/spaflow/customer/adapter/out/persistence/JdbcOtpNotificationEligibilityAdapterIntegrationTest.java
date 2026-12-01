@@ -1,6 +1,7 @@
 package com.spaflow.customer.adapter.out.persistence;
 
 import com.spaflow.customer.domain.model.VerificationChannel;
+import com.spaflow.shared.support.TestJwtKeys;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -56,6 +57,8 @@ class JdbcOtpNotificationEligibilityAdapterIntegrationTest {
                 "spring.datasource.password",
                 POSTGRES::getPassword
         );
+
+        TestJwtKeys.register(registry);
     }
 
     private static final String EMAIL =

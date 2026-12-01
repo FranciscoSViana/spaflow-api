@@ -1,3 +1,4 @@
+
 package com.spaflow.availability.application.usecase;
 
 import com.spaflow.availability.application.port.out.AvailabilityRepositoryPort;
@@ -7,6 +8,9 @@ import com.spaflow.availability.domain.model.AvailableSlot;
 import com.spaflow.availability.domain.model.OccupiedInterval;
 import com.spaflow.availability.domain.model.TimeBlock;
 import com.spaflow.availability.domain.model.WeeklyHours;
+import com.spaflow.shared.domain.policy.ScheduleTimePolicy;
+import com.spaflow.shared.domain.policy.ScheduleTimePolicy.BookingIntervals;
+import com.spaflow.shared.domain.policy.ScheduleTimePolicy.InstantInterval;
 import com.spaflow.shared.domain.policy.ServiceDurationPolicy;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -144,7 +148,13 @@ public class FindAvailableSlotsUseCase {
 
         ZoneId zone = timezonePort.timezone(tenantId);
 
-        LocalDate today = LocalDate.now(clock.withZone(zone));
+        // Uma única referência temporal por execução.
+        Instant now = clock.instant();
+
+        LocalDate today = ScheduleTimePolicy.businessDate(
+                now,
+                zone
+        );
 
         if (date.isBefore(today)
                 || date.isAfter(today.plusDays(MAX_DAYS_AHEAD))) {
@@ -152,6 +162,15 @@ public class FindAvailableSlotsUseCase {
             throw new IllegalArgumentException(
                     "Data fora do período permitido de consulta."
             );
+        }
+
+        InstantInterval dayInterval =
+                ScheduleTimePolicy.dayInterval(date, zone);
+
+        // Uma data civil pode não existir em determinado timezone.
+        // Não consultar o banco utilizando um intervalo vazio.
+        if (dayInterval.isEmpty()) {
+            return List.of();
         }
 
         List<WeeklyHours> spaHours = repository.hours(
@@ -170,209 +189,264 @@ public class FindAvailableSlotsUseCase {
             return List.of();
         }
 
-        Instant dayStart = date.atStartOfDay(zone).toInstant();
+        List<InstantInterval> workingWindows =
+                resolveWorkingWindows(
+                        date,
+                        zone,
+                        dayInterval,
+                        spaHours,
+                        professionalHours
+                );
 
-        Instant dayEnd = date.plusDays(1)
-                .atStartOfDay(zone)
-                .toInstant();
-
-        List<OccupiedInterval> occupiedIntervals;
-
-        if (physical) {
-
-            occupiedIntervals =
-                    bookingOccupancyPort.findPhysicalOccupiedIntervals(
-                            tenantId,
-                            professionalId,
-                            dayStart,
-                            dayEnd,
-                            excludedBookingId
-                    );
-
-        } else if (excludedBookingId == null) {
-
-            occupiedIntervals =
-                    bookingOccupancyPort.findOccupiedIntervals(
-                            tenantId,
-                            professionalId,
-                            dayStart,
-                            dayEnd
-                    );
-
-        } else {
-
-            occupiedIntervals =
-                    bookingOccupancyPort.findOccupiedIntervalsExcluding(
-                            tenantId,
-                            professionalId,
-                            dayStart,
-                            dayEnd,
-                            excludedBookingId
-                    );
+        if (workingWindows.isEmpty()) {
+            return List.of();
         }
+
+        List<OccupiedInterval> occupiedIntervals =
+                findOccupiedIntervals(
+                        tenantId,
+                        professionalId,
+                        dayInterval,
+                        excludedBookingId,
+                        physical
+                );
 
         List<TimeBlock> blocks = repository.blocks(
                 tenantId,
                 professionalId,
-                dayStart,
-                dayEnd
+                dayInterval.start(),
+                dayInterval.end()
         );
 
         List<AvailableSlot> availableSlots = new ArrayList<>();
 
         Set<Instant> processedStarts = new HashSet<>();
 
-        Instant now = clock.instant();
+        for (InstantInterval window : workingWindows) {
 
-        for (WeeklyHours spa : spaHours) {
+            LocalDateTime localWindowStart =
+                    window.start()
+                            .atZone(zone)
+                            .toLocalDateTime();
 
-            for (WeeklyHours professional : professionalHours) {
+            LocalDateTime localWindowEnd =
+                    window.end()
+                            .atZone(zone)
+                            .toLocalDateTime();
 
-                LocalTime opening = max(
-                        spa.start(),
-                        professional.start()
-                );
+            LocalDateTime firstCandidate =
+                    ScheduleTimePolicy.alignToSlotGrid(
+                            localWindowStart,
+                            stepMinutes
+                    );
 
-                LocalTime closing = min(
-                        spa.end(),
-                        professional.end()
-                );
+            for (
+                    LocalDateTime candidate = firstCandidate;
+                    candidate.isBefore(localWindowEnd);
+                    candidate = candidate.plusMinutes(stepMinutes)
+            ) {
 
-                if (!opening.isBefore(closing)) {
-                    continue;
-                }
-
-                LocalDateTime windowStart = date.atTime(opening);
-                LocalDateTime windowEnd = date.atTime(closing);
-
-                if (zone.getRules()
-                        .getValidOffsets(windowStart).size() != 1
-                        || zone.getRules()
-                        .getValidOffsets(windowEnd).size() != 1) {
-                    continue;
-                }
-
-                Instant windowStartInstant = windowStart
-                        .atZone(zone)
-                        .toInstant();
-
-                Instant windowEndInstant = windowEnd
-                        .atZone(zone)
-                        .toInstant();
-
-                LocalDateTime earliestServiceStart =
-                        windowStart.plusMinutes(
-                                bufferBeforeMinutes
+                // Nunca disponibilizar um início inexistente
+                // ou ambíguo durante uma transição temporal.
+                Optional<Instant> resolvedStart =
+                        ScheduleTimePolicy.resolveUniqueInstant(
+                                candidate,
+                                zone
                         );
 
-                // Alinhar o início do atendimento à grade.
-                LocalDateTime firstCandidate = alignToSlotGrid(
-                        earliestServiceStart,
-                        stepMinutes
-                );
-
-                for (
-                        LocalDateTime candidate = firstCandidate;
-                        candidate.isBefore(windowEnd);
-                        candidate = candidate.plusMinutes(stepMinutes)
-                ) {
-
-                    // Evitar horários inexistentes ou ambíguos
-                    // em transições de fuso horário.
-                    if (zone.getRules()
-                            .getValidOffsets(candidate).size() != 1) {
-                        continue;
-                    }
-
-                    Instant serviceStartInstant = candidate
-                            .atZone(zone)
-                            .toInstant();
-
-                    Instant serviceEndInstant = serviceStartInstant
-                            .plusSeconds(durationMinutes * 60L);
-
-                    Instant occupiedStartInstant = serviceStartInstant
-                            .minusSeconds(bufferBeforeMinutes * 60L);
-
-                    Instant occupiedEndInstant = serviceEndInstant
-                            .plusSeconds(bufferAfterMinutes * 60L);
-
-                    if (occupiedStartInstant.isBefore(
-                            windowStartInstant
-                    ) || occupiedEndInstant.isAfter(
-                            windowEndInstant
-                    )) {
-                        continue;
-                    }
-
-                    // Não permitir que a preparação do
-                    // atendimento comece no passado.
-                    if (!occupiedStartInstant.isAfter(now)) {
-                        continue;
-                    }
-
-                    boolean blocked = blocks.stream().anyMatch(
-                            block ->
-                                    occupiedStartInstant.isBefore(
-                                            block.end()
-                                    )
-                                            && block.start().isBefore(
-                                            occupiedEndInstant
-                                    )
-                    );
-
-                    if (blocked) {
-                        continue;
-                    }
-
-                    boolean bookingConflict = hasBookingConflict(
-                            occupiedIntervals,
-                            occupiedStartInstant,
-                            occupiedEndInstant
-                    );
-
-                    if (bookingConflict) {
-                        continue;
-                    }
-
-                    // Evitar slots duplicados quando existirem
-                    // múltiplas janelas de funcionamento.
-                    if (!processedStarts.add(serviceStartInstant)) {
-                        continue;
-                    }
-
-                    availableSlots.add(
-                            new AvailableSlot(
-                                    serviceStartInstant
-                                            .atZone(zone)
-                                            .toOffsetDateTime(),
-                                    serviceEndInstant
-                                            .atZone(zone)
-                                            .toOffsetDateTime()
-                            )
-                    );
+                if (resolvedStart.isEmpty()) {
+                    continue;
                 }
+
+                Instant serviceStart = resolvedStart.get();
+
+                BookingIntervals intervals =
+                        ScheduleTimePolicy.bookingIntervals(
+                                serviceStart,
+                                durationMinutes,
+                                bufferBeforeMinutes,
+                                bufferAfterMinutes
+                        );
+
+                InstantInterval occupied = intervals.occupied();
+
+                // Atendimento e buffers devem estar
+                // integralmente dentro do expediente.
+                if (!window.covers(occupied)) {
+                    continue;
+                }
+
+                if (!dayInterval.covers(occupied)) {
+                    continue;
+                }
+
+                // A preparação deve começar no futuro.
+                if (!occupied.start().isAfter(now)) {
+                    continue;
+                }
+
+                if (hasTimeBlockConflict(blocks, occupied)) {
+                    continue;
+                }
+
+                if (hasBookingConflict(
+                        occupiedIntervals,
+                        occupied
+                )) {
+                    continue;
+                }
+
+                if (!processedStarts.add(serviceStart)) {
+                    continue;
+                }
+
+                availableSlots.add(
+                        new AvailableSlot(
+                                intervals.service()
+                                        .start()
+                                        .atZone(zone)
+                                        .toOffsetDateTime(),
+
+                                intervals.service()
+                                        .end()
+                                        .atZone(zone)
+                                        .toOffsetDateTime()
+                        )
+                );
             }
         }
 
         availableSlots.sort(
-                Comparator.comparing(AvailableSlot::start)
+                Comparator.comparing(
+                        slot -> slot.start().toInstant()
+                )
         );
 
         return List.copyOf(availableSlots);
     }
 
+    private List<InstantInterval> resolveWorkingWindows(
+            LocalDate date,
+            ZoneId zone,
+            InstantInterval dayInterval,
+            List<WeeklyHours> spaHours,
+            List<WeeklyHours> professionalHours
+    ) {
+
+        List<InstantInterval> spaWindows =
+                resolveHours(date, zone, spaHours);
+
+        List<InstantInterval> professionalWindows =
+                resolveHours(date, zone, professionalHours);
+
+        List<InstantInterval> result = new ArrayList<>();
+
+        for (InstantInterval spaWindow : spaWindows) {
+
+            for (InstantInterval professionalWindow
+                    : professionalWindows) {
+
+                spaWindow.intersection(professionalWindow)
+                        .flatMap(dayInterval::intersection)
+                        .ifPresent(result::add);
+            }
+        }
+
+        return List.copyOf(result);
+    }
+
+    private List<InstantInterval> resolveHours(
+            LocalDate date,
+            ZoneId zone,
+            List<WeeklyHours> hours
+    ) {
+
+        return hours.stream()
+                .filter(interval ->
+                        interval.dayOfWeek().equals(
+                                date.getDayOfWeek()
+                        )
+                )
+                .map(interval ->
+                        ScheduleTimePolicy.resolveWorkingWindow(
+                                date,
+                                interval.start(),
+                                interval.end(),
+                                zone
+                        )
+                )
+                .flatMap(Optional::stream)
+                .toList();
+    }
+
+    private List<OccupiedInterval> findOccupiedIntervals(
+            UUID tenantId,
+            UUID professionalId,
+            InstantInterval dayInterval,
+            UUID excludedBookingId,
+            boolean physical
+    ) {
+
+        if (physical) {
+
+            return bookingOccupancyPort
+                    .findPhysicalOccupiedIntervals(
+                            tenantId,
+                            professionalId,
+                            dayInterval.start(),
+                            dayInterval.end(),
+                            excludedBookingId
+                    );
+        }
+
+        if (excludedBookingId == null) {
+
+            return bookingOccupancyPort.findOccupiedIntervals(
+                    tenantId,
+                    professionalId,
+                    dayInterval.start(),
+                    dayInterval.end()
+            );
+        }
+
+        return bookingOccupancyPort
+                .findOccupiedIntervalsExcluding(
+                        tenantId,
+                        professionalId,
+                        dayInterval.start(),
+                        dayInterval.end(),
+                        excludedBookingId
+                );
+    }
+
+    private boolean hasTimeBlockConflict(
+            List<TimeBlock> blocks,
+            InstantInterval occupied
+    ) {
+
+        return blocks.stream()
+                .anyMatch(block ->
+                        occupied.overlaps(
+                                new InstantInterval(
+                                        block.start(),
+                                        block.end()
+                                )
+                        )
+                );
+    }
+
     private boolean hasBookingConflict(
             List<OccupiedInterval> occupiedIntervals,
-            Instant candidateOccupiedStart,
-            Instant candidateOccupiedEnd
+            InstantInterval occupied
     ) {
 
         return occupiedIntervals.stream()
-                .anyMatch(interval -> interval.overlaps(
-                        candidateOccupiedStart,
-                        candidateOccupiedEnd
-                ));
+                .anyMatch(interval ->
+                        interval.overlaps(
+                                occupied.start(),
+                                occupied.end()
+                        )
+                );
     }
 
     private void validateParameters(
@@ -435,48 +509,5 @@ public class FindAvailableSlotsUseCase {
                     "Intervalo entre slots inválido."
             );
         }
-    }
-
-    private LocalTime max(
-            LocalTime first,
-            LocalTime second
-    ) {
-        return first.isAfter(second) ? first : second;
-    }
-
-    private LocalTime min(
-            LocalTime first,
-            LocalTime second
-    ) {
-        return first.isBefore(second) ? first : second;
-    }
-
-    private LocalDateTime alignToSlotGrid(
-            LocalDateTime candidate,
-            int stepMinutes
-    ) {
-
-        LocalDateTime dayStart = candidate
-                .toLocalDate()
-                .atStartOfDay();
-
-        long elapsedNanos = Duration.between(
-                dayStart,
-                candidate
-        ).toNanos();
-
-        long stepNanos = Duration.ofMinutes(
-                stepMinutes
-        ).toNanos();
-
-        long remainder = elapsedNanos % stepNanos;
-
-        if (remainder == 0) {
-            return candidate;
-        }
-
-        return candidate.plusNanos(
-                stepNanos - remainder
-        );
     }
 }

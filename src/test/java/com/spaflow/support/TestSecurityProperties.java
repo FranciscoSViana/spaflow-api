@@ -1,5 +1,6 @@
 package com.spaflow.support;
 
+import com.spaflow.shared.support.TestJwtKeys;
 import org.springframework.test.context.DynamicPropertyRegistry;
 
 import java.security.SecureRandom;
@@ -22,6 +23,8 @@ public final class TestSecurityProperties {
                 "spaflow.security.rate-limit.hmac-secret-base64",
                 () -> RATE_LIMIT_HMAC_SECRET
         );
+
+        TestJwtKeys.register(registry);
     }
 
     private static String generateKey() {

@@ -10,6 +10,7 @@ import com.spaflow.booking.domain.model.Booking;
 import com.spaflow.booking.domain.model.BookingRescheduleHistory;
 import com.spaflow.booking.support.PostgresConcurrencyTestSupport;
 import com.spaflow.shared.application.port.out.ScheduleLockPort;
+import com.spaflow.shared.support.TestJwtKeys;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -67,6 +68,8 @@ class RescheduleBookingIntegrationTest {
                 "spring.datasource.password",
                 postgres::getPassword
         );
+
+        TestJwtKeys.register(registry);
     }
 
     @Autowired

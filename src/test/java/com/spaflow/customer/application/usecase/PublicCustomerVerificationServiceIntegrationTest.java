@@ -4,6 +4,7 @@ import com.spaflow.customer.application.port.out
         .OtpNotificationOutboxRepositoryPort;
 import com.spaflow.customer.domain.model.VerificationChannel;
 import com.spaflow.shared.support.RateLimitTestSupport;
+import com.spaflow.shared.support.TestJwtKeys;
 import com.spaflow.tenant.application.usecase.FindPublicTenantUseCase;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -84,6 +85,8 @@ class PublicCustomerVerificationServiceIntegrationTest {
         );
 
         RateLimitTestSupport.registerOtpTestProperties(registry);
+
+        TestJwtKeys.register(registry);
     }
 
     private static String testKey(byte value) {

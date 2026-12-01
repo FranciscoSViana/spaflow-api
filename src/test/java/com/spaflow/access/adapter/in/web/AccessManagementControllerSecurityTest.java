@@ -1,6 +1,7 @@
 package com.spaflow.access.adapter.in.web;
 
 import com.spaflow.access.application.AccessManagementService;
+import com.spaflow.shared.support.TestJwtKeys;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -44,6 +45,8 @@ class AccessManagementControllerSecurityTest {
         registry.add("spring.datasource.url", postgres::getJdbcUrl);
         registry.add("spring.datasource.username", postgres::getUsername);
         registry.add("spring.datasource.password", postgres::getPassword);
+
+        TestJwtKeys.register(registry);
     }
 
     @Autowired

@@ -1,6 +1,7 @@
 package com.spaflow.customer.integration;
 
 import com.spaflow.shared.application.port.out.RateLimitRepositoryPort;
+import com.spaflow.shared.support.TestJwtKeys;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -101,6 +102,8 @@ class PublicOtpRateLimitHttpIntegrationTest {
                 PREFIX + "policies[OTP_RESEND_IP].window",
                 () -> "PT1H"
         );
+
+        TestJwtKeys.register(registry);
     }
 
     @Autowired

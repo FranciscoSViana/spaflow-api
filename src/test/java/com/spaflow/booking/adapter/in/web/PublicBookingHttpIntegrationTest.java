@@ -3,6 +3,7 @@ package com.spaflow.booking.adapter.in.web;
 import com.spaflow.customer.application.port.out.CustomerVerificationRepositoryPort;
 import com.spaflow.customer.application.usecase.OtpCryptoService;
 import com.spaflow.customer.domain.model.VerificationChannel;
+import com.spaflow.shared.support.TestJwtKeys;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -126,6 +127,8 @@ class PublicBookingHttpIntegrationTest {
                 "spaflow.security.rate-limit.hmac-secret-base64",
                 () -> RATE_LIMIT_KEY
         );
+
+        TestJwtKeys.register(registry);
     }
 
     private static String generateKey() {
