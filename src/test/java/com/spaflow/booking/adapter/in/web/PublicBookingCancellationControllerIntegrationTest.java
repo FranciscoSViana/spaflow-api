@@ -3,6 +3,8 @@ package com.spaflow.booking.adapter.in.web;
 import com.spaflow.booking.application.port.out.BookingHistoryRepositoryPort;
 import com.spaflow.booking.application.port.out.BookingRepositoryPort;
 import com.spaflow.booking.application.port.out.PublicBookingAccessTokenRepositoryPort;
+import com.spaflow.booking.application.usecase.CancelBookingUseCase;
+import com.spaflow.booking.application.usecase.CancelPublicBookingUseCase;
 import com.spaflow.booking.application.usecase.PublicBookingAccessTokenCryptoService;
 import com.spaflow.booking.domain.model.*;
 import com.spaflow.booking.domain.service.BookingCancellationValidator;
@@ -95,6 +97,12 @@ class PublicBookingCancellationControllerIntegrationTest extends PublicBookingIn
 
     @Autowired
     private MutableClock mutableClock;
+
+    @Autowired
+    private CancelPublicBookingUseCase cancelPublicBookingUseCase;
+
+    @Autowired
+    private CancelBookingUseCase cancelBookingUseCase;
 
     @MockitoSpyBean
     private BookingRepositoryPort bookingRepository;
@@ -1914,6 +1922,180 @@ class PublicBookingCancellationControllerIntegrationTest extends PublicBookingIn
                 .isAfter(before.start());
     }
 
+    @Test
+    void shouldRollbackConfirmedPublicCancellationWithOuterTransaction() {
+
+        setBookingStatus("CONFIRMED");
+
+        String token = issueValidToken(booking);
+
+        Booking before = persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore = persistedHistory(booking);
+
+        assertThat(before.status()).isEqualTo(BookingStatus.CONFIRMED);
+
+        int quotaBefore = cancellationQuotaConsumption();
+
+        transactions.executeWithoutResult(transaction -> {
+
+            var result = cancelPublicBookingUseCase.execute(
+                    booking.slug(),
+                    booking.bookingId(),
+                    token,
+                    "Cancelamento sujeito a rollback externo"
+            );
+
+            assertThat(result.bookingId())
+                    .isEqualTo(booking.bookingId());
+
+            assertThat(result.status())
+                    .isEqualTo(BookingStatus.CANCELLED);
+
+            Booking insideTransaction =
+                    persistedBooking(booking);
+
+            assertThat(insideTransaction.status())
+                    .isEqualTo(BookingStatus.CANCELLED);
+
+            List<BookingStatusHistory> history =
+                    cancellationHistory(booking);
+
+            assertThat(history)
+                    .hasSize(1);
+
+            BookingStatusHistory cancellation =
+                    history.getFirst();
+
+            assertThat(cancellation.previousStatus())
+                    .isEqualTo(BookingStatus.CONFIRMED);
+
+            assertThat(cancellation.newStatus())
+                    .isEqualTo(BookingStatus.CANCELLED);
+
+            assertThat(cancellation.actorType())
+                    .isEqualTo(BookingActorType.PUBLIC_CUSTOMER);
+
+            assertThat(cancellation.actorCustomerId())
+                    .isEqualTo(before.customerId());
+
+            assertThat(cancellation.changedBy())
+                    .isNull();
+
+            assertThat(cancellation.changedAt())
+                    .isEqualTo(insideTransaction.updatedAt());
+
+            transaction.setRollbackOnly();
+        });
+
+        assertTemporalStateUnchanged(
+                before,
+                historyBefore
+        );
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 1);
+    }
+
+    @Test
+    void shouldRollbackPendingPublicCancellationAndAllowRetry() throws Exception {
+
+        setPendingBooking(false);
+
+        String token = issueValidToken(booking);
+
+        Booking before = persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        assertThat(before.status())
+                .isEqualTo(BookingStatus.PENDING_CONFIRMATION);
+
+        assertThat(before.expiresAt())
+                .isAfter(databaseNow());
+
+        int quotaBefore = cancellationQuotaConsumption();
+
+        transactions.executeWithoutResult(transaction -> {
+
+            var result = cancelPublicBookingUseCase.execute(
+                    booking.slug(),
+                    booking.bookingId(),
+                    token,
+                    "Primeira tentativa"
+            );
+
+            assertThat(result.status())
+                    .isEqualTo(BookingStatus.CANCELLED);
+
+            Booking insideTransaction =
+                    persistedBooking(booking);
+
+            assertThat(insideTransaction.status())
+                    .isEqualTo(BookingStatus.CANCELLED);
+
+            assertThat(insideTransaction.scheduleRevision())
+                    .isEqualTo(before.scheduleRevision());
+
+            assertThat(insideTransaction.expiresAt())
+                    .isEqualTo(before.expiresAt());
+
+            List<BookingStatusHistory> history =
+                    cancellationHistory(booking);
+
+            assertThat(history)
+                    .hasSize(1);
+
+            assertThat(history.getFirst().previousStatus())
+                    .isEqualTo(BookingStatus.PENDING_CONFIRMATION);
+
+            assertThat(history.getFirst().changedAt())
+                    .isEqualTo(insideTransaction.updatedAt());
+
+            transaction.setRollbackOnly();
+        });
+
+        assertTemporalStateUnchanged(
+                before,
+                historyBefore
+        );
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 1);
+
+        // A credencial continua utilizável após o rollback.
+        Instant lowerBound = databaseNow();
+
+        assertCancelled(
+                cancel(
+                        booking,
+                        token,
+                        "Segunda tentativa confirmada"
+                ),
+                booking
+        );
+
+        Instant upperBound = databaseNow();
+
+        assertDatabaseCancellation(
+                before,
+                lowerBound,
+                upperBound
+        );
+
+        assertThat(cancellationHistory(booking))
+                .hasSize(1);
+
+        assertThat(cancellationHistory(booking)
+                .getFirst()
+                .reason())
+                .isEqualTo("Segunda tentativa confirmada");
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 2);
+    }
+
     // =========================================================
     // HELPERS HTTP
     // =========================================================
@@ -2977,5 +3159,20 @@ class PublicBookingCancellationControllerIntegrationTest extends PublicBookingIn
                 throw exception;
             }
         }
+    }
+
+    private int cancellationQuotaConsumption() {
+
+        Integer consumed = jdbc.queryForObject(
+                """
+                        SELECT COALESCE(SUM(request_count), 0)
+                        FROM rate_limit_counters
+                        WHERE policy = ?
+                        """,
+                Integer.class,
+                CANCEL_BOOKING_POLICY
+        );
+
+        return consumed == null ? 0 : consumed;
     }
 }

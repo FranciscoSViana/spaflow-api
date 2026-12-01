@@ -1,6 +1,8 @@
 package com.spaflow.booking.adapter.in.web;
 
+import com.spaflow.booking.application.model.BookingPolicyOverride;
 import com.spaflow.booking.application.port.out.BookingRepositoryPort;
+import com.spaflow.booking.application.usecase.CancelBookingUseCase;
 import com.spaflow.booking.domain.model.Booking;
 import com.spaflow.booking.domain.model.BookingPolicy;
 import com.spaflow.booking.domain.model.BookingStatus;
@@ -94,6 +96,9 @@ class BookingPolicyOverrideHttpIntegrationTest {
 
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private CancelBookingUseCase cancelBookingUseCase;
 
     @MockitoSpyBean
     private BookingRepositoryPort bookingRepository;
@@ -1288,6 +1293,232 @@ class BookingPolicyOverrideHttpIntegrationTest {
                 persistedBooking(bookingId).status()
         ).isEqualTo(
                 BookingStatus.PENDING_CONFIRMATION
+        );
+    }
+
+    @Test
+    void shouldRollbackAdministrativeCancellationWithOuterTransaction()
+            throws Exception {
+
+        allowManage(primary);
+
+        UUID bookingId =
+                createBookingForCancellation(primary);
+
+        setConfirmedBooking(bookingId);
+
+        Booking before =
+                persistedBooking(bookingId);
+
+        List<Map<String, Object>> historyBefore =
+                persistedHistory(bookingId);
+
+        assertThat(before.status())
+                .isEqualTo(BookingStatus.CONFIRMED);
+
+        TransactionTemplate outerTransaction =
+                new TransactionTemplate(transactionManager);
+
+        outerTransaction.executeWithoutResult(transaction -> {
+
+            Booking cancelled = cancelBookingUseCase.execute(
+                    primary.tenant(),
+                    bookingId,
+                    primary.user()
+            );
+
+            assertThat(cancelled.status())
+                    .isEqualTo(BookingStatus.CANCELLED);
+
+            Booking insideTransaction =
+                    persistedBooking(bookingId);
+
+            assertThat(insideTransaction.status())
+                    .isEqualTo(BookingStatus.CANCELLED);
+
+            assertThat(insideTransaction)
+                    .usingRecursiveComparison()
+                    .ignoringFields("status", "updatedAt")
+                    .isEqualTo(before);
+
+            assertAdministrativeCancellationHistory(
+                    primary,
+                    bookingId
+            );
+
+            assertThat(count(
+                    "booking_policy_override_audit",
+                    primary.tenant()
+            )).isZero();
+
+            transaction.setRollbackOnly();
+        });
+
+        assertAdministrativeLockCancellationUnchanged(
+                before,
+                historyBefore
+        );
+
+        // A operação deve continuar disponível após o rollback.
+        mvc.perform(
+                        cancelRequest(
+                                primary,
+                                bookingId,
+                                false,
+                                null
+                        )
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status")
+                        .value("CANCELLED"));
+
+        assertAdministrativeCancellationHistory(
+                primary,
+                bookingId
+        );
+
+        assertThat(count(
+                "booking_policy_override_audit",
+                primary.tenant()
+        )).isZero();
+    }
+
+    @Test
+    void shouldRollbackAdministrativeOverrideCancellationAndAudit() throws Exception {
+
+        allowManage(primary);
+
+        allowOverride(primary);
+
+        UUID bookingId = createBookingForCancellation(primary);
+
+        setConfirmedBooking(bookingId);
+
+        int minimumNoticeHours =
+                BookingPolicy.defaults()
+                        .minimumCancellationNoticeHours();
+
+        assertThat(minimumNoticeHours)
+                .isGreaterThan(1);
+
+        // Horário futuro, mas dentro da antecedência proibida.
+        Instant appointmentStart =
+                databaseNow()
+                        .plus(
+                                minimumNoticeHours - 1L,
+                                ChronoUnit.HOURS
+                        )
+                        .truncatedTo(ChronoUnit.MICROS);
+
+        moveBookingStart(
+                bookingId,
+                appointmentStart
+        );
+
+        Booking before =
+                persistedBooking(bookingId);
+
+        List<Map<String, Object>> historyBefore =
+                persistedHistory(bookingId);
+
+        String reason =
+                "Cancelamento excepcional sujeito a rollback";
+
+        assertThat(before.status())
+                .isEqualTo(BookingStatus.CONFIRMED);
+
+        assertThat(before.start())
+                .isAfter(databaseNow());
+
+        assertThat(databaseNow())
+                .isAfter(
+                        before.start().minus(
+                                minimumNoticeHours,
+                                ChronoUnit.HOURS
+                        )
+                );
+
+        TransactionTemplate outerTransaction =
+                new TransactionTemplate(transactionManager);
+
+        outerTransaction.executeWithoutResult(transaction -> {
+
+            Booking cancelled = cancelBookingUseCase.execute(
+                    primary.tenant(),
+                    bookingId,
+                    primary.user(),
+                    BookingPolicyOverride.authorized(reason)
+            );
+
+            assertThat(cancelled.status())
+                    .isEqualTo(BookingStatus.CANCELLED);
+
+            Booking insideTransaction =
+                    persistedBooking(bookingId);
+
+            assertThat(insideTransaction.status())
+                    .isEqualTo(BookingStatus.CANCELLED);
+
+            assertThat(insideTransaction)
+                    .usingRecursiveComparison()
+                    .ignoringFields("status", "updatedAt")
+                    .isEqualTo(before);
+
+            assertAdministrativeCancellationHistory(
+                    primary,
+                    bookingId
+            );
+
+            assertCancellationOverrideAudit(
+                    bookingId,
+                    reason
+            );
+
+            transaction.setRollbackOnly();
+        });
+
+        assertAdministrativeLockCancellationUnchanged(
+                before,
+                historyBefore
+        );
+
+        // Sem override, a antecedência continua a ser respeitada.
+        mvc.perform(
+                        cancelRequest(
+                                primary,
+                                bookingId,
+                                false,
+                                null
+                        )
+                )
+                .andExpect(status().isConflict());
+
+        assertAdministrativeLockCancellationUnchanged(
+                before,
+                historyBefore
+        );
+
+        // Nova tentativa com override autorizado.
+        mvc.perform(
+                        cancelRequest(
+                                primary,
+                                bookingId,
+                                true,
+                                reason
+                        )
+                )
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status")
+                        .value("CANCELLED"));
+
+        assertAdministrativeCancellationHistory(
+                primary,
+                bookingId
+        );
+
+        assertCancellationOverrideAudit(
+                bookingId,
+                reason
         );
     }
 
