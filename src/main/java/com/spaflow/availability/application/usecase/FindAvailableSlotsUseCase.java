@@ -8,6 +8,7 @@ import com.spaflow.availability.domain.model.AvailableSlot;
 import com.spaflow.availability.domain.model.OccupiedInterval;
 import com.spaflow.availability.domain.model.TimeBlock;
 import com.spaflow.availability.domain.model.WeeklyHours;
+import com.spaflow.availability.domain.policy.WeeklyWorkingWindowPolicy;
 import com.spaflow.shared.domain.policy.ScheduleTimePolicy;
 import com.spaflow.shared.domain.policy.ScheduleTimePolicy.BookingIntervals;
 import com.spaflow.shared.domain.policy.ScheduleTimePolicy.InstantInterval;
@@ -190,10 +191,9 @@ public class FindAvailableSlotsUseCase {
         }
 
         List<InstantInterval> workingWindows =
-                resolveWorkingWindows(
+                WeeklyWorkingWindowPolicy.resolveWorkingWindows(
                         date,
                         zone,
-                        dayInterval,
                         spaHours,
                         professionalHours
                 );
@@ -323,60 +323,6 @@ public class FindAvailableSlotsUseCase {
         );
 
         return List.copyOf(availableSlots);
-    }
-
-    private List<InstantInterval> resolveWorkingWindows(
-            LocalDate date,
-            ZoneId zone,
-            InstantInterval dayInterval,
-            List<WeeklyHours> spaHours,
-            List<WeeklyHours> professionalHours
-    ) {
-
-        List<InstantInterval> spaWindows =
-                resolveHours(date, zone, spaHours);
-
-        List<InstantInterval> professionalWindows =
-                resolveHours(date, zone, professionalHours);
-
-        List<InstantInterval> result = new ArrayList<>();
-
-        for (InstantInterval spaWindow : spaWindows) {
-
-            for (InstantInterval professionalWindow
-                    : professionalWindows) {
-
-                spaWindow.intersection(professionalWindow)
-                        .flatMap(dayInterval::intersection)
-                        .ifPresent(result::add);
-            }
-        }
-
-        return List.copyOf(result);
-    }
-
-    private List<InstantInterval> resolveHours(
-            LocalDate date,
-            ZoneId zone,
-            List<WeeklyHours> hours
-    ) {
-
-        return hours.stream()
-                .filter(interval ->
-                        interval.dayOfWeek().equals(
-                                date.getDayOfWeek()
-                        )
-                )
-                .map(interval ->
-                        ScheduleTimePolicy.resolveWorkingWindow(
-                                date,
-                                interval.start(),
-                                interval.end(),
-                                zone
-                        )
-                )
-                .flatMap(Optional::stream)
-                .toList();
     }
 
     private List<OccupiedInterval> findOccupiedIntervals(

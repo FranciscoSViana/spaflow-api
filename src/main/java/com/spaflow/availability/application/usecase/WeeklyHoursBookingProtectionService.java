@@ -6,14 +6,17 @@ import com.spaflow.availability.application.port.out.TenantTimezonePort;
 import com.spaflow.availability.domain.exception.WeeklyHoursBookingConflictException;
 import com.spaflow.availability.domain.model.ProtectedBooking;
 import com.spaflow.availability.domain.model.WeeklyHours;
+import com.spaflow.availability.domain.policy.WeeklyWorkingWindowPolicy;
+import com.spaflow.availability.domain.policy.WeeklyWorkingWindowPolicy.CoverageStatus;
+import com.spaflow.shared.domain.policy.ScheduleTimePolicy;
+import com.spaflow.shared.domain.policy.ScheduleTimePolicy.InstantInterval;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
-import java.time.DayOfWeek;
+import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.util.*;
 
 @Service
@@ -133,22 +136,24 @@ public class WeeklyHoursBookingProtectionService {
                     booking
             );
 
-            ZonedDateTime occupiedStart =
-                    booking.occupiedStart().atZone(zone);
+            InstantInterval occupied =
+                    new InstantInterval(
+                            booking.occupiedStart(),
+                            booking.occupiedEnd()
+                    );
 
-            ZonedDateTime occupiedEnd =
-                    booking.occupiedEnd().atZone(zone);
+            LocalDate bookingDate =
+                    ScheduleTimePolicy.businessDate(
+                            occupied.start(),
+                            zone
+                    );
 
-            if (!occupiedStart.toLocalDate()
-                    .equals(occupiedEnd.toLocalDate())) {
+            if (!isAffectedDay(
+                    bookingDate,
+                    current,
+                    candidate
+            )) {
 
-                continue;
-            }
-
-            DayOfWeek bookingDay =
-                    occupiedStart.getDayOfWeek();
-
-            if (!bookingDay.equals(current.dayOfWeek())) {
                 continue;
             }
 
@@ -163,16 +168,14 @@ public class WeeklyHoursBookingProtectionService {
                             )
                     );
 
-            boolean previouslyCovered = isCovered(
-                    spaHours,
-                    professionalHours,
-                    occupiedStart,
-                    occupiedEnd
-            );
-
-            if (!previouslyCovered) {
-                continue;
-            }
+            CoverageStatus previousCoverage =
+                    WeeklyWorkingWindowPolicy.classifyCoverage(
+                            bookingDate,
+                            zone,
+                            spaHours,
+                            professionalHours,
+                            occupied
+                    );
 
             List<WeeklyHours> proposedSpaHours =
                     professionalId == null
@@ -184,14 +187,19 @@ public class WeeklyHoursBookingProtectionService {
                             ? proposedScopeHours
                             : professionalHours;
 
-            boolean remainsCovered = isCovered(
-                    proposedSpaHours,
-                    proposedProfessionalHours,
-                    occupiedStart,
-                    occupiedEnd
-            );
+            CoverageStatus proposedCoverage =
+                    WeeklyWorkingWindowPolicy.classifyCoverage(
+                            bookingDate,
+                            zone,
+                            proposedSpaHours,
+                            proposedProfessionalHours,
+                            occupied
+                    );
 
-            if (!remainsCovered) {
+            if (mustRejectChange(
+                    previousCoverage,
+                    proposedCoverage
+            )) {
 
                 affectedBookingIds.add(
                         booking.bookingId()
@@ -205,6 +213,55 @@ public class WeeklyHoursBookingProtectionService {
                     List.copyOf(affectedBookingIds)
             );
         }
+    }
+
+    private boolean isAffectedDay(
+            LocalDate bookingDate,
+            WeeklyHours current,
+            WeeklyHours candidate
+    ) {
+
+        if (bookingDate.getDayOfWeek()
+                .equals(current.dayOfWeek())) {
+
+            return true;
+        }
+
+        return candidate != null
+                && bookingDate.getDayOfWeek()
+                .equals(candidate.dayOfWeek());
+    }
+
+    private boolean mustRejectChange(
+            CoverageStatus previous,
+            CoverageStatus proposed
+    ) {
+
+        // Uma alteração que estabelece cobertura válida
+        // pode corrigir uma inconsistência anterior.
+        if (proposed == CoverageStatus.COVERED) {
+
+            return false;
+        }
+
+        // Nunca permitir que um agendamento coberto
+        // perca a cobertura.
+        if (previous == CoverageStatus.COVERED) {
+
+            return true;
+        }
+
+        // Fail closed: não aceitar alterações que
+        // mantenham ou introduzam indeterminação.
+        if (previous == CoverageStatus.INDETERMINATE
+                || proposed == CoverageStatus.INDETERMINATE) {
+
+            return true;
+        }
+
+        // Preserva a regra existente para agendamentos
+        // anteriormente descobertos.
+        return false;
     }
 
     private List<WeeklyHours> simulateChange(
@@ -230,44 +287,6 @@ public class WeeklyHoursBookingProtectionService {
         }
 
         return List.copyOf(proposedHours);
-    }
-
-    private boolean isCovered(
-            List<WeeklyHours> spaHours,
-            List<WeeklyHours> professionalHours,
-            ZonedDateTime occupiedStart,
-            ZonedDateTime occupiedEnd
-    ) {
-
-        return containsInterval(
-                spaHours,
-                occupiedStart,
-                occupiedEnd
-        ) && containsInterval(
-                professionalHours,
-                occupiedStart,
-                occupiedEnd
-        );
-    }
-
-    private boolean containsInterval(
-            List<WeeklyHours> hours,
-            ZonedDateTime occupiedStart,
-            ZonedDateTime occupiedEnd
-    ) {
-
-        DayOfWeek day = occupiedStart.getDayOfWeek();
-
-        return hours.stream().anyMatch(interval ->
-
-                interval.dayOfWeek().equals(day)
-
-                        && !occupiedStart.toLocalTime()
-                        .isBefore(interval.start())
-
-                        && !occupiedEnd.toLocalTime()
-                        .isAfter(interval.end())
-        );
     }
 
     private void validateSameIdentity(

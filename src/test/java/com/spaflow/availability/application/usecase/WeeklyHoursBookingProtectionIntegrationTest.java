@@ -16,8 +16,7 @@ import java.time.LocalTime;
 
 import static org.assertj.core.api.Assertions.*;
 
-class WeeklyHoursBookingProtectionIntegrationTest
-        extends PublicBookingIntegrationTestSupport {
+class WeeklyHoursBookingProtectionIntegrationTest extends PublicBookingIntegrationTestSupport {
 
     @Autowired
     private WeeklyHoursBookingProtectionService protection;
