@@ -4131,6 +4131,421 @@ class PublicBookingCancellationControllerIntegrationTest extends PublicBookingIn
     }
 
     // =========================================================
+    // E.6.1 - CONCORRENCIA PELA ULTIMA COTA DE CANCELAMENTO
+    // =========================================================
+
+    @Test
+    void shouldAllowOnlyOneCancellationWhenSameCredentialDisputesLastQuota()
+            throws Exception {
+
+        setBookingStatus("CONFIRMED");
+
+        String token = issueValidToken(booking);
+
+        assertConcurrentCancellationWithLastQuota(
+                token,
+                token
+        );
+    }
+
+    @Test
+    void shouldAllowOnlyOneCancellationWhenDifferentCredentialsDisputeLastQuota()
+            throws Exception {
+
+        setBookingStatus("CONFIRMED");
+
+        String firstToken = issueValidToken(booking);
+
+        String secondToken = issueValidToken(booking);
+
+        assertThat(firstToken)
+                .isNotEqualTo(secondToken);
+
+        assertConcurrentCancellationWithLastQuota(
+                firstToken,
+                secondToken
+        );
+    }
+
+    // =========================================================
+    // E.6.2 - ROLLBACK E ISOLAMENTO DAS COTAS
+    // =========================================================
+
+    @Test
+    void shouldPreserveExhaustedCancellationQuotaAfterBusinessRollback()
+            throws Exception {
+
+        setBookingStatus("CONFIRMED");
+
+        String token = issueValidToken(booking);
+
+        Booking before =
+                persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        PublicBookingAccessToken credentialBefore =
+                persistedCancellationCredential(token);
+
+        assertThat(before.status())
+                .isEqualTo(BookingStatus.CONFIRMED);
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        int limit =
+                prepareLastCancellationQuota(booking);
+
+        String reason =
+                "Cancelamento com rollback apos consumo da ultima cota";
+
+        Instant lowerBound = databaseNow();
+
+        transactions.executeWithoutResult(transaction -> {
+
+            var result = cancelPublicBookingUseCase.execute(
+                    booking.slug(),
+                    booking.bookingId(),
+                    token,
+                    reason
+            );
+
+            assertThat(result.bookingId())
+                    .isEqualTo(booking.bookingId());
+
+            assertThat(result.status())
+                    .isEqualTo(BookingStatus.CANCELLED);
+
+            Booking insideTransaction =
+                    persistedBooking(booking);
+
+            assertThat(insideTransaction.status())
+                    .isEqualTo(BookingStatus.CANCELLED);
+
+            assertThat(insideTransaction)
+                    .usingRecursiveComparison()
+                    .ignoringFields(
+                            "status",
+                            "updatedAt"
+                    )
+                    .isEqualTo(before);
+
+            assertConcurrentCancellationIntegrity(
+                    before,
+                    historyBefore,
+                    BookingActorType.PUBLIC_CUSTOMER,
+                    null,
+                    before.customerId(),
+                    reason,
+                    lowerBound,
+                    databaseNow()
+            );
+
+            assertScheduleReleasedAfterConcurrentCancellation(
+                    before
+            );
+
+            assertThat(cancellationQuotaConsumption())
+                    .isEqualTo(quotaBefore + limit);
+
+            // Reverter exclusivamente a transacao de negocio.
+            transaction.setRollbackOnly();
+        });
+
+        // O agendamento deve retornar ao estado original.
+
+        assertTemporalStateUnchanged(
+                before,
+                historyBefore
+        );
+
+        assertPhysicalOccupancyPreservedAfterCredentialRace(
+                before
+        );
+
+        // A credencial nao deve sofrer nenhuma alteracao.
+
+        assertThat(
+                persistedCancellationCredential(token)
+        ).isEqualTo(credentialBefore);
+
+        assertThat(
+                credentialBefore.isActiveAt(databaseNow())
+        ).isTrue();
+
+        // A ultima cota permanece consumida.
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + limit);
+
+        // Mesmo com agendamento e credencial validos,
+        // uma nova tentativa deve ser rejeitada.
+
+        assertRateLimited(
+                cancel(
+                        booking,
+                        token,
+                        "Nova tentativa apos rollback"
+                )
+        );
+
+        assertTemporalStateUnchanged(
+                before,
+                historyBefore
+        );
+
+        assertPhysicalOccupancyPreservedAfterCredentialRace(
+                before
+        );
+
+        assertThat(
+                persistedCancellationCredential(token)
+        ).isEqualTo(credentialBefore);
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + limit);
+    }
+
+    @Test
+    void shouldAllowCancellationOfIndependentBookingWhenOriginalQuotaIsExhausted()
+            throws Exception {
+
+        setBookingStatus("CONFIRMED");
+
+        String originalToken =
+                issueValidToken(booking);
+
+        Booking originalBefore =
+                persistedBooking(booking);
+
+        List<BookingStatusHistory> originalHistoryBefore =
+                persistedHistory(booking);
+
+        PublicBookingAccessToken originalCredentialBefore =
+                persistedCancellationCredential(originalToken);
+
+        // Criar um segundo estabelecimento com
+        // agendamento e credencial independentes.
+
+        var independentFixture =
+                createFixture();
+
+        var independentBooking =
+                createPublicBooking(independentFixture);
+
+        assertThat(independentBooking.tenantId())
+                .isNotEqualTo(booking.tenantId());
+
+        assertThat(independentBooking.bookingId())
+                .isNotEqualTo(booking.bookingId());
+
+        jdbc.update(
+                """
+                        UPDATE appointments
+                           SET status = 'CONFIRMED',
+                               updated_at = clock_timestamp()
+                         WHERE tenant_id = ?
+                           AND id = ?
+                        """,
+                independentBooking.tenantId(),
+                independentBooking.bookingId()
+        );
+
+        String independentToken =
+                issueValidToken(independentBooking);
+
+        Booking independentBefore =
+                persistedBooking(independentBooking);
+
+        List<BookingStatusHistory> independentHistoryBefore =
+                persistedHistory(independentBooking);
+
+        assertThat(independentBefore.status())
+                .isEqualTo(BookingStatus.CONFIRMED);
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        int limit =
+                prepareLastCancellationQuota(booking);
+
+        // Consumir a ultima cota do agendamento original
+        // sem alterar seu estado de negocio.
+
+        rateLimit.enforce(
+                CANCEL_BOOKING_POLICY,
+                booking.tenantId()
+                        + ":"
+                        + booking.bookingId()
+        );
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + limit);
+
+        // Agendamento original deve ser bloqueado.
+
+        assertRateLimited(
+                cancel(
+                        booking,
+                        originalToken,
+                        "Cancelamento com cota esgotada"
+                )
+        );
+
+        assertTemporalStateUnchanged(
+                originalBefore,
+                originalHistoryBefore
+        );
+
+        assertThat(persistedBooking(independentBooking))
+                .isEqualTo(independentBefore);
+
+        assertThat(persistedHistory(independentBooking))
+                .containsExactlyElementsOf(
+                        independentHistoryBefore
+                );
+
+        // A cota do outro agendamento continua disponivel.
+
+        String independentReason =
+                "Cancelamento independente com cota disponivel";
+
+        Instant lowerBound = databaseNow();
+
+        assertCancelledResponse(
+                cancel(
+                        independentBooking,
+                        independentToken,
+                        independentReason
+                ),
+                independentBooking
+        );
+
+        Instant upperBound = databaseNow();
+
+        Booking independentAfter =
+                persistedBooking(independentBooking);
+
+        assertThat(independentAfter.status())
+                .isEqualTo(BookingStatus.CANCELLED);
+
+        assertThat(independentAfter)
+                .usingRecursiveComparison()
+                .ignoringFields(
+                        "status",
+                        "updatedAt"
+                )
+                .isEqualTo(independentBefore);
+
+        assertThat(independentAfter.updatedAt())
+                .isBetween(
+                        lowerBound,
+                        upperBound
+                );
+
+        assertThat(independentAfter.updatedAt())
+                .isBefore(independentAfter.start());
+
+        List<BookingStatusHistory> independentHistoryAfter =
+                persistedHistory(independentBooking);
+
+        assertThat(independentHistoryAfter)
+                .hasSize(
+                        independentHistoryBefore.size() + 1
+                )
+                .containsAll(independentHistoryBefore);
+
+        List<BookingStatusHistory> cancellations =
+                cancellationHistory(independentBooking);
+
+        assertThat(cancellations)
+                .hasSize(1);
+
+        BookingStatusHistory cancellation =
+                cancellations.getFirst();
+
+        assertThat(cancellation.tenantId())
+                .isEqualTo(independentBooking.tenantId());
+
+        assertThat(cancellation.bookingId())
+                .isEqualTo(independentBooking.bookingId());
+
+        assertThat(cancellation.previousStatus())
+                .isEqualTo(BookingStatus.CONFIRMED);
+
+        assertThat(cancellation.newStatus())
+                .isEqualTo(BookingStatus.CANCELLED);
+
+        assertThat(cancellation.actorType())
+                .isEqualTo(BookingActorType.PUBLIC_CUSTOMER);
+
+        assertThat(cancellation.actorCustomerId())
+                .isEqualTo(independentBefore.customerId());
+
+        assertThat(cancellation.changedBy())
+                .isNull();
+
+        assertThat(cancellation.reason())
+                .isEqualTo(independentReason);
+
+        assertThat(cancellation.changedAt())
+                .isEqualTo(independentAfter.updatedAt());
+
+        assertScheduleReleasedAfterConcurrentCancellation(
+                independentBefore
+        );
+
+        // A operacao independente nao deve alterar
+        // o agendamento original.
+
+        assertTemporalStateUnchanged(
+                originalBefore,
+                originalHistoryBefore
+        );
+
+        assertPhysicalOccupancyPreservedAfterCredentialRace(
+                originalBefore
+        );
+
+        assertThat(
+                persistedCancellationCredential(originalToken)
+        ).isEqualTo(originalCredentialBefore);
+
+        // Cota original esgotada + uma tentativa independente.
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + limit + 1);
+
+        // Confirmar que o sucesso do outro agendamento
+        // nao restaurou a cota original.
+
+        assertRateLimited(
+                cancel(
+                        booking,
+                        originalToken,
+                        "Nova tentativa no agendamento original"
+                )
+        );
+
+        assertTemporalStateUnchanged(
+                originalBefore,
+                originalHistoryBefore
+        );
+
+        assertThat(persistedBooking(independentBooking))
+                .isEqualTo(independentAfter);
+
+        assertThat(persistedHistory(independentBooking))
+                .containsExactlyElementsOf(
+                        independentHistoryAfter
+                );
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + limit + 1);
+    }
+
+    // =========================================================
     // HELPERS HTTP
     // =========================================================
 
@@ -7968,5 +8383,319 @@ class PublicBookingCancellationControllerIntegrationTest extends PublicBookingIn
         assertThat(
                 persistedCancellationCredential(token)
         ).isEqualTo(credential);
+    }
+
+    private int prepareLastCancellationQuota(
+            PublicBookingFixture target
+    ) {
+
+        int limit = rateLimitProperties
+                .policy(CANCEL_BOOKING_POLICY)
+                .limit();
+
+        assertThat(limit)
+                .isGreaterThan(1);
+
+        String subject =
+                target.tenantId()
+                        + ":"
+                        + target.bookingId();
+
+        int consumedBefore =
+                cancellationQuotaConsumption();
+
+        for (int i = 0; i < limit - 1; i++) {
+
+            rateLimit.enforce(
+                    CANCEL_BOOKING_POLICY,
+                    subject
+            );
+        }
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(
+                        consumedBefore + limit - 1
+                );
+
+        return limit;
+    }
+
+    private void assertConcurrentCancellationWithLastQuota(
+            String firstToken,
+            String secondToken
+    ) throws Exception {
+
+        Booking before = persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        assertThat(before.status())
+                .isEqualTo(BookingStatus.CONFIRMED);
+
+        assertThat(cancellationHistory(booking))
+                .isEmpty();
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        int limit =
+                prepareLastCancellationQuota(booking);
+
+        int ipLimit = rateLimitProperties
+                .policy(CANCEL_IP_POLICY)
+                .limit();
+
+        assertThat(ipLimit)
+                .isGreaterThanOrEqualTo(2);
+
+        Instant lowerBound = databaseNow();
+
+        CountDownLatch ready = new CountDownLatch(2);
+
+        CountDownLatch start = new CountDownLatch(1);
+
+        ExecutorService executor =
+                Executors.newFixedThreadPool(2);
+
+        Future<ResultActions> first = null;
+
+        Future<ResultActions> second = null;
+
+        try {
+
+            first = executor.submit(() -> {
+
+                ready.countDown();
+
+                PostgresConcurrencyTestSupport.awaitLatch(
+                        start,
+                        Duration.ofSeconds(15)
+                );
+
+                return cancel(
+                        booking,
+                        firstToken,
+                        "Cancelamento concorrente pela primeira requisicao"
+                );
+            });
+
+            second = executor.submit(() -> {
+
+                ready.countDown();
+
+                PostgresConcurrencyTestSupport.awaitLatch(
+                        start,
+                        Duration.ofSeconds(15)
+                );
+
+                return cancel(
+                        booking,
+                        secondToken,
+                        "Cancelamento concorrente pela segunda requisicao"
+                );
+            });
+
+            assertThat(
+                    ready.await(15, TimeUnit.SECONDS)
+            ).isTrue();
+
+            start.countDown();
+
+            ResultActions firstResult =
+                    first.get(
+                            50,
+                            TimeUnit.SECONDS
+                    );
+
+            ResultActions secondResult =
+                    second.get(
+                            50,
+                            TimeUnit.SECONDS
+                    );
+
+            int firstStatus = firstResult
+                    .andReturn()
+                    .getResponse()
+                    .getStatus();
+
+            int secondStatus = secondResult
+                    .andReturn()
+                    .getResponse()
+                    .getStatus();
+
+            assertThat(
+                    List.of(firstStatus, secondStatus)
+            ).containsExactlyInAnyOrder(
+                    200,
+                    429
+            );
+
+            ResultActions successfulResult =
+                    firstStatus == 200
+                            ? firstResult
+                            : secondResult;
+
+            ResultActions rejectedResult =
+                    firstStatus == 429
+                            ? firstResult
+                            : secondResult;
+
+            successfulResult
+                    .andExpect(status().isOk())
+                    .andExpect(
+                            jsonPath("$.bookingId")
+                                    .value(
+                                            booking.bookingId()
+                                                    .toString()
+                                    )
+                    )
+                    .andExpect(
+                            jsonPath("$.status")
+                                    .value("CANCELLED")
+                    )
+                    .andExpect(
+                            jsonPath("$.actions.canCancel")
+                                    .value(false)
+                    )
+                    .andExpect(
+                            jsonPath("$.actions.canReschedule")
+                                    .value(false)
+                    )
+                    .andExpect(
+                            header().string(
+                                    HttpHeaders.CACHE_CONTROL,
+                                    "no-store"
+                            )
+                    );
+
+            assertRateLimited(rejectedResult);
+
+            Instant upperBound = databaseNow();
+
+            Booking after =
+                    persistedBooking(booking);
+
+            assertThat(after.status())
+                    .isEqualTo(BookingStatus.CANCELLED);
+
+            assertThat(after)
+                    .usingRecursiveComparison()
+                    .ignoringFields(
+                            "status",
+                            "updatedAt"
+                    )
+                    .isEqualTo(before);
+
+            assertDatabaseCancellation(
+                    before,
+                    lowerBound,
+                    upperBound
+            );
+
+            List<BookingStatusHistory> historyAfter =
+                    persistedHistory(booking);
+
+            assertThat(historyAfter)
+                    .hasSize(historyBefore.size() + 1)
+                    .containsAll(historyBefore);
+
+            List<BookingStatusHistory> cancellations =
+                    cancellationHistory(booking);
+
+            assertThat(cancellations)
+                    .hasSize(1);
+
+            BookingStatusHistory cancellation =
+                    cancellations.getFirst();
+
+            String expectedReason =
+                    firstStatus == 200
+                            ? "Cancelamento concorrente pela primeira requisicao"
+                            : "Cancelamento concorrente pela segunda requisicao";
+
+            assertThat(cancellation.reason())
+                    .isEqualTo(expectedReason);
+
+            assertThat(cancellation.actorType())
+                    .isEqualTo(
+                            BookingActorType.PUBLIC_CUSTOMER
+                    );
+
+            assertThat(cancellation.actorCustomerId())
+                    .isEqualTo(before.customerId());
+
+            assertThat(cancellation.changedBy())
+                    .isNull();
+
+            assertThat(cancellation.changedAt())
+                    .isEqualTo(after.updatedAt());
+
+            assertThat(cancellationQuotaConsumption())
+                    .isEqualTo(quotaBefore + limit);
+
+            // A repeticao idempotente tambem precisa respeitar
+            // a politica de rate limiting.
+
+            assertRateLimited(
+                    cancel(
+                            booking,
+                            firstToken,
+                            "Tentativa adicional apos esgotamento"
+                    )
+            );
+
+            assertThat(persistedBooking(booking))
+                    .isEqualTo(after);
+
+            assertThat(persistedHistory(booking))
+                    .containsExactlyElementsOf(historyAfter);
+
+            assertThat(cancellationQuotaConsumption())
+                    .isEqualTo(quotaBefore + limit);
+
+        } finally {
+
+            start.countDown();
+
+            if (first != null && !first.isDone()) {
+                first.cancel(true);
+            }
+
+            if (second != null && !second.isDone()) {
+                second.cancel(true);
+            }
+
+            executor.shutdown();
+
+            try {
+
+                if (!executor.awaitTermination(
+                        50,
+                        TimeUnit.SECONDS
+                )) {
+
+                    executor.shutdownNow();
+
+                    if (!executor.awaitTermination(
+                            10,
+                            TimeUnit.SECONDS
+                    )) {
+
+                        throw new AssertionError(
+                                "Executor de cancelamento nao finalizado."
+                        );
+                    }
+                }
+
+            } catch (InterruptedException exception) {
+
+                executor.shutdownNow();
+
+                Thread.currentThread().interrupt();
+
+                throw exception;
+            }
+        }
     }
 }

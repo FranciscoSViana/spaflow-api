@@ -7,6 +7,8 @@ import com.spaflow.booking.domain.model.Booking;
 import com.spaflow.booking.domain.model.BookingPolicy;
 import com.spaflow.booking.domain.model.BookingStatus;
 import com.spaflow.booking.support.PostgresConcurrencyTestSupport;
+import com.spaflow.shared.support.MutableClock;
+import com.spaflow.shared.support.MutableClockTestConfiguration;
 import com.spaflow.shared.support.TestJwtKeys;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
@@ -56,6 +59,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Testcontainers
 @SpringBootTest(properties = "spaflow.booking.expiration.enabled=false")
 @AutoConfigureMockMvc
+@Import(MutableClockTestConfiguration.class)
 @DirtiesContext(
         classMode = DirtiesContext.ClassMode.AFTER_CLASS
 )
@@ -103,6 +107,9 @@ class BookingPolicyOverrideHttpIntegrationTest {
     @MockitoSpyBean
     private BookingRepositoryPort bookingRepository;
 
+    @Autowired
+    private MutableClock mutableClock;
+
     private final List<Fixture> fixtures = new ArrayList<>();
     private Fixture primary;
 
@@ -112,6 +119,9 @@ class BookingPolicyOverrideHttpIntegrationTest {
 
     @BeforeEach
     void setUp() {
+
+        mutableClock.reset();
+
         primary = fixture();
     }
 
@@ -1522,6 +1532,415 @@ class BookingPolicyOverrideHttpIntegrationTest {
         );
     }
 
+    // =========================================================
+// E.6.3 - CONSISTENCIA TEMPORAL ADMINISTRATIVA
+// =========================================================
+
+    @Test
+    void shouldAllowAdministrativeCancellationWhenJvmClockIsAhead()
+            throws Exception {
+
+        allowManage(primary);
+
+        UUID bookingId =
+                createBookingForCancellation(primary);
+
+        setConfirmedBooking(bookingId);
+
+        int minimumNoticeHours =
+                BookingPolicy.defaults()
+                        .minimumCancellationNoticeHours();
+
+        Instant appointmentStart =
+                databaseNow()
+                        .plus(
+                                minimumNoticeHours + 2L,
+                                ChronoUnit.HOURS
+                        )
+                        .truncatedTo(ChronoUnit.MICROS);
+
+        moveBookingStart(
+                bookingId,
+                appointmentStart
+        );
+
+        Booking before =
+                persistedBooking(bookingId);
+
+        Instant cancellationDeadline =
+                before.start().minus(
+                        minimumNoticeHours,
+                        ChronoUnit.HOURS
+                );
+
+        assertThat(databaseNow())
+                .isBefore(cancellationDeadline);
+
+        // A JVM considera que o atendimento ja iniciou.
+        mutableClock.setInstant(
+                before.start().plus(
+                        1,
+                        ChronoUnit.HOURS
+                )
+        );
+
+        assertThat(mutableClock.instant())
+                .isAfter(before.start());
+
+        assertAdministrativeCancellationWithDatabaseClock(
+                before,
+                false,
+                null
+        );
+
+        assertThat(
+                persistedBooking(bookingId).updatedAt()
+        ).isBeforeOrEqualTo(cancellationDeadline);
+    }
+
+    @Test
+    void shouldRejectAdministrativeCancellationWhenJvmClockIsBehind()
+            throws Exception {
+
+        allowManage(primary);
+
+        UUID bookingId =
+                createBookingForCancellation(primary);
+
+        setConfirmedBooking(bookingId);
+
+        int minimumNoticeHours =
+                BookingPolicy.defaults()
+                        .minimumCancellationNoticeHours();
+
+        assertThat(minimumNoticeHours)
+                .isGreaterThan(1);
+
+        Instant appointmentStart =
+                databaseNow()
+                        .plus(
+                                minimumNoticeHours - 1L,
+                                ChronoUnit.HOURS
+                        )
+                        .truncatedTo(ChronoUnit.MICROS);
+
+        moveBookingStart(
+                bookingId,
+                appointmentStart
+        );
+
+        Booking before =
+                persistedBooking(bookingId);
+
+        Instant cancellationDeadline =
+                before.start().minus(
+                        minimumNoticeHours,
+                        ChronoUnit.HOURS
+                );
+
+        assertThat(databaseNow())
+                .isAfter(cancellationDeadline)
+                .isBefore(before.start());
+
+        // A JVM considera que ainda existe antecedencia.
+        mutableClock.setInstant(
+                cancellationDeadline.minus(
+                        1,
+                        ChronoUnit.HOURS
+                )
+        );
+
+        assertThat(mutableClock.instant())
+                .isBefore(cancellationDeadline);
+
+        assertAdministrativeCancellationRejectedWithDatabaseClock(
+                before,
+                false,
+                null
+        );
+    }
+
+    @Test
+    void shouldAllowAuthorizedCancellationOverrideWhenJvmClockIsAhead()
+            throws Exception {
+
+        allowManage(primary);
+
+        allowOverride(primary);
+
+        UUID bookingId =
+                createBookingForCancellation(primary);
+
+        setConfirmedBooking(bookingId);
+
+        int minimumNoticeHours =
+                BookingPolicy.defaults()
+                        .minimumCancellationNoticeHours();
+
+        assertThat(minimumNoticeHours)
+                .isGreaterThan(1);
+
+        Instant appointmentStart =
+                databaseNow()
+                        .plus(
+                                minimumNoticeHours - 1L,
+                                ChronoUnit.HOURS
+                        )
+                        .truncatedTo(ChronoUnit.MICROS);
+
+        moveBookingStart(
+                bookingId,
+                appointmentStart
+        );
+
+        Booking before =
+                persistedBooking(bookingId);
+
+        Instant cancellationDeadline =
+                before.start().minus(
+                        minimumNoticeHours,
+                        ChronoUnit.HOURS
+                );
+
+        assertThat(databaseNow())
+                .isAfter(cancellationDeadline)
+                .isBefore(before.start());
+
+        mutableClock.setInstant(
+                before.start().plus(
+                        1,
+                        ChronoUnit.HOURS
+                )
+        );
+
+        assertThat(mutableClock.instant())
+                .isAfter(before.start());
+
+        String reason =
+                "Cancelamento excepcional com divergencia temporal";
+
+        assertAdministrativeCancellationWithDatabaseClock(
+                before,
+                true,
+                reason
+        );
+
+        Booking after =
+                persistedBooking(bookingId);
+
+        assertThat(after.updatedAt())
+                .isAfter(cancellationDeadline)
+                .isBefore(before.start());
+    }
+
+    @Test
+    void shouldRejectAuthorizedCancellationOverrideAfterStartWhenJvmClockIsBehind()
+            throws Exception {
+
+        allowManage(primary);
+
+        allowOverride(primary);
+
+        UUID bookingId =
+                createBookingForCancellation(primary);
+
+        setConfirmedBooking(bookingId);
+
+        Instant appointmentStart =
+                databaseNow()
+                        .minus(
+                                10,
+                                ChronoUnit.MINUTES
+                        )
+                        .truncatedTo(ChronoUnit.MICROS);
+
+        moveBookingStart(
+                bookingId,
+                appointmentStart
+        );
+
+        Booking before =
+                persistedBooking(bookingId);
+
+        assertThat(databaseNow())
+                .isAfter(before.start())
+                .isBefore(before.end());
+
+        // A JVM ainda considera o atendimento futuro.
+        mutableClock.setInstant(
+                before.start().minus(
+                        1,
+                        ChronoUnit.HOURS
+                )
+        );
+
+        assertThat(mutableClock.instant())
+                .isBefore(before.start());
+
+        assertAdministrativeCancellationRejectedWithDatabaseClock(
+                before,
+                true,
+                "Tentativa excepcional apos inicio do atendimento"
+        );
+    }
+
+    @Test
+    void shouldAllowPendingAdministrativeCancellationWhenJvmClockIsAhead()
+            throws Exception {
+
+        allowManage(primary);
+
+        UUID bookingId =
+                createBookingForCancellation(primary);
+
+        int minimumNoticeHours =
+                BookingPolicy.defaults()
+                        .minimumCancellationNoticeHours();
+
+        Instant appointmentStart =
+                databaseNow()
+                        .plus(
+                                minimumNoticeHours + 2L,
+                                ChronoUnit.HOURS
+                        )
+                        .truncatedTo(ChronoUnit.MICROS);
+
+        moveBookingStart(
+                bookingId,
+                appointmentStart
+        );
+
+        Instant expiration =
+                databaseNow()
+                        .plus(
+                                10,
+                                ChronoUnit.MINUTES
+                        )
+                        .truncatedTo(ChronoUnit.MICROS);
+
+        setAdministrativeCancellationPendingExpiration(
+                bookingId,
+                expiration
+        );
+
+        Booking before =
+                persistedBooking(bookingId);
+
+        assertThat(before.status())
+                .isEqualTo(
+                        BookingStatus.PENDING_CONFIRMATION
+                );
+
+        assertThat(databaseNow())
+                .isBefore(before.expiresAt());
+
+        Instant cancellationDeadline =
+                before.start().minus(
+                        minimumNoticeHours,
+                        ChronoUnit.HOURS
+                );
+
+        // A JVM considera a pendencia expirada,
+        // mas a antecedencia de cancelamento ainda valida.
+        mutableClock.setInstant(
+                before.expiresAt().plus(
+                        1,
+                        ChronoUnit.MINUTES
+                )
+        );
+
+        assertThat(mutableClock.instant())
+                .isAfter(before.expiresAt())
+                .isBefore(cancellationDeadline);
+
+        assertAdministrativeCancellationWithDatabaseClock(
+                before,
+                false,
+                null
+        );
+
+        assertThat(
+                persistedBooking(bookingId).updatedAt()
+        ).isBefore(before.expiresAt());
+    }
+
+    @Test
+    void shouldRejectExpiredPendingAdministrativeCancellationWhenJvmClockIsBehind()
+            throws Exception {
+
+        allowManage(primary);
+
+        UUID bookingId =
+                createBookingForCancellation(primary);
+
+        int minimumNoticeHours =
+                BookingPolicy.defaults()
+                        .minimumCancellationNoticeHours();
+
+        Instant appointmentStart =
+                databaseNow()
+                        .plus(
+                                minimumNoticeHours + 2L,
+                                ChronoUnit.HOURS
+                        )
+                        .truncatedTo(ChronoUnit.MICROS);
+
+        moveBookingStart(
+                bookingId,
+                appointmentStart
+        );
+
+        Instant expiration =
+                databaseNow()
+                        .minus(
+                                1,
+                                ChronoUnit.MINUTES
+                        )
+                        .truncatedTo(ChronoUnit.MICROS);
+
+        setAdministrativeCancellationPendingExpiration(
+                bookingId,
+                expiration
+        );
+
+        Booking before =
+                persistedBooking(bookingId);
+
+        assertThat(before.status())
+                .isEqualTo(
+                        BookingStatus.PENDING_CONFIRMATION
+                );
+
+        Instant cancellationDeadline =
+                before.start().minus(
+                        minimumNoticeHours,
+                        ChronoUnit.HOURS
+                );
+
+        // Apenas a regra de expiracao deve impedir
+        // o cancelamento neste cenario.
+        assertThat(databaseNow())
+                .isAfter(before.expiresAt())
+                .isBefore(cancellationDeadline)
+                .isBefore(before.start());
+
+        mutableClock.setInstant(
+                before.expiresAt().minus(
+                        1,
+                        ChronoUnit.MINUTES
+                )
+        );
+
+        assertThat(mutableClock.instant())
+                .isBefore(before.expiresAt());
+
+        assertAdministrativeCancellationRejectedWithDatabaseClock(
+                before,
+                false,
+                null
+        );
+    }
+
     private Instant newLockBoundaryDeadline() {
 
         return databaseNow()
@@ -2350,5 +2769,226 @@ class BookingPolicyOverrideHttpIntegrationTest {
         );
 
         assertEquals(1, totalCancellationHistory);
+    }
+
+    private void setAdministrativeCancellationPendingExpiration(
+            UUID bookingId,
+            Instant expiration
+    ) {
+
+        Instant expectedExpiration =
+                expiration.truncatedTo(
+                        ChronoUnit.MICROS
+                );
+
+        int updated = jdbc.update(
+                """
+                        UPDATE appointments
+                           SET expires_at = ?,
+                               updated_at = clock_timestamp()
+                         WHERE tenant_id = ?
+                           AND id = ?
+                           AND status = 'PENDING_CONFIRMATION'
+                        """,
+                Timestamp.from(expectedExpiration),
+                primary.tenant(),
+                bookingId
+        );
+
+        assertThat(updated)
+                .isEqualTo(1);
+
+        Booking persisted =
+                persistedBooking(bookingId);
+
+        assertThat(persisted.status())
+                .isEqualTo(
+                        BookingStatus.PENDING_CONFIRMATION
+                );
+
+        assertThat(persisted.expiresAt())
+                .isEqualTo(expectedExpiration);
+    }
+
+    private void assertAdministrativeCancellationWithDatabaseClock(
+            Booking before,
+            boolean overrideRequested,
+            String overrideReason
+    ) throws Exception {
+
+        UUID bookingId =
+                before.id();
+
+        List<Map<String, Object>> historyBefore =
+                persistedHistory(bookingId);
+
+        Instant simulatedJvmTime =
+                mutableClock.instant();
+
+        Instant lowerBound =
+                databaseNow();
+
+        try {
+
+            mvc.perform(
+                            cancelRequest(
+                                    primary,
+                                    bookingId,
+                                    overrideRequested,
+                                    overrideReason
+                            )
+                    )
+                    .andExpect(status().isOk())
+                    .andExpect(
+                            jsonPath("$.status")
+                                    .value("CANCELLED")
+                    );
+
+            Instant upperBound =
+                    databaseNow();
+
+            Booking after =
+                    persistedBooking(bookingId);
+
+            assertThat(after.status())
+                    .isEqualTo(
+                            BookingStatus.CANCELLED
+                    );
+
+            // Somente status e updatedAt podem mudar.
+            assertThat(after)
+                    .usingRecursiveComparison()
+                    .ignoringFields(
+                            "status",
+                            "updatedAt"
+                    )
+                    .isEqualTo(before);
+
+            // O timestamp deve pertencer ao intervalo
+            // real observado no PostgreSQL.
+            assertThat(after.updatedAt())
+                    .isBetween(
+                            lowerBound,
+                            upperBound
+                    );
+
+            assertThat(after.updatedAt())
+                    .isNotEqualTo(simulatedJvmTime);
+
+            assertThat(after.updatedAt())
+                    .isBefore(before.start());
+
+            assertThat(
+                    after.updatedAt().getNano() % 1000
+            ).isZero();
+
+            assertThat(after.scheduleRevision())
+                    .isEqualTo(
+                            before.scheduleRevision()
+                    );
+
+            if (before.status()
+                    == BookingStatus.PENDING_CONFIRMATION) {
+
+                assertThat(before.expiresAt())
+                        .isNotNull();
+
+                assertThat(after.updatedAt())
+                        .isBefore(before.expiresAt());
+            }
+
+            List<Map<String, Object>> historyAfter =
+                    persistedHistory(bookingId);
+
+            assertThat(historyAfter)
+                    .hasSize(historyBefore.size() + 1)
+                    .containsAll(historyBefore);
+
+            // Reutiliza as verificacoes existentes:
+            // ator administrativo, usuario, tenant,
+            // transicao unica e timestamp consistente.
+            assertAdministrativeCancellationHistory(
+                    primary,
+                    bookingId
+            );
+
+            if (overrideRequested) {
+
+                assertCancellationOverrideAudit(
+                        bookingId,
+                        overrideReason
+                );
+
+            } else {
+
+                assertThat(
+                        count(
+                                "booking_policy_override_audit",
+                                primary.tenant()
+                        )
+                ).isZero();
+            }
+
+        } finally {
+
+            mutableClock.reset();
+        }
+    }
+
+    private void assertAdministrativeCancellationRejectedWithDatabaseClock(
+            Booking before,
+            boolean overrideRequested,
+            String overrideReason
+    ) throws Exception {
+
+        UUID bookingId =
+                before.id();
+
+        List<Map<String, Object>> historyBefore =
+                persistedHistory(bookingId);
+
+        try {
+
+            mvc.perform(
+                            cancelRequest(
+                                    primary,
+                                    bookingId,
+                                    overrideRequested,
+                                    overrideReason
+                            )
+                    )
+                    .andExpect(status().isConflict());
+
+            assertAdministrativeLockCancellationUnchanged(
+                    before,
+                    historyBefore
+            );
+
+            Booking after =
+                    persistedBooking(bookingId);
+
+            assertThat(after)
+                    .usingRecursiveComparison()
+                    .isEqualTo(before);
+
+            assertThat(after.scheduleRevision())
+                    .isEqualTo(
+                            before.scheduleRevision()
+                    );
+
+            assertThat(after.updatedAt())
+                    .isEqualTo(
+                            before.updatedAt()
+                    );
+
+            assertThat(after.expiresAt())
+                    .isEqualTo(
+                            before.expiresAt()
+                    );
+
+        } finally {
+
+            mutableClock.reset();
+        }
     }
 }
