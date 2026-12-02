@@ -3,9 +3,8 @@ package com.spaflow.booking.adapter.in.web;
 import com.spaflow.booking.application.port.out.BookingHistoryRepositoryPort;
 import com.spaflow.booking.application.port.out.BookingRepositoryPort;
 import com.spaflow.booking.application.port.out.PublicBookingAccessTokenRepositoryPort;
-import com.spaflow.booking.application.usecase.CancelBookingUseCase;
-import com.spaflow.booking.application.usecase.CancelPublicBookingUseCase;
-import com.spaflow.booking.application.usecase.PublicBookingAccessTokenCryptoService;
+import com.spaflow.booking.application.usecase.*;
+import com.spaflow.booking.domain.exception.BookingConflictException;
 import com.spaflow.booking.domain.model.*;
 import com.spaflow.booking.domain.service.BookingCancellationValidator;
 import com.spaflow.booking.support.PostgresConcurrencyTestSupport;
@@ -44,6 +43,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -103,6 +103,15 @@ class PublicBookingCancellationControllerIntegrationTest extends PublicBookingIn
 
     @Autowired
     private CancelBookingUseCase cancelBookingUseCase;
+
+    @Autowired
+    private ConfirmBookingUseCase confirmBookingUseCase;
+
+    @Autowired
+    private ExpireProfessionalPendingBookingsUseCase expireProfessionalPendingBookingsUseCase;
+
+    @Autowired
+    private ExpirePendingBookingsUseCase expirePendingBookingsUseCase;
 
     @MockitoSpyBean
     private BookingRepositoryPort bookingRepository;
@@ -2096,6 +2105,1114 @@ class PublicBookingCancellationControllerIntegrationTest extends PublicBookingIn
                 .isEqualTo(quotaBefore + 2);
     }
 
+    @Test
+    void shouldReturnIdempotentPublicCancellationWhenAdministrativeCancellationCommitsFirst()
+            throws Exception {
+
+        setBookingStatus("CONFIRMED");
+
+        UUID administratorId =
+                createCancellationAdministrator();
+
+        String token =
+                issueValidToken(booking);
+
+        Booking before =
+                persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        assertThat(before.status())
+                .isEqualTo(BookingStatus.CONFIRMED);
+
+        assertThat(cancellationHistory(booking))
+                .isEmpty();
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        AtomicReference<Booking> firstResult =
+                new AtomicReference<>();
+
+        Instant lowerBound =
+                databaseNow();
+
+        ResultActions publicResult =
+                executeAfterFirstCancellation(
+
+                        // TRANSACAO A - ADMINISTRADOR
+
+                        () -> {
+
+                            Booking cancelled =
+                                    cancelBookingUseCase.execute(
+                                            booking.tenantId(),
+                                            booking.bookingId(),
+                                            administratorId
+                                    );
+
+                            assertThat(cancelled.status())
+                                    .isEqualTo(BookingStatus.CANCELLED);
+
+                            firstResult.set(cancelled);
+                        },
+
+                        // TRANSACAO B - CLIENTE
+
+                        () -> cancel(
+                                booking,
+                                token,
+                                "Motivo que nao deve substituir o administrativo"
+                        )
+                );
+
+        Instant upperBound =
+                databaseNow();
+
+        // Validar exclusivamente o contrato HTTP.
+        // O cliente recebe sucesso idempotente,
+        // mas não e o autor do cancelamento original.
+
+        assertCancelledResponse(
+                publicResult,
+                booking
+        );
+
+        assertThat(firstResult.get())
+                .isNotNull();
+
+        // Validar o estado persistido e o verdadeiro
+        // responsável pelo cancelamento.
+
+        BookingStatusHistory cancellation =
+                assertConcurrentCancellationIntegrity(
+                        before,
+                        historyBefore,
+                        BookingActorType.ADMIN_USER,
+                        administratorId,
+                        null,
+                        null,
+                        lowerBound,
+                        upperBound
+                );
+
+        assertThat(persistedBooking(booking))
+                .isEqualTo(firstResult.get());
+
+        assertThat(cancellation.changedAt())
+                .isEqualTo(firstResult.get().updatedAt());
+
+        // A tentativa pública consome a cota,
+        // mesmo quando o resultado e idempotente.
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 1);
+    }
+
+    @Test
+    void shouldRejectAdministrativeCancellationWhenPublicCancellationCommitsFirst()
+            throws Exception {
+
+        setBookingStatus("CONFIRMED");
+
+        UUID administratorId =
+                createCancellationAdministrator();
+
+        String token =
+                issueValidToken(booking);
+
+        Booking before =
+                persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        assertThat(before.status())
+                .isEqualTo(BookingStatus.CONFIRMED);
+
+        assertThat(cancellationHistory(booking))
+                .isEmpty();
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        String reason =
+                "Cancelamento realizado primeiro pelo cliente";
+
+        AtomicReference<Booking> firstResult =
+                new AtomicReference<>();
+
+        Instant lowerBound =
+                databaseNow();
+
+        Boolean administrativeConflict =
+                executeAfterFirstCancellation(
+
+                        // TRANSACAO A - CLIENTE
+
+                        () -> {
+
+                            var result =
+                                    cancelPublicBookingUseCase.execute(
+                                            booking.slug(),
+                                            booking.bookingId(),
+                                            token,
+                                            reason
+                                    );
+
+                            assertThat(result.bookingId())
+                                    .isEqualTo(booking.bookingId());
+
+                            assertThat(result.status())
+                                    .isEqualTo(BookingStatus.CANCELLED);
+
+                            firstResult.set(
+                                    persistedBooking(booking)
+                            );
+                        },
+
+                        // TRANSAÇÃO B - ADMINISTRADOR
+
+                        () -> {
+
+                            assertThatThrownBy(
+                                    () -> cancelBookingUseCase.execute(
+                                            booking.tenantId(),
+                                            booking.bookingId(),
+                                            administratorId
+                                    )
+                            ).isInstanceOf(
+                                    BookingConflictException.class
+                            );
+
+                            return true;
+                        }
+                );
+
+        Instant upperBound =
+                databaseNow();
+
+        assertThat(administrativeConflict)
+                .isTrue();
+
+        assertThat(firstResult.get())
+                .isNotNull();
+
+        BookingStatusHistory cancellation =
+                assertConcurrentCancellationIntegrity(
+                        before,
+                        historyBefore,
+                        BookingActorType.PUBLIC_CUSTOMER,
+                        null,
+                        before.customerId(),
+                        reason,
+                        lowerBound,
+                        upperBound
+                );
+
+        assertThat(persistedBooking(booking))
+                .isEqualTo(firstResult.get());
+
+        assertThat(cancellation.changedAt())
+                .isEqualTo(firstResult.get().updatedAt());
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 1);
+    }
+
+    @Test
+    void shouldAllowOnlyFirstAdministrativeCancellationToCommit()
+            throws Exception {
+
+        setBookingStatus("CONFIRMED");
+
+        UUID firstAdministratorId =
+                createCancellationAdministrator();
+
+        UUID secondAdministratorId =
+                createCancellationAdministrator();
+
+        assertThat(firstAdministratorId)
+                .isNotEqualTo(secondAdministratorId);
+
+        Booking before =
+                persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        assertThat(before.status())
+                .isEqualTo(BookingStatus.CONFIRMED);
+
+        assertThat(cancellationHistory(booking))
+                .isEmpty();
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        AtomicReference<Booking> firstResult =
+                new AtomicReference<>();
+
+        Instant lowerBound =
+                databaseNow();
+
+        Boolean secondAdministratorConflict =
+                executeAfterFirstCancellation(
+
+                        // TRANSACAO A - ADMINISTRADOR 1
+
+                        () -> {
+
+                            Booking cancelled =
+                                    cancelBookingUseCase.execute(
+                                            booking.tenantId(),
+                                            booking.bookingId(),
+                                            firstAdministratorId
+                                    );
+
+                            assertThat(cancelled.status())
+                                    .isEqualTo(BookingStatus.CANCELLED);
+
+                            firstResult.set(cancelled);
+                        },
+
+                        // TRANSACAO B - ADMINISTRADOR 2
+
+                        () -> {
+
+                            assertThatThrownBy(
+                                    () -> cancelBookingUseCase.execute(
+                                            booking.tenantId(),
+                                            booking.bookingId(),
+                                            secondAdministratorId
+                                    )
+                            ).isInstanceOf(
+                                    BookingConflictException.class
+                            );
+
+                            return true;
+                        }
+                );
+
+        Instant upperBound =
+                databaseNow();
+
+        assertThat(secondAdministratorConflict)
+                .isTrue();
+
+        assertThat(firstResult.get())
+                .isNotNull();
+
+        BookingStatusHistory cancellation =
+                assertConcurrentCancellationIntegrity(
+                        before,
+                        historyBefore,
+                        BookingActorType.ADMIN_USER,
+                        firstAdministratorId,
+                        null,
+                        null,
+                        lowerBound,
+                        upperBound
+                );
+
+        assertThat(cancellation.changedBy())
+                .isNotEqualTo(secondAdministratorId);
+
+        assertThat(persistedBooking(booking))
+                .isEqualTo(firstResult.get());
+
+        assertThat(cancellation.changedAt())
+                .isEqualTo(firstResult.get().updatedAt());
+
+        // Nenhuma operacao publica foi realizada.
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore);
+    }
+
+    @Test
+    void shouldRejectConfirmationWhenPublicCancellationCommitsFirst()
+            throws Exception {
+
+        setPendingExpiration(
+                databaseNow()
+                        .plusSeconds(600)
+                        .truncatedTo(ChronoUnit.MICROS)
+        );
+
+        UUID administratorId =
+                createCancellationAdministrator();
+
+        String token =
+                issueValidToken(booking);
+
+        String reason =
+                "Cancelamento publico antes da confirmação";
+
+        Booking before =
+                persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        Instant lowerBound =
+                databaseNow();
+
+        AtomicReference<Booking> cancelledBooking =
+                new AtomicReference<>();
+
+        BookingConflictException conflict =
+                executeAfterFirstTransition(
+
+                        () -> {
+
+                            var result =
+                                    cancelPublicBookingUseCase.execute(
+                                            booking.slug(),
+                                            booking.bookingId(),
+                                            token,
+                                            reason
+                                    );
+
+                            assertThat(result.status())
+                                    .isEqualTo(BookingStatus.CANCELLED);
+
+                            cancelledBooking.set(
+                                    persistedBooking(booking)
+                            );
+                        },
+
+                        BookingStatus.CANCELLED,
+
+                        () -> {
+
+                            try {
+
+                                confirmBookingUseCase.execute(
+                                        booking.tenantId(),
+                                        booking.bookingId(),
+                                        administratorId
+                                );
+
+                                throw new AssertionError(
+                                        "A confirmação deveria ser rejeitada"
+                                );
+
+                            } catch (BookingConflictException exception) {
+
+                                return exception;
+                            }
+                        }
+                );
+
+        Instant upperBound =
+                databaseNow();
+
+        assertThat(conflict)
+                .isNotNull();
+
+        assertConcurrentCancellationIntegrity(
+                before,
+                historyBefore,
+                BookingActorType.PUBLIC_CUSTOMER,
+                null,
+                before.customerId(),
+                reason,
+                lowerBound,
+                upperBound
+        );
+
+        assertThat(persistedBooking(booking))
+                .isEqualTo(cancelledBooking.get());
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 1);
+
+        assertScheduleReleasedAfterConcurrentCancellation(
+                before
+        );
+    }
+
+    @Test
+    void shouldAllowPublicCancellationWhenConfirmationCommitsFirst()
+            throws Exception {
+
+        setPendingExpiration(
+                databaseNow()
+                        .plusSeconds(600)
+                        .truncatedTo(ChronoUnit.MICROS)
+        );
+
+        UUID administratorId =
+                createCancellationAdministrator();
+
+        String token =
+                issueValidToken(booking);
+
+        String reason =
+                "Cancelamento publico apos confirmacao";
+
+        Booking before =
+                persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        AtomicReference<Booking> confirmedBooking =
+                new AtomicReference<>();
+
+        Instant lowerBound =
+                databaseNow();
+
+        ResultActions result =
+                executeAfterFirstTransition(
+
+                        () -> {
+
+                            Booking confirmed =
+                                    confirmBookingUseCase.execute(
+                                            booking.tenantId(),
+                                            booking.bookingId(),
+                                            administratorId
+                                    );
+
+                            assertThat(confirmed.status())
+                                    .isEqualTo(BookingStatus.CONFIRMED);
+
+                            confirmedBooking.set(confirmed);
+                        },
+
+                        BookingStatus.CONFIRMED,
+
+                        () -> cancel(
+                                booking,
+                                token,
+                                reason
+                        )
+                );
+
+        Instant upperBound =
+                databaseNow();
+
+        assertCancelledResponse(
+                result,
+                booking
+        );
+
+        assertConfirmationThenCancellationIntegrity(
+                before,
+                confirmedBooking.get(),
+                historyBefore,
+                administratorId,
+                BookingActorType.PUBLIC_CUSTOMER,
+                null,
+                before.customerId(),
+                reason,
+                lowerBound,
+                upperBound
+        );
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 1);
+
+        assertScheduleReleasedAfterConcurrentCancellation(
+                before
+        );
+    }
+
+    @Test
+    void shouldRejectConfirmationWhenAdministrativeCancellationCommitsFirst()
+            throws Exception {
+
+        setPendingExpiration(
+                databaseNow()
+                        .plusSeconds(600)
+                        .truncatedTo(ChronoUnit.MICROS)
+        );
+
+        UUID cancellationAdministrator =
+                createCancellationAdministrator();
+
+        UUID confirmationAdministrator =
+                createCancellationAdministrator();
+
+        Booking before =
+                persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        AtomicReference<Booking> cancelledBooking =
+                new AtomicReference<>();
+
+        Instant lowerBound =
+                databaseNow();
+
+        BookingConflictException conflict =
+                executeAfterFirstTransition(
+
+                        () -> {
+
+                            Booking cancelled =
+                                    cancelBookingUseCase.execute(
+                                            booking.tenantId(),
+                                            booking.bookingId(),
+                                            cancellationAdministrator
+                                    );
+
+                            assertThat(cancelled.status())
+                                    .isEqualTo(BookingStatus.CANCELLED);
+
+                            cancelledBooking.set(cancelled);
+                        },
+
+                        BookingStatus.CANCELLED,
+
+                        () -> {
+
+                            try {
+
+                                confirmBookingUseCase.execute(
+                                        booking.tenantId(),
+                                        booking.bookingId(),
+                                        confirmationAdministrator
+                                );
+
+                                throw new AssertionError(
+                                        "A confirmacao deveria ser rejeitada"
+                                );
+
+                            } catch (BookingConflictException exception) {
+
+                                return exception;
+                            }
+                        }
+                );
+
+        Instant upperBound =
+                databaseNow();
+
+        assertThat(conflict)
+                .isNotNull();
+
+        assertConcurrentCancellationIntegrity(
+                before,
+                historyBefore,
+                BookingActorType.ADMIN_USER,
+                cancellationAdministrator,
+                null,
+                null,
+                lowerBound,
+                upperBound
+        );
+
+        assertThat(persistedBooking(booking))
+                .isEqualTo(cancelledBooking.get());
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore);
+
+        assertScheduleReleasedAfterConcurrentCancellation(
+                before
+        );
+    }
+
+    @Test
+    void shouldAllowAdministrativeCancellationWhenConfirmationCommitsFirst()
+            throws Exception {
+
+        setPendingExpiration(
+                databaseNow()
+                        .plusSeconds(600)
+                        .truncatedTo(ChronoUnit.MICROS)
+        );
+
+        UUID confirmationAdministrator =
+                createCancellationAdministrator();
+
+        UUID cancellationAdministrator =
+                createCancellationAdministrator();
+
+        Booking before =
+                persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        AtomicReference<Booking> confirmedBooking =
+                new AtomicReference<>();
+
+        Instant lowerBound =
+                databaseNow();
+
+        Booking cancelled =
+                executeAfterFirstTransition(
+
+                        () -> {
+
+                            Booking confirmed =
+                                    confirmBookingUseCase.execute(
+                                            booking.tenantId(),
+                                            booking.bookingId(),
+                                            confirmationAdministrator
+                                    );
+
+                            assertThat(confirmed.status())
+                                    .isEqualTo(BookingStatus.CONFIRMED);
+
+                            confirmedBooking.set(confirmed);
+                        },
+
+                        BookingStatus.CONFIRMED,
+
+                        () -> cancelBookingUseCase.execute(
+                                booking.tenantId(),
+                                booking.bookingId(),
+                                cancellationAdministrator
+                        )
+                );
+
+        Instant upperBound =
+                databaseNow();
+
+        assertThat(cancelled.status())
+                .isEqualTo(BookingStatus.CANCELLED);
+
+        assertThat(persistedBooking(booking))
+                .isEqualTo(cancelled);
+
+        assertConfirmationThenCancellationIntegrity(
+                before,
+                confirmedBooking.get(),
+                historyBefore,
+                confirmationAdministrator,
+                BookingActorType.ADMIN_USER,
+                cancellationAdministrator,
+                null,
+                null,
+                lowerBound,
+                upperBound
+        );
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore);
+
+        assertScheduleReleasedAfterConcurrentCancellation(
+                before
+        );
+    }
+
+    @Test
+    void shouldRejectPublicCancellationWhenExpirationCommitsFirst()
+            throws Exception {
+
+        String token = issueValidToken(booking);
+
+        setPendingExpiration(
+                databaseNow()
+                        .minusSeconds(1)
+                        .truncatedTo(ChronoUnit.MICROS)
+        );
+
+        Booking before = persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        Instant lowerBound = databaseNow();
+
+        AtomicReference<Booking> expiredBooking =
+                new AtomicReference<>();
+
+        ResultActions response =
+                executeAfterFirstTransition(
+
+                        () -> {
+
+                            assertThat(
+                                    expireOverlappingBooking(before)
+                            ).isEqualTo(1);
+
+                            expiredBooking.set(
+                                    persistedBooking(booking)
+                            );
+                        },
+
+                        BookingStatus.EXPIRED,
+
+                        () -> cancel(
+                                booking,
+                                token,
+                                "Cancelamento concorrente com expiracao"
+                        )
+                );
+
+        response.andExpect(
+                status().isConflict()
+        );
+
+        Instant upperBound = databaseNow();
+
+        assertConcurrentExpirationIntegrity(
+                before,
+                historyBefore,
+                lowerBound,
+                upperBound
+        );
+
+        assertThat(persistedBooking(booking))
+                .isEqualTo(expiredBooking.get());
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 1);
+
+        assertScheduleReleasedAfterConcurrentCancellation(
+                before
+        );
+    }
+
+    @Test
+    void shouldRejectAdministrativeCancellationWhenExpirationCommitsFirst()
+            throws Exception {
+
+        UUID administratorId =
+                createCancellationAdministrator();
+
+        setPendingExpiration(
+                databaseNow()
+                        .minusSeconds(1)
+                        .truncatedTo(ChronoUnit.MICROS)
+        );
+
+        Booking before =
+                persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        Instant lowerBound =
+                databaseNow();
+
+        AtomicReference<Booking> expiredBooking =
+                new AtomicReference<>();
+
+        BookingConflictException conflict =
+                executeAfterFirstTransition(
+
+                        () -> {
+
+                            assertThat(
+                                    expireOverlappingBooking(before)
+                            ).isEqualTo(1);
+
+                            expiredBooking.set(
+                                    persistedBooking(booking)
+                            );
+                        },
+
+                        BookingStatus.EXPIRED,
+
+                        () -> {
+
+                            try {
+
+                                cancelBookingUseCase.execute(
+                                        booking.tenantId(),
+                                        booking.bookingId(),
+                                        administratorId
+                                );
+
+                                throw new AssertionError(
+                                        "O cancelamento deveria ser rejeitado"
+                                );
+
+                            } catch (BookingConflictException exception) {
+
+                                return exception;
+                            }
+                        }
+                );
+
+        assertThat(conflict)
+                .isNotNull();
+
+        Instant upperBound =
+                databaseNow();
+
+        assertConcurrentExpirationIntegrity(
+                before,
+                historyBefore,
+                lowerBound,
+                upperBound
+        );
+
+        assertThat(persistedBooking(booking))
+                .isEqualTo(expiredBooking.get());
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore);
+
+        assertScheduleReleasedAfterConcurrentCancellation(
+                before
+        );
+    }
+
+    @Test
+    void shouldNotExpireBookingWhenPublicCancellationCommitsFirst()
+            throws Exception {
+
+        String token =
+                issueValidToken(booking);
+
+        String reason =
+                "Cancelamento publico antes da expiracao";
+
+        Instant deadline =
+                newLockBoundaryDeadline();
+
+        setPendingExpiration(deadline);
+
+        Booking before =
+                persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        Instant lowerBound =
+                databaseNow();
+
+        AtomicReference<Booking> cancelledBooking =
+                new AtomicReference<>();
+
+        Integer expiredCount =
+                executeAfterFirstTransition(
+
+                        () -> {
+
+                            var result =
+                                    cancelPublicBookingUseCase.execute(
+                                            booking.slug(),
+                                            booking.bookingId(),
+                                            token,
+                                            reason
+                                    );
+
+                            assertThat(result.status())
+                                    .isEqualTo(
+                                            BookingStatus.CANCELLED
+                                    );
+
+                            Booking cancelled =
+                                    persistedBooking(booking);
+
+                            assertThat(cancelled.updatedAt())
+                                    .isBefore(deadline);
+
+                            cancelledBooking.set(cancelled);
+                        },
+
+                        BookingStatus.CANCELLED,
+
+                        () -> {
+
+                            awaitSqlBoundary(deadline);
+
+                            assertThat(databaseNow())
+                                    .isAfterOrEqualTo(deadline);
+
+                            return expireOverlappingBookingInTransaction(
+                                    before
+                            );
+                        },
+
+                        Duration.ofSeconds(30)
+                );
+
+        Instant upperBound =
+                databaseNow();
+
+        assertThat(expiredCount)
+                .isZero();
+
+        assertConcurrentCancellationIntegrity(
+                before,
+                historyBefore,
+                BookingActorType.PUBLIC_CUSTOMER,
+                null,
+                before.customerId(),
+                reason,
+                lowerBound,
+                upperBound
+        );
+
+        assertThat(persistedBooking(booking))
+                .isEqualTo(cancelledBooking.get());
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 1);
+
+        assertScheduleReleasedAfterConcurrentCancellation(
+                before
+        );
+    }
+
+    @Test
+    void shouldNotExpireBookingWhenAdministrativeCancellationCommitsFirst()
+            throws Exception {
+
+        UUID administratorId =
+                createCancellationAdministrator();
+
+        Instant deadline =
+                newLockBoundaryDeadline();
+
+        setPendingExpiration(deadline);
+
+        Booking before =
+                persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        Instant lowerBound =
+                databaseNow();
+
+        AtomicReference<Booking> cancelledBooking =
+                new AtomicReference<>();
+
+        Integer expiredCount =
+                executeAfterFirstTransition(
+
+                        () -> {
+
+                            Booking cancelled =
+                                    cancelBookingUseCase.execute(
+                                            booking.tenantId(),
+                                            booking.bookingId(),
+                                            administratorId
+                                    );
+
+                            assertThat(cancelled.status())
+                                    .isEqualTo(
+                                            BookingStatus.CANCELLED
+                                    );
+
+                            assertThat(cancelled.updatedAt())
+                                    .isBefore(deadline);
+
+                            cancelledBooking.set(cancelled);
+                        },
+
+                        BookingStatus.CANCELLED,
+
+                        () -> {
+
+                            awaitSqlBoundary(deadline);
+
+                            assertThat(databaseNow())
+                                    .isAfterOrEqualTo(deadline);
+
+                            return expireOverlappingBookingInTransaction(
+                                    before
+                            );
+                        },
+
+                        Duration.ofSeconds(30)
+                );
+
+        Instant upperBound =
+                databaseNow();
+
+        assertThat(expiredCount)
+                .isZero();
+
+        assertConcurrentCancellationIntegrity(
+                before,
+                historyBefore,
+                BookingActorType.ADMIN_USER,
+                administratorId,
+                null,
+                null,
+                lowerBound,
+                upperBound
+        );
+
+        assertThat(persistedBooking(booking))
+                .isEqualTo(cancelledBooking.get());
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore);
+
+        assertScheduleReleasedAfterConcurrentCancellation(
+                before
+        );
+    }
+
+    @Test
+    void shouldSkipPublicCancellationAndPreserveCommittedCancellation()
+            throws Exception {
+
+        assertGlobalExpirationDuringCancellation(
+                true,
+                false
+        );
+    }
+
+    @Test
+    void shouldSkipAdministrativeCancellationAndPreserveCommittedCancellation()
+            throws Exception {
+
+        assertGlobalExpirationDuringCancellation(
+                false,
+                false
+        );
+    }
+
+    @Test
+    void shouldRecoverExpiredBookingAfterPublicCancellationRollback()
+            throws Exception {
+
+        assertGlobalExpirationDuringCancellation(
+                true,
+                true
+        );
+    }
+
+    @Test
+    void shouldRecoverExpiredBookingAfterAdministrativeCancellationRollback()
+            throws Exception {
+
+        assertGlobalExpirationDuringCancellation(
+                false,
+                true
+        );
+    }
+
     // =========================================================
     // HELPERS HTTP
     // =========================================================
@@ -2145,6 +3262,21 @@ class PublicBookingCancellationControllerIntegrationTest extends PublicBookingIn
             PublicBookingFixture target
     ) throws Exception {
 
+        assertCancelledResponse(
+                result,
+                target
+        );
+
+        assertCancellationTemporalConsistency(
+                target
+        );
+    }
+
+    private void assertCancelledResponse(
+            ResultActions result,
+            PublicBookingFixture target
+    ) throws Exception {
+
         result.andExpect(status().isOk())
                 .andExpect(header().string(
                         HttpHeaders.CACHE_CONTROL,
@@ -2166,8 +3298,6 @@ class PublicBookingCancellationControllerIntegrationTest extends PublicBookingIn
                         .doesNotExist())
                 .andExpect(jsonPath("$.tokenHash")
                         .doesNotExist());
-
-        assertCancellationTemporalConsistency(target);
     }
 
     private void assertRateLimited(ResultActions result) throws Exception {
@@ -3174,5 +4304,1467 @@ class PublicBookingCancellationControllerIntegrationTest extends PublicBookingIn
         );
 
         return consumed == null ? 0 : consumed;
+    }
+
+    private UUID createCancellationAdministrator() {
+
+        UUID userId = UUID.randomUUID();
+
+        transactions.executeWithoutResult(transaction -> {
+
+            int insertedUser = jdbc.update(
+                    """
+                            INSERT INTO users (
+                                id,
+                                email,
+                                password_hash,
+                                full_name,
+                                status
+                            )
+                            VALUES (?, ?, ?, ?, 'ACTIVE')
+                            """,
+                    userId,
+                    "cancellation-admin-" + userId + "@example.test",
+                    "test-only",
+                    "Administrador de Cancelamento"
+            );
+
+            assertThat(insertedUser)
+                    .isEqualTo(1);
+
+            int insertedMembership = jdbc.update(
+                    """
+                            INSERT INTO tenant_memberships (
+                                tenant_id,
+                                user_id,
+                                role,
+                                status
+                            )
+                            VALUES (?, ?, 'TENANT_STAFF', 'ACTIVE')
+                            """,
+                    booking.tenantId(),
+                    userId
+            );
+
+            assertThat(insertedMembership)
+                    .isEqualTo(1);
+        });
+
+        return userId;
+    }
+
+    private <T> T executeAfterFirstCancellation(
+            Runnable firstCancellation,
+            Callable<T> concurrentCancellation
+    ) throws Exception {
+
+        CountDownLatch firstCancellationExecuted =
+                new CountDownLatch(1);
+
+        CountDownLatch releaseFirstTransaction =
+                new CountDownLatch(1);
+
+        AtomicReference<Integer> blockingPid =
+                new AtomicReference<>();
+
+        TransactionTemplate firstTransaction =
+                new TransactionTemplate(transactionManager);
+
+        firstTransaction.setTimeout(45);
+
+        ExecutorService executor =
+                Executors.newFixedThreadPool(2);
+
+        Future<?> firstOperation = null;
+
+        Future<T> secondOperation = null;
+
+        try {
+
+            // =================================================
+            // TRANSAÇÃO A
+            // Executar o cancelamento sem confirmar a transação.
+            // =================================================
+
+            firstOperation = executor.submit(() -> {
+
+                firstTransaction.executeWithoutResult(transaction -> {
+
+                    int pid = PostgresConcurrencyTestSupport
+                            .currentBackendPid(jdbc);
+
+                    blockingPid.set(pid);
+
+                    firstCancellation.run();
+
+                    assertThat(persistedBooking(booking).status())
+                            .isEqualTo(BookingStatus.CANCELLED);
+
+                    assertThat(cancellationHistory(booking))
+                            .hasSize(1);
+
+                    firstCancellationExecuted.countDown();
+
+                    PostgresConcurrencyTestSupport.awaitLatch(
+                            releaseFirstTransaction,
+                            LOCK_RELEASE_TIMEOUT
+                    );
+                });
+            });
+
+            // A primeira operação já realizou o UPDATE,
+            // mas ainda não executou COMMIT.
+
+            PostgresConcurrencyTestSupport.awaitLatch(
+                    firstCancellationExecuted,
+                    LOCK_OBSERVATION_TIMEOUT
+            );
+
+            assertThat(blockingPid.get())
+                    .isNotNull()
+                    .isPositive();
+
+            assertThat(firstOperation.isDone())
+                    .isFalse();
+
+            // =================================================
+            // TRANSAÇÃO B
+            // Executar o cancelamento concorrente.
+            // =================================================
+
+            secondOperation = executor.submit(
+                    concurrentCancellation
+            );
+
+            PostgresConcurrencyTestSupport.awaitBlockedSessions(
+                    jdbc,
+                    blockingPid.get(),
+                    1,
+                    LOCK_OBSERVATION_TIMEOUT
+            );
+
+            assertThat(secondOperation.isDone())
+                    .as("A segunda operação deve aguardar o bloqueio")
+                    .isFalse();
+
+            assertThat(
+                    PostgresConcurrencyTestSupport.blockedSessionCount(
+                            jdbc,
+                            blockingPid.get()
+                    )
+            ).isGreaterThanOrEqualTo(1);
+
+            // =================================================
+            // LIBERAR A PRIMEIRA TRANSAÇÃO
+            // =================================================
+
+            releaseFirstTransaction.countDown();
+
+            firstOperation.get(
+                    CONCURRENT_RESULT_TIMEOUT.toSeconds(),
+                    TimeUnit.SECONDS
+            );
+
+            // A segunda operação deve reavaliar o estado
+            // confirmado pela primeira transação.
+
+            return secondOperation.get(
+                    CONCURRENT_RESULT_TIMEOUT.toSeconds(),
+                    TimeUnit.SECONDS
+            );
+
+        } finally {
+
+            // Garantir que nenhuma thread permaneça aguardando
+            // indefinidamente caso alguma verificação falhe.
+
+            releaseFirstTransaction.countDown();
+
+            executor.shutdown();
+
+            try {
+
+                if (!executor.awaitTermination(
+                        CONCURRENT_RESULT_TIMEOUT.toSeconds(),
+                        TimeUnit.SECONDS
+                )) {
+
+                    if (firstOperation != null) {
+                        firstOperation.cancel(true);
+                    }
+
+                    if (secondOperation != null) {
+                        secondOperation.cancel(true);
+                    }
+
+                    executor.shutdownNow();
+
+                    if (!executor.awaitTermination(
+                            10,
+                            TimeUnit.SECONDS
+                    )) {
+
+                        throw new AssertionError(
+                                "As operações concorrentes nao finalizaram"
+                        );
+                    }
+                }
+
+            } catch (InterruptedException exception) {
+
+                executor.shutdownNow();
+
+                Thread.currentThread().interrupt();
+
+                throw exception;
+            }
+        }
+    }
+
+    private BookingStatusHistory assertConcurrentCancellationIntegrity(
+            Booking before,
+            List<BookingStatusHistory> historyBefore,
+            BookingActorType expectedActorType,
+            UUID expectedUserId,
+            UUID expectedCustomerId,
+            String expectedReason,
+            Instant lowerBound,
+            Instant upperBound
+    ) {
+
+        Booking after =
+                persistedBooking(booking);
+
+        assertThat(after.status())
+                .isEqualTo(BookingStatus.CANCELLED);
+
+        // Somente status e updatedAt podem ser alterados.
+
+        assertThat(after)
+                .usingRecursiveComparison()
+                .ignoringFields(
+                        "status",
+                        "updatedAt"
+                )
+                .isEqualTo(before);
+
+        assertThat(after.updatedAt())
+                .isBetween(
+                        lowerBound,
+                        upperBound
+                );
+
+        assertThat(after.updatedAt().getNano() % 1000)
+                .isZero();
+
+        assertThat(after.updatedAt())
+                .isBefore(after.start());
+
+        assertThat(after.scheduleRevision())
+                .isEqualTo(before.scheduleRevision());
+
+        List<BookingStatusHistory> historyAfter =
+                persistedHistory(booking);
+
+        assertThat(historyAfter)
+                .hasSize(historyBefore.size() + 1)
+                .containsAll(historyBefore);
+
+        List<BookingStatusHistory> cancellations =
+                cancellationHistory(booking);
+
+        assertThat(cancellations)
+                .hasSize(1);
+
+        BookingStatusHistory cancellation =
+                cancellations.getFirst();
+
+        assertThat(cancellation.tenantId())
+                .isEqualTo(before.tenantId());
+
+        assertThat(cancellation.bookingId())
+                .isEqualTo(before.id());
+
+        assertThat(cancellation.previousStatus())
+                .isEqualTo(before.status());
+
+        assertThat(cancellation.newStatus())
+                .isEqualTo(BookingStatus.CANCELLED);
+
+        assertThat(cancellation.actorType())
+                .isEqualTo(expectedActorType);
+
+        assertThat(cancellation.changedBy())
+                .isEqualTo(expectedUserId);
+
+        assertThat(cancellation.actorCustomerId())
+                .isEqualTo(expectedCustomerId);
+
+        assertThat(cancellation.reason())
+                .isEqualTo(expectedReason);
+
+        assertThat(cancellation.changedAt())
+                .isEqualTo(after.updatedAt());
+
+        Integer overrideAuditCount = jdbc.queryForObject(
+                """
+                        SELECT COUNT(*)
+                        FROM booking_policy_override_audit
+                        WHERE tenant_id = ?
+                          AND booking_id = ?
+                          AND operation = 'CANCEL'
+                        """,
+                Integer.class,
+                before.tenantId(),
+                before.id()
+        );
+
+        assertThat(overrideAuditCount)
+                .isZero();
+
+        return cancellation;
+    }
+
+    private <T> T executeAfterFirstTransition(
+            Runnable firstTransition,
+            BookingStatus expectedFirstStatus,
+            Callable<T> concurrentTransition
+    ) throws Exception {
+
+        return executeAfterFirstTransition(
+                firstTransition,
+                expectedFirstStatus,
+                concurrentTransition,
+                LOCK_OBSERVATION_TIMEOUT
+        );
+    }
+
+    private <T> T executeAfterFirstTransition(
+            Runnable firstTransition,
+            BookingStatus expectedFirstStatus,
+            Callable<T> concurrentTransition,
+            Duration blockObservationTimeout
+    ) throws Exception {
+
+        CountDownLatch firstTransitionExecuted =
+                new CountDownLatch(1);
+
+        CountDownLatch releaseFirstTransaction =
+                new CountDownLatch(1);
+
+        AtomicReference<Integer> blockingPid =
+                new AtomicReference<>();
+
+        TransactionTemplate firstTransaction =
+                new TransactionTemplate(transactionManager);
+
+        firstTransaction.setTimeout(45);
+
+        ExecutorService executor =
+                Executors.newFixedThreadPool(2);
+
+        Future<?> firstOperation = null;
+
+        Future<T> secondOperation = null;
+
+        try {
+
+            firstOperation = executor.submit(() -> {
+
+                firstTransaction.executeWithoutResult(
+                        transaction -> {
+
+                            int pid =
+                                    PostgresConcurrencyTestSupport
+                                            .currentBackendPid(jdbc);
+
+                            blockingPid.set(pid);
+
+                            List<BookingStatusHistory> historyBefore =
+                                    persistedHistory(booking);
+
+                            firstTransition.run();
+
+                            Booking persisted =
+                                    persistedBooking(booking);
+
+                            assertThat(persisted.status())
+                                    .isEqualTo(expectedFirstStatus);
+
+                            List<BookingStatusHistory> historyAfter =
+                                    persistedHistory(booking);
+
+                            assertThat(historyAfter)
+                                    .hasSize(historyBefore.size() + 1)
+                                    .containsAll(historyBefore);
+
+                            List<BookingStatusHistory> newHistory =
+                                    historyAfter.stream()
+                                            .filter(history ->
+                                                    !historyBefore.contains(
+                                                            history
+                                                    ))
+                                            .toList();
+
+                            assertThat(newHistory)
+                                    .singleElement()
+                                    .satisfies(history -> {
+
+                                        assertThat(history.newStatus())
+                                                .isEqualTo(
+                                                        expectedFirstStatus
+                                                );
+
+                                        assertThat(history.changedAt())
+                                                .isEqualTo(
+                                                        persisted.updatedAt()
+                                                );
+                                    });
+
+                            firstTransitionExecuted.countDown();
+
+                            PostgresConcurrencyTestSupport.awaitLatch(
+                                    releaseFirstTransaction,
+                                    LOCK_RELEASE_TIMEOUT
+                            );
+                        }
+                );
+            });
+
+            PostgresConcurrencyTestSupport.awaitLatch(
+                    firstTransitionExecuted,
+                    LOCK_OBSERVATION_TIMEOUT
+            );
+
+            assertThat(blockingPid.get())
+                    .isNotNull()
+                    .isPositive();
+
+            assertThat(firstOperation.isDone())
+                    .isFalse();
+
+            secondOperation = executor.submit(
+                    concurrentTransition
+            );
+
+            PostgresConcurrencyTestSupport.awaitBlockedSessions(
+                    jdbc,
+                    blockingPid.get(),
+                    1,
+                    blockObservationTimeout
+            );
+
+            assertThat(secondOperation.isDone())
+                    .as("A segunda transicao deve aguardar o bloqueio")
+                    .isFalse();
+
+            assertThat(
+                    PostgresConcurrencyTestSupport
+                            .blockedSessionCount(
+                                    jdbc,
+                                    blockingPid.get()
+                            )
+            ).isGreaterThanOrEqualTo(1);
+
+            releaseFirstTransaction.countDown();
+
+            firstOperation.get(
+                    CONCURRENT_RESULT_TIMEOUT.toSeconds(),
+                    TimeUnit.SECONDS
+            );
+
+            return secondOperation.get(
+                    CONCURRENT_RESULT_TIMEOUT.toSeconds(),
+                    TimeUnit.SECONDS
+            );
+
+        } finally {
+
+            releaseFirstTransaction.countDown();
+
+            executor.shutdown();
+
+            try {
+
+                if (!executor.awaitTermination(
+                        CONCURRENT_RESULT_TIMEOUT.toSeconds(),
+                        TimeUnit.SECONDS
+                )) {
+
+                    if (firstOperation != null) {
+                        firstOperation.cancel(true);
+                    }
+
+                    if (secondOperation != null) {
+                        secondOperation.cancel(true);
+                    }
+
+                    executor.shutdownNow();
+
+                    if (!executor.awaitTermination(
+                            10,
+                            TimeUnit.SECONDS
+                    )) {
+
+                        throw new AssertionError(
+                                "As transicoes concorrentes nao finalizaram"
+                        );
+                    }
+                }
+
+            } catch (InterruptedException exception) {
+
+                executor.shutdownNow();
+
+                Thread.currentThread().interrupt();
+
+                throw exception;
+            }
+        }
+    }
+
+    private void assertConfirmationThenCancellationIntegrity(
+            Booking before,
+            Booking confirmed,
+            List<BookingStatusHistory> historyBefore,
+            UUID confirmationAdministrator,
+            BookingActorType cancellationActorType,
+            UUID cancellationAdministrator,
+            UUID cancellationCustomer,
+            String cancellationReason,
+            Instant lowerBound,
+            Instant upperBound
+    ) {
+
+        assertThat(before.status())
+                .isEqualTo(BookingStatus.PENDING_CONFIRMATION);
+
+        assertThat(confirmed)
+                .isNotNull();
+
+        assertThat(confirmed.status())
+                .isEqualTo(BookingStatus.CONFIRMED);
+
+        assertThat(confirmed)
+                .usingRecursiveComparison()
+                .ignoringFields(
+                        "status",
+                        "updatedAt"
+                )
+                .isEqualTo(before);
+
+        Booking after =
+                persistedBooking(booking);
+
+        assertThat(after.status())
+                .isEqualTo(BookingStatus.CANCELLED);
+
+        assertThat(after)
+                .usingRecursiveComparison()
+                .ignoringFields(
+                        "status",
+                        "updatedAt"
+                )
+                .isEqualTo(before);
+
+        List<BookingStatusHistory> historyAfter =
+                persistedHistory(booking);
+
+        assertThat(historyAfter)
+                .hasSize(historyBefore.size() + 2)
+                .containsAll(historyBefore);
+
+        List<BookingStatusHistory> newHistory =
+                historyAfter.stream()
+                        .filter(history ->
+                                !historyBefore.contains(history))
+                        .toList();
+
+        assertThat(newHistory)
+                .hasSize(2);
+
+        List<BookingStatusHistory> confirmations =
+                newHistory.stream()
+                        .filter(history ->
+                                history.newStatus()
+                                        == BookingStatus.CONFIRMED)
+                        .toList();
+
+        List<BookingStatusHistory> cancellations =
+                newHistory.stream()
+                        .filter(history ->
+                                history.newStatus()
+                                        == BookingStatus.CANCELLED)
+                        .toList();
+
+        assertThat(confirmations)
+                .hasSize(1);
+
+        assertThat(cancellations)
+                .hasSize(1);
+
+        BookingStatusHistory confirmation =
+                confirmations.getFirst();
+
+        BookingStatusHistory cancellation =
+                cancellations.getFirst();
+
+        // IDENTIDADE E ISOLAMENTO
+
+        assertThat(confirmation.tenantId())
+                .isEqualTo(before.tenantId());
+
+        assertThat(confirmation.bookingId())
+                .isEqualTo(before.id());
+
+        assertThat(cancellation.tenantId())
+                .isEqualTo(before.tenantId());
+
+        assertThat(cancellation.bookingId())
+                .isEqualTo(before.id());
+
+        // TRANSIÇÃO DE CONFIRMAÇÃO
+
+        assertThat(confirmation.previousStatus())
+                .isEqualTo(BookingStatus.PENDING_CONFIRMATION);
+
+        assertThat(confirmation.newStatus())
+                .isEqualTo(BookingStatus.CONFIRMED);
+
+        assertThat(confirmation.actorType())
+                .isEqualTo(BookingActorType.ADMIN_USER);
+
+        assertThat(confirmation.changedBy())
+                .isEqualTo(confirmationAdministrator);
+
+        assertThat(confirmation.actorCustomerId())
+                .isNull();
+
+        assertThat(confirmation.reason())
+                .isNull();
+
+        // TRANSIÇÃO DE CANCELAMENTO
+
+        assertThat(cancellation.previousStatus())
+                .isEqualTo(BookingStatus.CONFIRMED);
+
+        assertThat(cancellation.newStatus())
+                .isEqualTo(BookingStatus.CANCELLED);
+
+        assertThat(cancellation.actorType())
+                .isEqualTo(cancellationActorType);
+
+        assertThat(cancellation.changedBy())
+                .isEqualTo(cancellationAdministrator);
+
+        assertThat(cancellation.actorCustomerId())
+                .isEqualTo(cancellationCustomer);
+
+        assertThat(cancellation.reason())
+                .isEqualTo(cancellationReason);
+
+        // CONSISTÊNCIA TEMPORAL
+
+        assertThat(confirmation.changedAt())
+                .isEqualTo(confirmed.updatedAt())
+                .isBetween(lowerBound, upperBound)
+                .isBefore(before.expiresAt())
+                .isBefore(before.start());
+
+        assertThat(cancellation.changedAt())
+                .isEqualTo(after.updatedAt())
+                .isBetween(lowerBound, upperBound)
+                .isAfterOrEqualTo(confirmation.changedAt())
+                .isBefore(before.start());
+
+        assertThat(confirmation.changedAt().getNano() % 1000)
+                .isZero();
+
+        assertThat(cancellation.changedAt().getNano() % 1000)
+                .isZero();
+
+        // NENHUMA ALTERAÇÃO DE AGENDA
+
+        assertThat(after.scheduleRevision())
+                .isEqualTo(before.scheduleRevision());
+
+        assertThat(cancellationHistory(booking))
+                .hasSize(1);
+    }
+
+    private void assertScheduleReleasedAfterConcurrentCancellation(
+            Booking before
+    ) {
+
+        Integer occupiedCount = jdbc.queryForObject(
+                """
+                        SELECT COUNT(*)
+                        FROM appointments
+                        WHERE tenant_id = ?
+                          AND professional_id = ?
+                          AND occupied_start_at < ?
+                          AND occupied_end_at > ?
+                          AND status IN (
+                              'PENDING_CONFIRMATION',
+                              'CONFIRMED',
+                              'COMPLETED'
+                          )
+                        """,
+                Integer.class,
+                before.tenantId(),
+                before.professionalId(),
+                Timestamp.from(before.occupiedEnd()),
+                Timestamp.from(before.occupiedStart())
+        );
+
+        assertThat(occupiedCount)
+                .as("O cancelamento deve liberar a ocupacao fisica")
+                .isZero();
+    }
+
+    private int expireOverlappingBooking(
+            Booking target
+    ) {
+
+        return expireProfessionalPendingBookingsUseCase.execute(
+                target.tenantId(),
+                target.professionalId(),
+                target.occupiedStart(),
+                target.occupiedEnd()
+        );
+    }
+
+    private int expireOverlappingBookingInTransaction(
+            Booking target
+    ) {
+
+        TransactionTemplate transaction =
+                new TransactionTemplate(transactionManager);
+
+        transaction.setTimeout(35);
+
+        Integer expiredCount =
+                transaction.execute(
+                        status -> expireOverlappingBooking(target)
+                );
+
+        assertThat(expiredCount)
+                .isNotNull();
+
+        return expiredCount;
+    }
+
+    private void assertConcurrentExpirationIntegrity(
+            Booking before,
+            List<BookingStatusHistory> historyBefore,
+            Instant lowerBound,
+            Instant upperBound
+    ) {
+
+        Booking after =
+                persistedBooking(booking);
+
+        assertThat(before.status())
+                .isEqualTo(
+                        BookingStatus.PENDING_CONFIRMATION
+                );
+
+        assertThat(after.status())
+                .isEqualTo(BookingStatus.EXPIRED);
+
+        assertThat(after)
+                .usingRecursiveComparison()
+                .ignoringFields(
+                        "status",
+                        "updatedAt"
+                )
+                .isEqualTo(before);
+
+        assertThat(after.scheduleRevision())
+                .isEqualTo(before.scheduleRevision());
+
+        assertThat(after.updatedAt())
+                .isBetween(
+                        lowerBound,
+                        upperBound
+                );
+
+        assertThat(after.updatedAt())
+                .isAfterOrEqualTo(
+                        before.expiresAt()
+                );
+
+        assertThat(
+                after.updatedAt().getNano() % 1000
+        ).isZero();
+
+        List<BookingStatusHistory> historyAfter =
+                persistedHistory(booking);
+
+        assertThat(historyAfter)
+                .hasSize(historyBefore.size() + 1)
+                .containsAll(historyBefore);
+
+        List<BookingStatusHistory> newHistory =
+                historyAfter.stream()
+                        .filter(history ->
+                                !historyBefore.contains(history))
+                        .toList();
+
+        assertThat(newHistory)
+                .singleElement()
+                .satisfies(history -> {
+
+                    assertThat(history.tenantId())
+                            .isEqualTo(before.tenantId());
+
+                    assertThat(history.bookingId())
+                            .isEqualTo(before.id());
+
+                    assertThat(history.previousStatus())
+                            .isEqualTo(
+                                    BookingStatus.PENDING_CONFIRMATION
+                            );
+
+                    assertThat(history.newStatus())
+                            .isEqualTo(
+                                    BookingStatus.EXPIRED
+                            );
+
+                    assertThat(history.actorType())
+                            .isEqualTo(
+                                    BookingActorType.SYSTEM
+                            );
+
+                    assertThat(history.changedBy())
+                            .isNull();
+
+                    assertThat(history.actorCustomerId())
+                            .isNull();
+
+                    assertThat(history.reason())
+                            .isEqualTo(
+                                    "Prazo de confirmação expirado automaticamente."
+                            );
+
+                    assertThat(history.changedAt())
+                            .isEqualTo(after.updatedAt());
+                });
+
+        assertThat(historyAfter.stream()
+                .filter(history ->
+                        history.newStatus()
+                                == BookingStatus.EXPIRED)
+                .count()
+        ).isEqualTo(1L);
+
+        assertThat(historyAfter.stream()
+                .filter(history ->
+                        history.newStatus()
+                                == BookingStatus.CANCELLED)
+                .count()
+        ).isZero();
+    }
+
+    private void assertGlobalExpirationDuringCancellation(
+            boolean publicCancellation,
+            boolean rollbackCancellation
+    ) throws Exception {
+
+        UUID administratorId = publicCancellation
+                ? null
+                : createCancellationAdministrator();
+
+        String token = publicCancellation
+                ? issueValidToken(booking)
+                : null;
+
+        String reason = publicCancellation
+                ? "Cancelamento concorrente com expiracao global"
+                : null;
+
+        // Agendamento adicional para demonstrar que o worker
+        // continua processando outros registros elegiveis.
+
+        var independentFixture = createFixture();
+
+        PublicBookingFixture independentBooking =
+                createPublicBooking(independentFixture);
+
+        Instant deadline =
+                newLockBoundaryDeadline();
+
+        setPendingExpiration(deadline);
+
+        // O segundo agendamento pertence a outro tenant
+        // e já esta elegivel para expiracao.
+
+        int updated = jdbc.update(
+                """
+                UPDATE appointments
+                SET status = 'PENDING_CONFIRMATION',
+                    expires_at = ?,
+                    updated_at = clock_timestamp()
+                WHERE tenant_id = ?
+                  AND id = ?
+                """,
+                Timestamp.from(
+                        databaseNow()
+                                .minusSeconds(1)
+                                .truncatedTo(ChronoUnit.MICROS)
+                ),
+                independentBooking.tenantId(),
+                independentBooking.bookingId()
+        );
+
+        assertThat(updated)
+                .isEqualTo(1);
+
+        Booking before =
+                persistedBooking(booking);
+
+        Booking independentBefore =
+                persistedBooking(independentBooking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        List<BookingStatusHistory> independentHistoryBefore =
+                persistedHistory(independentBooking);
+
+        assertThat(before.status())
+                .isEqualTo(
+                        BookingStatus.PENDING_CONFIRMATION
+                );
+
+        assertThat(independentBefore.status())
+                .isEqualTo(
+                        BookingStatus.PENDING_CONFIRMATION
+                );
+
+        assertThat(independentBefore.tenantId())
+                .isNotEqualTo(before.tenantId());
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        Instant lowerBound =
+                databaseNow();
+
+        AtomicReference<Booking> cancelledBooking =
+                new AtomicReference<>();
+
+        Runnable cancellation = () -> {
+
+            if (publicCancellation) {
+
+                var result =
+                        cancelPublicBookingUseCase.execute(
+                                booking.slug(),
+                                booking.bookingId(),
+                                token,
+                                reason
+                        );
+
+                assertThat(result.status())
+                        .isEqualTo(
+                                BookingStatus.CANCELLED
+                        );
+
+            } else {
+
+                Booking result =
+                        cancelBookingUseCase.execute(
+                                booking.tenantId(),
+                                booking.bookingId(),
+                                administratorId
+                        );
+
+                assertThat(result.status())
+                        .isEqualTo(
+                                BookingStatus.CANCELLED
+                        );
+            }
+
+            Booking cancelled =
+                    persistedBooking(booking);
+
+            assertThat(cancelled.status())
+                    .isEqualTo(
+                            BookingStatus.CANCELLED
+                    );
+
+            assertThat(cancelled.updatedAt())
+                    .isBefore(deadline);
+
+            cancelledBooking.set(cancelled);
+        };
+
+        executeGlobalExpirationWhileCancellationIsOpen(
+                cancellation,
+                before,
+                historyBefore,
+                independentBooking,
+                deadline,
+                rollbackCancellation
+        );
+
+        Instant cancellationFinishedAt =
+                databaseNow();
+
+        assertThat(cancelledBooking.get())
+                .isNotNull();
+
+        // O agendamento independente precisa de ter sido
+        // expirado mesmo com a primeira transacao aberta.
+
+        Booking independentAfter =
+                persistedBooking(independentBooking);
+
+        assertThat(independentAfter.status())
+                .isEqualTo(BookingStatus.EXPIRED);
+
+        assertThat(independentAfter)
+                .usingRecursiveComparison()
+                .ignoringFields(
+                        "status",
+                        "updatedAt"
+                )
+                .isEqualTo(independentBefore);
+
+        List<BookingStatusHistory> independentHistoryAfter =
+                persistedHistory(independentBooking);
+
+        assertThat(independentHistoryAfter)
+                .hasSize(
+                        independentHistoryBefore.size() + 1
+                )
+                .containsAll(independentHistoryBefore);
+
+        assertThat(
+                independentHistoryAfter.stream()
+                        .filter(history ->
+                                !independentHistoryBefore.contains(
+                                        history
+                                ))
+                        .toList()
+        ).singleElement()
+                .satisfies(history -> {
+
+                    assertThat(history.previousStatus())
+                            .isEqualTo(
+                                    BookingStatus.PENDING_CONFIRMATION
+                            );
+
+                    assertThat(history.newStatus())
+                            .isEqualTo(
+                                    BookingStatus.EXPIRED
+                            );
+
+                    assertThat(history.actorType())
+                            .isEqualTo(
+                                    BookingActorType.SYSTEM
+                            );
+
+                    assertThat(history.changedBy())
+                            .isNull();
+
+                    assertThat(history.actorCustomerId())
+                            .isNull();
+
+                    assertThat(history.tenantId())
+                            .isEqualTo(
+                                    independentBefore.tenantId()
+                            );
+
+                    assertThat(history.bookingId())
+                            .isEqualTo(
+                                    independentBefore.id()
+                            );
+
+                    assertThat(history.changedAt())
+                            .isEqualTo(
+                                    independentAfter.updatedAt()
+                            );
+
+                    assertThat(history.changedAt())
+                            .isAfterOrEqualTo(
+                                    independentBefore.expiresAt()
+                            );
+                });
+
+        if (rollbackCancellation) {
+
+            // O rollback precisa de restaurar integralmente
+            // o estado anterior ao cancelamento.
+
+            assertThat(persistedBooking(booking))
+                    .isEqualTo(before);
+
+            assertThat(persistedHistory(booking))
+                    .containsExactlyElementsOf(
+                            historyBefore
+                    );
+
+            assertThat(cancellationHistory(booking))
+                    .isEmpty();
+
+            assertThat(databaseNow())
+                    .isAfterOrEqualTo(deadline);
+
+            // Uma nova execucao precisa de recuperar o registro
+            // que havia sido ignorado pelo SKIP LOCKED.
+
+            Instant expirationLowerBound =
+                    databaseNow();
+
+            expirePendingBookingsUseCase.execute(500);
+
+            Instant expirationUpperBound =
+                    databaseNow();
+
+            assertConcurrentExpirationIntegrity(
+                    before,
+                    historyBefore,
+                    expirationLowerBound,
+                    expirationUpperBound
+            );
+
+        } else {
+
+            // O cancelamento confirmado não pode ser
+            // sobrescrito pela proxima execucao do worker.
+
+            assertConcurrentCancellationIntegrity(
+                    before,
+                    historyBefore,
+                    publicCancellation
+                            ? BookingActorType.PUBLIC_CUSTOMER
+                            : BookingActorType.ADMIN_USER,
+                    administratorId,
+                    publicCancellation
+                            ? before.customerId()
+                            : null,
+                    reason,
+                    lowerBound,
+                    cancellationFinishedAt
+            );
+
+            Booking committedCancellation =
+                    persistedBooking(booking);
+
+            List<BookingStatusHistory> committedHistory =
+                    persistedHistory(booking);
+
+            assertThat(committedCancellation)
+                    .isEqualTo(cancelledBooking.get());
+
+            expirePendingBookingsUseCase.execute(500);
+
+            assertThat(persistedBooking(booking))
+                    .isEqualTo(committedCancellation);
+
+            assertThat(persistedHistory(booking))
+                    .containsExactlyElementsOf(
+                            committedHistory
+                    );
+        }
+
+        // Uma nova execucao não pode duplicar historicos.
+
+        Booking finalBooking =
+                persistedBooking(booking);
+
+        List<BookingStatusHistory> finalHistory =
+                persistedHistory(booking);
+
+        expirePendingBookingsUseCase.execute(500);
+
+        assertThat(persistedBooking(booking))
+                .isEqualTo(finalBooking);
+
+        assertThat(persistedHistory(booking))
+                .containsExactlyElementsOf(finalHistory);
+
+        assertThat(persistedBooking(independentBooking))
+                .isEqualTo(independentAfter);
+
+        assertThat(persistedHistory(independentBooking))
+                .containsExactlyElementsOf(
+                        independentHistoryAfter
+                );
+
+        // A quota publica deve sobreviver inclusive
+        // ao rollback da transacao de cancelamento.
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(
+                        quotaBefore +
+                                (publicCancellation ? 1 : 0)
+                );
+
+        assertScheduleReleasedAfterConcurrentCancellation(
+                before
+        );
+
+        assertScheduleReleasedAfterConcurrentCancellation(
+                independentBefore
+        );
+    }
+
+    private void executeGlobalExpirationWhileCancellationIsOpen(
+            Runnable cancellation,
+            Booking before,
+            List<BookingStatusHistory> historyBefore,
+            PublicBookingFixture independentBooking,
+            Instant deadline,
+            boolean rollbackCancellation
+    ) throws Exception {
+
+        CountDownLatch cancellationExecuted =
+                new CountDownLatch(1);
+
+        CountDownLatch releaseCancellation =
+                new CountDownLatch(1);
+
+        AtomicReference<Integer> cancellationPid =
+                new AtomicReference<>();
+
+        TransactionTemplate cancellationTransaction =
+                new TransactionTemplate(transactionManager);
+
+        cancellationTransaction.setTimeout(45);
+
+        TransactionTemplate expirationTransaction =
+                new TransactionTemplate(transactionManager);
+
+        expirationTransaction.setTimeout(10);
+
+        ExecutorService executor =
+                Executors.newFixedThreadPool(2);
+
+        Future<?> cancellationOperation = null;
+
+        Future<Integer> expirationOperation = null;
+
+        try {
+
+            // TRANSACAO A - CANCELAMENTO
+
+            cancellationOperation =
+                    executor.submit(() -> {
+
+                        cancellationTransaction
+                                .executeWithoutResult(transaction -> {
+
+                                    cancellationPid.set(
+                                            PostgresConcurrencyTestSupport
+                                                    .currentBackendPid(jdbc)
+                                    );
+
+                                    cancellation.run();
+
+                                    Booking cancelled =
+                                            persistedBooking(booking);
+
+                                    assertThat(cancelled.status())
+                                            .isEqualTo(
+                                                    BookingStatus.CANCELLED
+                                            );
+
+                                    assertThat(cancelled.updatedAt())
+                                            .isBefore(deadline);
+
+                                    assertThat(cancellationHistory(booking))
+                                            .hasSize(1);
+
+                                    cancellationExecuted.countDown();
+
+                                    // Mantem a transacao aberta até
+                                    // a expiracao global finalizar.
+
+                                    PostgresConcurrencyTestSupport
+                                            .awaitLatch(
+                                                    releaseCancellation,
+                                                    LOCK_RELEASE_TIMEOUT
+                                            );
+
+                                    if (rollbackCancellation) {
+
+                                        transaction.setRollbackOnly();
+                                    }
+                                });
+                    });
+
+            PostgresConcurrencyTestSupport.awaitLatch(
+                    cancellationExecuted,
+                    LOCK_OBSERVATION_TIMEOUT
+            );
+
+            assertThat(cancellationPid.get())
+                    .isNotNull()
+                    .isPositive();
+
+            assertThat(cancellationOperation.isDone())
+                    .isFalse();
+
+            // Aguarda o vencimento utilizando o relogio
+            // real do PostgreSQL.
+
+            awaitSqlBoundary(deadline);
+
+            assertThat(databaseNow())
+                    .isAfterOrEqualTo(deadline);
+
+            // Outra conexao ainda deve enxergar
+            // o estado anterior ao cancelamento.
+
+            assertThat(persistedBooking(booking))
+                    .isEqualTo(before);
+
+            assertThat(persistedHistory(booking))
+                    .containsExactlyElementsOf(historyBefore);
+
+            // TRANSACAO B - EXPIRACAO GLOBAL
+
+            expirationOperation =
+                    executor.submit(() -> {
+
+                        Integer expiredCount =
+                                expirationTransaction.execute(
+                                        transaction -> {
+
+                                            // Evita que uma regressao no
+                                            // SKIP LOCKED provoque espera longa.
+
+                                            jdbc.execute(
+                                                    """
+                                                    SET LOCAL lock_timeout = '3s'
+                                                    """
+                                            );
+
+                                            jdbc.execute(
+                                                    """
+                                                    SET LOCAL statement_timeout = '8s'
+                                                    """
+                                            );
+
+                                            return expirePendingBookingsUseCase
+                                                    .execute(500);
+                                        }
+                                );
+
+                        assertThat(expiredCount)
+                                .isNotNull();
+
+                        return expiredCount;
+                    });
+
+            // A expiracao deve terminar ANTES da liberacao
+            // da transacao de cancelamento.
+
+            Integer expiredCount =
+                    expirationOperation.get(
+                            12,
+                            TimeUnit.SECONDS
+                    );
+
+            assertThat(expiredCount)
+                    .as(
+                            "O worker deve expirar pelo menos "
+                                    + "o agendamento independente"
+                    )
+                    .isGreaterThanOrEqualTo(1);
+
+            assertThat(cancellationOperation.isDone())
+                    .as(
+                            "O cancelamento ainda deve manter "
+                                    + "sua transacao aberta"
+                    )
+                    .isFalse();
+
+            assertThat(releaseCancellation.getCount())
+                    .isEqualTo(1L);
+
+            // Confirma que o agendamento bloqueado
+            // não foi modificado pela expiracao.
+
+            assertThat(persistedBooking(booking))
+                    .isEqualTo(before);
+
+            assertThat(persistedHistory(booking))
+                    .containsExactlyElementsOf(historyBefore);
+
+            // Confirma que outro registro foi processado.
+
+            assertThat(
+                    persistedBooking(independentBooking)
+                            .status()
+            ).isEqualTo(BookingStatus.EXPIRED);
+
+            assertThat(
+                    PostgresConcurrencyTestSupport
+                            .blockedSessionCount(
+                                    jdbc,
+                                    cancellationPid.get()
+                            )
+            ).isZero();
+
+            // Somente agora o cancelamento pode
+            // realizar commit ou rollback.
+
+            releaseCancellation.countDown();
+
+            cancellationOperation.get(
+                    CONCURRENT_RESULT_TIMEOUT.toSeconds(),
+                    TimeUnit.SECONDS
+            );
+
+        } finally {
+
+            releaseCancellation.countDown();
+
+            executor.shutdown();
+
+            try {
+
+                if (!executor.awaitTermination(
+                        CONCURRENT_RESULT_TIMEOUT.toSeconds(),
+                        TimeUnit.SECONDS
+                )) {
+
+                    if (cancellationOperation != null) {
+
+                        cancellationOperation.cancel(true);
+                    }
+
+                    if (expirationOperation != null) {
+
+                        expirationOperation.cancel(true);
+                    }
+
+                    executor.shutdownNow();
+
+                    if (!executor.awaitTermination(
+                            10,
+                            TimeUnit.SECONDS
+                    )) {
+
+                        throw new AssertionError(
+                                "As operações concorrentes "
+                                        + "nao finalizaram"
+                        );
+                    }
+                }
+
+            } catch (InterruptedException exception) {
+
+                executor.shutdownNow();
+
+                Thread.currentThread().interrupt();
+
+                throw exception;
+            }
+        }
     }
 }
