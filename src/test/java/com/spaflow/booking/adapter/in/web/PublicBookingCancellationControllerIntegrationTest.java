@@ -3213,6 +3213,923 @@ class PublicBookingCancellationControllerIntegrationTest extends PublicBookingIn
         );
     }
 
+    @Test
+    void shouldRejectPublicCancellationWhenCredentialRevocationCommitsFirst()
+            throws Exception {
+
+        setBookingStatus("CONFIRMED");
+
+        String token = issueValidToken(booking);
+
+        PublicBookingAccessToken credentialBefore =
+                persistedCancellationCredential(token);
+
+        Booking before =
+                persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        AtomicReference<Instant> revokedAt =
+                new AtomicReference<>();
+
+        assertThat(credentialBefore.revokedAt())
+                .isNull();
+
+        ResultActions result =
+                executeOrderedCredentialCancellationRace(
+                        () -> {
+
+                            revokedAt.set(
+                                    revokeCancellationCredential(
+                                            credentialBefore
+                                    )
+                            );
+
+                            assertThat(
+                                    persistedCancellationCredential(token)
+                                            .revokedAt()
+                            ).isEqualTo(revokedAt.get());
+
+                            assertTemporalStateUnchanged(
+                                    before,
+                                    historyBefore
+                            );
+                        },
+                        false,
+                        () -> cancel(
+                                booking,
+                                token,
+                                "Cancelamento apos revogacao"
+                        )
+                );
+
+        result.andExpect(status().isUnauthorized());
+
+        assertTemporalStateUnchanged(
+                before,
+                historyBefore
+        );
+
+        assertCancellationCredentialRevoked(
+                credentialBefore,
+                token,
+                revokedAt.get()
+        );
+
+        assertPhysicalOccupancyPreservedAfterCredentialRace(
+                before
+        );
+
+        assertThat(cancellationQuotaConsumption())
+                .as("Credencial revogada nao deve consumir quota por agendamento")
+                .isEqualTo(quotaBefore);
+    }
+
+    @Test
+    void shouldAllowCredentialRevocationWhenPublicCancellationCommitsFirst()
+            throws Exception {
+
+        setBookingStatus("CONFIRMED");
+
+        String token = issueValidToken(booking);
+
+        PublicBookingAccessToken credentialBefore =
+                persistedCancellationCredential(token);
+
+        Booking before =
+                persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        String reason =
+                "Cancelamento antes da revogacao";
+
+        Instant lowerBound = databaseNow();
+
+        Instant revokedAt =
+                executeOrderedCredentialCancellationRace(
+                        () -> {
+
+                            executePublicCancellationInsideCredentialRace(
+                                    token,
+                                    reason
+                            );
+
+                            assertConcurrentCancellationIntegrity(
+                                    before,
+                                    historyBefore,
+                                    BookingActorType.PUBLIC_CUSTOMER,
+                                    null,
+                                    before.customerId(),
+                                    reason,
+                                    lowerBound,
+                                    databaseNow()
+                            );
+
+                            assertThat(
+                                    persistedCancellationCredential(token)
+                            ).isEqualTo(credentialBefore);
+                        },
+                        false,
+                        () -> revokeCredentialInIndependentTransaction(
+                                credentialBefore
+                        )
+                );
+
+        BookingStatusHistory cancellation =
+                assertConcurrentCancellationIntegrity(
+                        before,
+                        historyBefore,
+                        BookingActorType.PUBLIC_CUSTOMER,
+                        null,
+                        before.customerId(),
+                        reason,
+                        lowerBound,
+                        databaseNow()
+                );
+
+        assertCancellationCredentialRevoked(
+                credentialBefore,
+                token,
+                revokedAt
+        );
+
+        assertThat(revokedAt)
+                .isAfterOrEqualTo(
+                        cancellation.changedAt()
+                );
+
+        assertScheduleReleasedAfterConcurrentCancellation(
+                before
+        );
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 1);
+
+        // Uma nova tentativa com a credencial revogada
+        // deve ser rejeitada, mesmo com a reserva cancelada.
+
+        cancel(
+                booking,
+                token,
+                "Nova tentativa apos revogacao"
+        ).andExpect(status().isUnauthorized());
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 1);
+
+        assertThat(cancellationHistory(booking))
+                .containsExactly(cancellation);
+    }
+
+    @Test
+    void shouldAllowPublicCancellationWhenCredentialRevocationRollsBack()
+            throws Exception {
+
+        setBookingStatus("CONFIRMED");
+
+        String token = issueValidToken(booking);
+
+        PublicBookingAccessToken credentialBefore =
+                persistedCancellationCredential(token);
+
+        Booking before =
+                persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        String reason =
+                "Cancelamento apos rollback da revogacao";
+
+        Instant lowerBound = databaseNow();
+
+        ResultActions result =
+                executeOrderedCredentialCancellationRace(
+                        () -> {
+
+                            Instant revokedAt =
+                                    revokeCancellationCredential(
+                                            credentialBefore
+                                    );
+
+                            assertThat(
+                                    persistedCancellationCredential(token)
+                                            .revokedAt()
+                            ).isEqualTo(revokedAt);
+
+                            assertTemporalStateUnchanged(
+                                    before,
+                                    historyBefore
+                            );
+                        },
+                        true,
+                        () -> cancel(
+                                booking,
+                                token,
+                                reason
+                        )
+                );
+
+        assertCancelledResponse(
+                result,
+                booking
+        );
+
+        assertThat(
+                persistedCancellationCredential(token)
+        ).isEqualTo(credentialBefore);
+
+        assertConcurrentCancellationIntegrity(
+                before,
+                historyBefore,
+                BookingActorType.PUBLIC_CUSTOMER,
+                null,
+                before.customerId(),
+                reason,
+                lowerBound,
+                databaseNow()
+        );
+
+        assertScheduleReleasedAfterConcurrentCancellation(
+                before
+        );
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 1);
+    }
+
+    @Test
+    void shouldAllowCredentialRevocationWhenPublicCancellationRollsBack()
+            throws Exception {
+
+        setBookingStatus("CONFIRMED");
+
+        String token = issueValidToken(booking);
+
+        PublicBookingAccessToken credentialBefore =
+                persistedCancellationCredential(token);
+
+        Booking before =
+                persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        String reason =
+                "Cancelamento com rollback antes da revogacao";
+
+        Instant lowerBound = databaseNow();
+
+        Instant revokedAt =
+                executeOrderedCredentialCancellationRace(
+                        () -> {
+
+                            executePublicCancellationInsideCredentialRace(
+                                    token,
+                                    reason
+                            );
+
+                            assertConcurrentCancellationIntegrity(
+                                    before,
+                                    historyBefore,
+                                    BookingActorType.PUBLIC_CUSTOMER,
+                                    null,
+                                    before.customerId(),
+                                    reason,
+                                    lowerBound,
+                                    databaseNow()
+                            );
+
+                            assertScheduleReleasedAfterConcurrentCancellation(
+                                    before
+                            );
+                        },
+                        true,
+                        () -> revokeCredentialInIndependentTransaction(
+                                credentialBefore
+                        )
+                );
+
+        assertTemporalStateUnchanged(
+                before,
+                historyBefore
+        );
+
+        assertCancellationCredentialRevoked(
+                credentialBefore,
+                token,
+                revokedAt
+        );
+
+        assertPhysicalOccupancyPreservedAfterCredentialRace(
+                before
+        );
+
+        // O rate limit possui persistencia independente
+        // da transacao de negocio.
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 1);
+
+        cancel(
+                booking,
+                token,
+                "Tentativa apos revogacao definitiva"
+        ).andExpect(status().isUnauthorized());
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 1);
+
+        assertTemporalStateUnchanged(
+                before,
+                historyBefore
+        );
+    }
+
+    @Test
+    void shouldRejectPublicCancellationWhenBulkCredentialRevocationCommitsFirst()
+            throws Exception {
+
+        setBookingStatus("CONFIRMED");
+
+        String tokenA = issueValidToken(booking);
+        String tokenB = issueValidToken(booking);
+
+        PublicBookingAccessToken credentialA =
+                persistedCancellationCredential(tokenA);
+
+        PublicBookingAccessToken credentialB =
+                persistedCancellationCredential(tokenB);
+
+        assertThat(credentialA.id())
+                .isNotEqualTo(credentialB.id());
+
+        Booking before =
+                persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        int credentialsBefore =
+                countUnrevokedCancellationCredentials();
+
+        AtomicReference<Instant> revokedAt =
+                new AtomicReference<>();
+
+        ResultActions result =
+                executeOrderedCredentialCancellationRace(
+                        () -> {
+
+                            revokedAt.set(
+                                    revokeAllCancellationCredentials(
+                                            credentialsBefore
+                                    )
+                            );
+
+                            assertCancellationCredentialRevoked(
+                                    credentialA,
+                                    tokenA,
+                                    revokedAt.get()
+                            );
+
+                            assertCancellationCredentialRevoked(
+                                    credentialB,
+                                    tokenB,
+                                    revokedAt.get()
+                            );
+
+                            assertTemporalStateUnchanged(
+                                    before,
+                                    historyBefore
+                            );
+                        },
+                        false,
+                        () -> cancel(
+                                booking,
+                                tokenA,
+                                "Cancelamento apos revogacao coletiva"
+                        )
+                );
+
+        result.andExpect(status().isUnauthorized());
+
+        assertCancellationCredentialRevoked(
+                credentialA,
+                tokenA,
+                revokedAt.get()
+        );
+
+        assertCancellationCredentialRevoked(
+                credentialB,
+                tokenB,
+                revokedAt.get()
+        );
+
+        assertThat(countUnrevokedCancellationCredentials())
+                .isZero();
+
+        cancel(
+                booking,
+                tokenB,
+                "Cancelamento com segunda credencial revogada"
+        ).andExpect(status().isUnauthorized());
+
+        assertTemporalStateUnchanged(
+                before,
+                historyBefore
+        );
+
+        assertPhysicalOccupancyPreservedAfterCredentialRace(
+                before
+        );
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore);
+    }
+
+    @Test
+    void shouldAllowBulkCredentialRevocationWhenPublicCancellationCommitsFirst()
+            throws Exception {
+
+        setBookingStatus("CONFIRMED");
+
+        String tokenA = issueValidToken(booking);
+        String tokenB = issueValidToken(booking);
+
+        PublicBookingAccessToken credentialA =
+                persistedCancellationCredential(tokenA);
+
+        PublicBookingAccessToken credentialB =
+                persistedCancellationCredential(tokenB);
+
+        Booking before =
+                persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        int credentialsBefore =
+                countUnrevokedCancellationCredentials();
+
+        String reason =
+                "Cancelamento antes da revogacao coletiva";
+
+        Instant lowerBound = databaseNow();
+
+        Instant revokedAt =
+                executeOrderedCredentialCancellationRace(
+                        () -> {
+
+                            executePublicCancellationInsideCredentialRace(
+                                    tokenA,
+                                    reason
+                            );
+
+                            assertConcurrentCancellationIntegrity(
+                                    before,
+                                    historyBefore,
+                                    BookingActorType.PUBLIC_CUSTOMER,
+                                    null,
+                                    before.customerId(),
+                                    reason,
+                                    lowerBound,
+                                    databaseNow()
+                            );
+
+                            assertThat(
+                                    persistedCancellationCredential(tokenA)
+                            ).isEqualTo(credentialA);
+
+                            assertThat(
+                                    persistedCancellationCredential(tokenB)
+                            ).isEqualTo(credentialB);
+                        },
+                        false,
+                        () -> revokeAllCredentialsInIndependentTransaction(
+                                credentialsBefore
+                        )
+                );
+
+        BookingStatusHistory cancellation =
+                assertConcurrentCancellationIntegrity(
+                        before,
+                        historyBefore,
+                        BookingActorType.PUBLIC_CUSTOMER,
+                        null,
+                        before.customerId(),
+                        reason,
+                        lowerBound,
+                        databaseNow()
+                );
+
+        assertCancellationCredentialRevoked(
+                credentialA,
+                tokenA,
+                revokedAt
+        );
+
+        assertCancellationCredentialRevoked(
+                credentialB,
+                tokenB,
+                revokedAt
+        );
+
+        assertThat(countUnrevokedCancellationCredentials())
+                .isZero();
+
+        assertScheduleReleasedAfterConcurrentCancellation(
+                before
+        );
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 1);
+
+        cancel(
+                booking,
+                tokenA,
+                "Nova tentativa com credencial A"
+        ).andExpect(status().isUnauthorized());
+
+        cancel(
+                booking,
+                tokenB,
+                "Nova tentativa com credencial B"
+        ).andExpect(status().isUnauthorized());
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 1);
+
+        assertThat(cancellationHistory(booking))
+                .containsExactly(cancellation);
+    }
+
+    @Test
+    void shouldAllowPublicCancellationWhenBulkCredentialRevocationRollsBack()
+            throws Exception {
+
+        setBookingStatus("CONFIRMED");
+
+        String tokenA = issueValidToken(booking);
+        String tokenB = issueValidToken(booking);
+
+        PublicBookingAccessToken credentialA =
+                persistedCancellationCredential(tokenA);
+
+        PublicBookingAccessToken credentialB =
+                persistedCancellationCredential(tokenB);
+
+        Booking before =
+                persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        int credentialsBefore =
+                countUnrevokedCancellationCredentials();
+
+        String reason =
+                "Cancelamento apos rollback da revogacao coletiva";
+
+        Instant lowerBound = databaseNow();
+
+        ResultActions result =
+                executeOrderedCredentialCancellationRace(
+                        () -> {
+
+                            Instant revokedAt =
+                                    revokeAllCancellationCredentials(
+                                            credentialsBefore
+                                    );
+
+                            assertCancellationCredentialRevoked(
+                                    credentialA,
+                                    tokenA,
+                                    revokedAt
+                            );
+
+                            assertCancellationCredentialRevoked(
+                                    credentialB,
+                                    tokenB,
+                                    revokedAt
+                            );
+
+                            assertThat(
+                                    countUnrevokedCancellationCredentials()
+                            ).isZero();
+
+                            assertTemporalStateUnchanged(
+                                    before,
+                                    historyBefore
+                            );
+                        },
+                        true,
+                        () -> cancel(
+                                booking,
+                                tokenA,
+                                reason
+                        )
+                );
+
+        assertCancelledResponse(
+                result,
+                booking
+        );
+
+        assertThat(
+                persistedCancellationCredential(tokenA)
+        ).isEqualTo(credentialA);
+
+        assertThat(
+                persistedCancellationCredential(tokenB)
+        ).isEqualTo(credentialB);
+
+        assertThat(countUnrevokedCancellationCredentials())
+                .isEqualTo(credentialsBefore);
+
+        BookingStatusHistory cancellation =
+                assertConcurrentCancellationIntegrity(
+                        before,
+                        historyBefore,
+                        BookingActorType.PUBLIC_CUSTOMER,
+                        null,
+                        before.customerId(),
+                        reason,
+                        lowerBound,
+                        databaseNow()
+                );
+
+        assertScheduleReleasedAfterConcurrentCancellation(
+                before
+        );
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 1);
+
+        // A segunda credencial tambem deve permanecer valida.
+        // O cancelamento repetido deve ser idempotente.
+
+        Booking cancelled =
+                persistedBooking(booking);
+
+        ResultActions repeated =
+                cancel(
+                        booking,
+                        tokenB,
+                        "Cancelamento repetido com segunda credencial"
+                );
+
+        assertCancelledResponse(
+                repeated,
+                booking
+        );
+
+        assertThat(persistedBooking(booking))
+                .isEqualTo(cancelled);
+
+        assertThat(cancellationHistory(booking))
+                .containsExactly(cancellation);
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 2);
+    }
+
+    @Test
+    void shouldAllowBulkCredentialRevocationWhenPublicCancellationRollsBack()
+            throws Exception {
+
+        setBookingStatus("CONFIRMED");
+
+        String tokenA = issueValidToken(booking);
+        String tokenB = issueValidToken(booking);
+
+        PublicBookingAccessToken credentialA =
+                persistedCancellationCredential(tokenA);
+
+        PublicBookingAccessToken credentialB =
+                persistedCancellationCredential(tokenB);
+
+        Booking before =
+                persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        int credentialsBefore =
+                countUnrevokedCancellationCredentials();
+
+        String reason =
+                "Rollback do cancelamento antes da revogacao coletiva";
+
+        Instant lowerBound = databaseNow();
+
+        Instant revokedAt =
+                executeOrderedCredentialCancellationRace(
+                        () -> {
+
+                            executePublicCancellationInsideCredentialRace(
+                                    tokenA,
+                                    reason
+                            );
+
+                            assertConcurrentCancellationIntegrity(
+                                    before,
+                                    historyBefore,
+                                    BookingActorType.PUBLIC_CUSTOMER,
+                                    null,
+                                    before.customerId(),
+                                    reason,
+                                    lowerBound,
+                                    databaseNow()
+                            );
+
+                            assertScheduleReleasedAfterConcurrentCancellation(
+                                    before
+                            );
+                        },
+                        true,
+                        () -> revokeAllCredentialsInIndependentTransaction(
+                                credentialsBefore
+                        )
+                );
+
+        assertTemporalStateUnchanged(
+                before,
+                historyBefore
+        );
+
+        assertPhysicalOccupancyPreservedAfterCredentialRace(
+                before
+        );
+
+        assertCancellationCredentialRevoked(
+                credentialA,
+                tokenA,
+                revokedAt
+        );
+
+        assertCancellationCredentialRevoked(
+                credentialB,
+                tokenB,
+                revokedAt
+        );
+
+        assertThat(countUnrevokedCancellationCredentials())
+                .isZero();
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 1);
+
+        cancel(
+                booking,
+                tokenA,
+                "Tentativa com credencial A revogada"
+        ).andExpect(status().isUnauthorized());
+
+        cancel(
+                booking,
+                tokenB,
+                "Tentativa com credencial B revogada"
+        ).andExpect(status().isUnauthorized());
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 1);
+
+        assertTemporalStateUnchanged(
+                before,
+                historyBefore
+        );
+    }
+
+    @Test
+    void shouldAllowCancellationWithAnotherCredentialWhileRevocationIsUncommitted()
+            throws Exception {
+
+        assertIndependentCredentialRevocationAndCancellation(false);
+    }
+
+    @Test
+    void shouldPreserveCancellationWithAnotherCredentialWhenRevocationRollsBack()
+            throws Exception {
+
+        assertIndependentCredentialRevocationAndCancellation(true);
+    }
+
+    @Test
+    void shouldAllowCancellationOfAnotherBookingWhileBulkRevocationIsUncommitted()
+            throws Exception {
+
+        Fixture alternative = new Fixture(
+                fixture.tenantId(),
+                fixture.slug(),
+                fixture.serviceId(),
+                fixture.professionalId(),
+                fixture.start().plusSeconds(7200)
+        );
+
+        PublicBookingFixture anotherBooking =
+                createPublicBooking(alternative);
+
+        assertThat(anotherBooking.tenantId())
+                .isEqualTo(booking.tenantId());
+
+        assertThat(anotherBooking.bookingId())
+                .isNotEqualTo(booking.bookingId());
+
+        assertIndependentBulkRevocationAndCancellation(
+                anotherBooking
+        );
+    }
+
+    @Test
+    void shouldAllowCancellationInAnotherTenantWhileBulkRevocationIsUncommitted()
+            throws Exception {
+
+        PublicBookingFixture anotherBooking =
+                createPublicBooking();
+
+        assertThat(anotherBooking.tenantId())
+                .isNotEqualTo(booking.tenantId());
+
+        assertThat(anotherBooking.bookingId())
+                .isNotEqualTo(booking.bookingId());
+
+        assertIndependentBulkRevocationAndCancellation(
+                anotherBooking
+        );
+    }
+
+    @Test
+    void shouldPreserveCancellationCredentialWhenRevocationUsesWrongTenant()
+            throws Exception {
+
+        PublicBookingFixture anotherBooking =
+                createPublicBooking();
+
+        assertThat(anotherBooking.tenantId())
+                .isNotEqualTo(booking.tenantId());
+
+        assertCancellationAfterOutOfScopeRevocation(
+                anotherBooking,
+                anotherBooking.tenantId(),
+                booking.bookingId()
+        );
+    }
+
+    @Test
+    void shouldPreserveCancellationCredentialWhenRevocationUsesWrongBooking()
+            throws Exception {
+
+        Fixture alternative = new Fixture(
+                fixture.tenantId(),
+                fixture.slug(),
+                fixture.serviceId(),
+                fixture.professionalId(),
+                fixture.start().plusSeconds(7200)
+        );
+
+        PublicBookingFixture anotherBooking =
+                createPublicBooking(alternative);
+
+        assertThat(anotherBooking.tenantId())
+                .isEqualTo(booking.tenantId());
+
+        assertThat(anotherBooking.bookingId())
+                .isNotEqualTo(booking.bookingId());
+
+        assertCancellationAfterOutOfScopeRevocation(
+                anotherBooking,
+                booking.tenantId(),
+                anotherBooking.bookingId()
+        );
+    }
+
     // =========================================================
     // HELPERS HTTP
     // =========================================================
@@ -4532,13 +5449,36 @@ class PublicBookingCancellationControllerIntegrationTest extends PublicBookingIn
             Instant upperBound
     ) {
 
+        return assertConcurrentCancellationIntegrity(
+                booking,
+                before,
+                historyBefore,
+                expectedActorType,
+                expectedUserId,
+                expectedCustomerId,
+                expectedReason,
+                lowerBound,
+                upperBound
+        );
+    }
+
+    private BookingStatusHistory assertConcurrentCancellationIntegrity(
+            PublicBookingFixture target,
+            Booking before,
+            List<BookingStatusHistory> historyBefore,
+            BookingActorType expectedActorType,
+            UUID expectedUserId,
+            UUID expectedCustomerId,
+            String expectedReason,
+            Instant lowerBound,
+            Instant upperBound
+    ) {
+
         Booking after =
-                persistedBooking(booking);
+                persistedBooking(target);
 
         assertThat(after.status())
                 .isEqualTo(BookingStatus.CANCELLED);
-
-        // Somente status e updatedAt podem ser alterados.
 
         assertThat(after)
                 .usingRecursiveComparison()
@@ -4564,14 +5504,14 @@ class PublicBookingCancellationControllerIntegrationTest extends PublicBookingIn
                 .isEqualTo(before.scheduleRevision());
 
         List<BookingStatusHistory> historyAfter =
-                persistedHistory(booking);
+                persistedHistory(target);
 
         assertThat(historyAfter)
                 .hasSize(historyBefore.size() + 1)
                 .containsAll(historyBefore);
 
         List<BookingStatusHistory> cancellations =
-                cancellationHistory(booking);
+                cancellationHistory(target);
 
         assertThat(cancellations)
                 .hasSize(1);
@@ -5201,13 +6141,13 @@ class PublicBookingCancellationControllerIntegrationTest extends PublicBookingIn
 
         int updated = jdbc.update(
                 """
-                UPDATE appointments
-                SET status = 'PENDING_CONFIRMATION',
-                    expires_at = ?,
-                    updated_at = clock_timestamp()
-                WHERE tenant_id = ?
-                  AND id = ?
-                """,
+                        UPDATE appointments
+                        SET status = 'PENDING_CONFIRMATION',
+                            expires_at = ?,
+                            updated_at = clock_timestamp()
+                        WHERE tenant_id = ?
+                          AND id = ?
+                        """,
                 Timestamp.from(
                         databaseNow()
                                 .minusSeconds(1)
@@ -5639,14 +6579,14 @@ class PublicBookingCancellationControllerIntegrationTest extends PublicBookingIn
 
                                             jdbc.execute(
                                                     """
-                                                    SET LOCAL lock_timeout = '3s'
-                                                    """
+                                                            SET LOCAL lock_timeout = '3s'
+                                                            """
                                             );
 
                                             jdbc.execute(
                                                     """
-                                                    SET LOCAL statement_timeout = '8s'
-                                                    """
+                                                            SET LOCAL statement_timeout = '8s'
+                                                            """
                                             );
 
                                             return expirePendingBookingsUseCase
@@ -5766,5 +6706,1267 @@ class PublicBookingCancellationControllerIntegrationTest extends PublicBookingIn
                 throw exception;
             }
         }
+    }
+
+    private <T> T executeOrderedCredentialCancellationRace(
+            Runnable firstMutation,
+            boolean rollbackFirstMutation,
+            Callable<T> concurrentMutation
+    ) throws Exception {
+
+        CompletableFuture<Integer> firstMutationExecuted =
+                new CompletableFuture<>();
+
+        CountDownLatch releaseFirstTransaction =
+                new CountDownLatch(1);
+
+        TransactionTemplate firstTransaction =
+                new TransactionTemplate(transactionManager);
+
+        firstTransaction.setTimeout(45);
+
+        ExecutorService executor =
+                Executors.newFixedThreadPool(2);
+
+        Future<?> firstOperation = null;
+
+        Future<T> secondOperation = null;
+
+        try {
+
+            // =============================================
+            // TRANSACAO A
+            // =============================================
+
+            firstOperation = executor.submit(() -> {
+
+                try {
+
+                    firstTransaction.executeWithoutResult(
+                            transaction -> {
+
+                                int pid =
+                                        PostgresConcurrencyTestSupport
+                                                .currentBackendPid(jdbc);
+
+                                firstMutation.run();
+
+                                firstMutationExecuted.complete(pid);
+
+                                PostgresConcurrencyTestSupport.awaitLatch(
+                                        releaseFirstTransaction,
+                                        LOCK_RELEASE_TIMEOUT
+                                );
+
+                                if (rollbackFirstMutation) {
+
+                                    transaction.setRollbackOnly();
+                                }
+                            }
+                    );
+
+                } catch (RuntimeException | Error exception) {
+
+                    firstMutationExecuted.completeExceptionally(
+                            exception
+                    );
+
+                    throw exception;
+                }
+            });
+
+            int blockingPid =
+                    firstMutationExecuted.get(
+                            LOCK_OBSERVATION_TIMEOUT.toSeconds(),
+                            TimeUnit.SECONDS
+                    );
+
+            assertThat(blockingPid)
+                    .isPositive();
+
+            assertThat(firstOperation.isDone())
+                    .isFalse();
+
+            // =============================================
+            // TRANSACAO B
+            // =============================================
+
+            secondOperation =
+                    executor.submit(concurrentMutation);
+
+            PostgresConcurrencyTestSupport.awaitBlockedSessions(
+                    jdbc,
+                    blockingPid,
+                    1,
+                    LOCK_OBSERVATION_TIMEOUT
+            );
+
+            assertThat(firstOperation.isDone())
+                    .as("A primeira transacao deve permanecer aberta")
+                    .isFalse();
+
+            assertThat(secondOperation.isDone())
+                    .as("A segunda operacao deve aguardar o bloqueio")
+                    .isFalse();
+
+            assertThat(
+                    PostgresConcurrencyTestSupport
+                            .blockedSessionCount(
+                                    jdbc,
+                                    blockingPid
+                            )
+            ).isGreaterThanOrEqualTo(1);
+
+            // =============================================
+            // LIBERACAO CONTROLADA
+            // =============================================
+
+            releaseFirstTransaction.countDown();
+
+            firstOperation.get(
+                    CONCURRENT_RESULT_TIMEOUT.toSeconds(),
+                    TimeUnit.SECONDS
+            );
+
+            return secondOperation.get(
+                    CONCURRENT_RESULT_TIMEOUT.toSeconds(),
+                    TimeUnit.SECONDS
+            );
+
+        } finally {
+
+            releaseFirstTransaction.countDown();
+
+            executor.shutdown();
+
+            try {
+
+                if (!executor.awaitTermination(
+                        CONCURRENT_RESULT_TIMEOUT.toSeconds(),
+                        TimeUnit.SECONDS
+                )) {
+
+                    if (firstOperation != null) {
+
+                        firstOperation.cancel(true);
+                    }
+
+                    if (secondOperation != null) {
+
+                        secondOperation.cancel(true);
+                    }
+
+                    executor.shutdownNow();
+
+                    if (!executor.awaitTermination(
+                            10,
+                            TimeUnit.SECONDS
+                    )) {
+
+                        throw new AssertionError(
+                                "As operacoes concorrentes nao finalizaram."
+                        );
+                    }
+                }
+
+            } catch (InterruptedException exception) {
+
+                executor.shutdownNow();
+
+                Thread.currentThread().interrupt();
+
+                throw exception;
+            }
+        }
+    }
+
+    private PublicBookingAccessToken persistedCancellationCredential(
+            String rawToken
+    ) {
+
+        return persistedCancellationCredential(
+                booking,
+                rawToken
+        );
+    }
+
+    private PublicBookingAccessToken persistedCancellationCredential(
+            PublicBookingFixture target,
+            String rawToken
+    ) {
+
+        PublicBookingAccessToken credential =
+                transactions.execute(
+                        transaction -> tokens.find(
+                                target.tenantId(),
+                                target.bookingId(),
+                                crypto.hashToken(rawToken)
+                        ).orElseThrow()
+                );
+
+        assertThat(credential)
+                .isNotNull();
+
+        return credential;
+    }
+
+    private Instant revokeCancellationCredential(
+            PublicBookingAccessToken credential
+    ) {
+
+        PublicBookingAccessToken lockedCredential =
+                tokens.findForUpdate(
+                        credential.tenantId(),
+                        credential.bookingId(),
+                        credential.tokenHash()
+                ).orElseThrow();
+
+        assertThat(lockedCredential.id())
+                .isEqualTo(credential.id());
+
+        assertThat(lockedCredential.revokedAt())
+                .isNull();
+
+        Instant revokedAt =
+                databaseNow();
+
+        assertThat(
+                lockedCredential.isActiveAt(revokedAt)
+        ).isTrue();
+
+        boolean revoked =
+                tokens.revoke(
+                        lockedCredential.tenantId(),
+                        lockedCredential.bookingId(),
+                        lockedCredential.id(),
+                        revokedAt
+                );
+
+        assertThat(revoked)
+                .isTrue();
+
+        PublicBookingAccessToken persisted =
+                tokens.find(
+                        credential.tenantId(),
+                        credential.bookingId(),
+                        credential.tokenHash()
+                ).orElseThrow();
+
+        assertThat(persisted.revokedAt())
+                .isEqualTo(revokedAt);
+
+        return revokedAt;
+    }
+
+    private Instant revokeCredentialInIndependentTransaction(
+            PublicBookingAccessToken credential
+    ) {
+
+        TransactionTemplate transaction =
+                new TransactionTemplate(transactionManager);
+
+        transaction.setTimeout(35);
+
+        Instant revokedAt =
+                transaction.execute(
+                        status -> revokeCancellationCredential(
+                                credential
+                        )
+                );
+
+        assertThat(revokedAt)
+                .isNotNull();
+
+        return revokedAt;
+    }
+
+    private void executePublicCancellationInsideCredentialRace(
+            String rawToken,
+            String reason
+    ) {
+
+        CancelPublicBookingUseCase.Result result =
+                cancelPublicBookingUseCase.execute(
+                        booking.slug(),
+                        booking.bookingId(),
+                        rawToken,
+                        reason
+                );
+
+        assertThat(result.bookingId())
+                .isEqualTo(booking.bookingId());
+
+        assertThat(result.status())
+                .isEqualTo(BookingStatus.CANCELLED);
+
+        assertThat(
+                persistedBooking(booking).status()
+        ).isEqualTo(BookingStatus.CANCELLED);
+    }
+
+    private void assertCancellationCredentialRevoked(
+            PublicBookingAccessToken before,
+            String rawToken,
+            Instant expectedRevokedAt
+    ) {
+
+        assertThat(expectedRevokedAt)
+                .isNotNull();
+
+        PublicBookingAccessToken after =
+                persistedCancellationCredential(rawToken);
+
+        assertThat(after)
+                .usingRecursiveComparison()
+                .ignoringFields("revokedAt")
+                .isEqualTo(before);
+
+        assertThat(after.revokedAt())
+                .isEqualTo(expectedRevokedAt);
+
+        assertThat(after.revokedAt())
+                .isAfterOrEqualTo(after.createdAt());
+
+        assertThat(after.revokedAt())
+                .isBeforeOrEqualTo(databaseNow());
+
+        assertThat(after.revokedAt().getNano() % 1000)
+                .isZero();
+
+        assertThat(
+                after.isActiveAt(databaseNow())
+        ).isFalse();
+    }
+
+    private void assertPhysicalOccupancyPreservedAfterCredentialRace(
+            Booking before
+    ) {
+
+        Integer occupiedCount =
+                jdbc.queryForObject(
+                        """
+                                SELECT COUNT(*)
+                                FROM appointments
+                                WHERE tenant_id = ?
+                                  AND professional_id = ?
+                                  AND occupied_start_at < ?
+                                  AND occupied_end_at > ?
+                                  AND status IN (
+                                      'PENDING_CONFIRMATION',
+                                      'CONFIRMED',
+                                      'COMPLETED'
+                                  )
+                                """,
+                        Integer.class,
+                        before.tenantId(),
+                        before.professionalId(),
+                        Timestamp.from(before.occupiedEnd()),
+                        Timestamp.from(before.occupiedStart())
+                );
+
+        assertThat(occupiedCount)
+                .as("A ocupacao fisica original deve ser preservada")
+                .isEqualTo(1);
+
+        assertThat(
+                persistedBooking(booking)
+        ).isEqualTo(before);
+    }
+
+    private int countUnrevokedCancellationCredentials() {
+
+        Integer count =
+                jdbc.queryForObject(
+                        """
+                                SELECT COUNT(*)
+                                FROM public_booking_access_tokens
+                                WHERE tenant_id = ?
+                                  AND booking_id = ?
+                                  AND revoked_at IS NULL
+                                """,
+                        Integer.class,
+                        booking.tenantId(),
+                        booking.bookingId()
+                );
+
+        assertThat(count)
+                .isNotNull();
+
+        return count;
+    }
+
+    private Instant revokeAllCancellationCredentials(
+            int expectedCredentials
+    ) {
+
+        assertThat(expectedCredentials)
+                .isGreaterThanOrEqualTo(2);
+
+        Instant revokedAt =
+                databaseNow();
+
+        int revoked =
+                tokens.revokeAll(
+                        booking.tenantId(),
+                        booking.bookingId(),
+                        revokedAt
+                );
+
+        assertThat(revoked)
+                .as("Todas as credenciais nao revogadas devem ser alteradas")
+                .isEqualTo(expectedCredentials);
+
+        assertThat(countUnrevokedCancellationCredentials())
+                .isZero();
+
+        Integer matchingTimestamp =
+                jdbc.queryForObject(
+                        """
+                                SELECT COUNT(*)
+                                FROM public_booking_access_tokens
+                                WHERE tenant_id = ?
+                                  AND booking_id = ?
+                                  AND revoked_at = ?
+                                """,
+                        Integer.class,
+                        booking.tenantId(),
+                        booking.bookingId(),
+                        Timestamp.from(revokedAt)
+                );
+
+        assertThat(matchingTimestamp)
+                .isEqualTo(expectedCredentials);
+
+        // A repeticao da revogacao coletiva nao deve
+        // sobrescrever os timestamps anteriores.
+
+        int repeated =
+                tokens.revokeAll(
+                        booking.tenantId(),
+                        booking.bookingId(),
+                        revokedAt.plusSeconds(1)
+                );
+
+        assertThat(repeated)
+                .isZero();
+
+        Integer preservedTimestamp =
+                jdbc.queryForObject(
+                        """
+                                SELECT COUNT(*)
+                                FROM public_booking_access_tokens
+                                WHERE tenant_id = ?
+                                  AND booking_id = ?
+                                  AND revoked_at = ?
+                                """,
+                        Integer.class,
+                        booking.tenantId(),
+                        booking.bookingId(),
+                        Timestamp.from(revokedAt)
+                );
+
+        assertThat(preservedTimestamp)
+                .isEqualTo(expectedCredentials);
+
+        return revokedAt;
+    }
+
+    private Instant revokeAllCredentialsInIndependentTransaction(
+            int expectedCredentials
+    ) {
+
+        TransactionTemplate transaction =
+                new TransactionTemplate(transactionManager);
+
+        transaction.setTimeout(35);
+
+        Instant revokedAt =
+                transaction.execute(
+                        status -> revokeAllCancellationCredentials(
+                                expectedCredentials
+                        )
+                );
+
+        assertThat(revokedAt)
+                .isNotNull();
+
+        return revokedAt;
+    }
+
+    private void assertIndependentCredentialRevocationAndCancellation(
+            boolean rollbackRevocation
+    ) throws Exception {
+
+        setBookingStatus("CONFIRMED");
+
+        String tokenA = issueValidToken(booking);
+        String tokenB = issueValidToken(booking);
+
+        PublicBookingAccessToken credentialA =
+                persistedCancellationCredential(tokenA);
+
+        PublicBookingAccessToken credentialB =
+                persistedCancellationCredential(tokenB);
+
+        assertThat(credentialA.id())
+                .isNotEqualTo(credentialB.id());
+
+        Booking before =
+                persistedBooking(booking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        int credentialsBefore =
+                countUnrevokedCancellationCredentials();
+
+        AtomicReference<Instant> revokedAt =
+                new AtomicReference<>();
+
+        String reason =
+                "Cancelamento com credencial independente";
+
+        Instant lowerBound =
+                databaseNow();
+
+        ResultActions result =
+                executeIndependentCredentialCancellationRace(
+                        () -> {
+
+                            revokedAt.set(
+                                    revokeCancellationCredential(
+                                            credentialA
+                                    )
+                            );
+
+                            assertCancellationCredentialRevoked(
+                                    credentialA,
+                                    tokenA,
+                                    revokedAt.get()
+                            );
+
+                            assertThat(
+                                    persistedCancellationCredential(tokenB)
+                            ).isEqualTo(credentialB);
+                        },
+                        rollbackRevocation,
+                        () -> {
+
+                            ResultActions response =
+                                    cancel(
+                                            booking,
+                                            tokenB,
+                                            reason
+                                    );
+
+                            assertCancelledResponse(
+                                    response,
+                                    booking
+                            );
+
+                            assertConcurrentCancellationIntegrity(
+                                    before,
+                                    historyBefore,
+                                    BookingActorType.PUBLIC_CUSTOMER,
+                                    null,
+                                    before.customerId(),
+                                    reason,
+                                    lowerBound,
+                                    databaseNow()
+                            );
+
+                            assertScheduleReleasedAfterConcurrentCancellation(
+                                    before
+                            );
+
+                            return response;
+                        }
+                );
+
+        assertCancelledResponse(
+                result,
+                booking
+        );
+
+        BookingStatusHistory cancellation =
+                assertConcurrentCancellationIntegrity(
+                        before,
+                        historyBefore,
+                        BookingActorType.PUBLIC_CUSTOMER,
+                        null,
+                        before.customerId(),
+                        reason,
+                        lowerBound,
+                        databaseNow()
+                );
+
+        assertThat(
+                persistedCancellationCredential(tokenB)
+        ).isEqualTo(credentialB);
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 1);
+
+        assertScheduleReleasedAfterConcurrentCancellation(
+                before
+        );
+
+        if (rollbackRevocation) {
+
+            assertThat(
+                    persistedCancellationCredential(tokenA)
+            ).isEqualTo(credentialA);
+
+            assertThat(countUnrevokedCancellationCredentials())
+                    .isEqualTo(credentialsBefore);
+
+            Booking cancelled =
+                    persistedBooking(booking);
+
+            assertCancelledResponse(
+                    cancel(
+                            booking,
+                            tokenA,
+                            "Cancelamento idempotente apos rollback"
+                    ),
+                    booking
+            );
+
+            assertThat(persistedBooking(booking))
+                    .isEqualTo(cancelled);
+
+            assertThat(cancellationQuotaConsumption())
+                    .isEqualTo(quotaBefore + 2);
+
+        } else {
+
+            assertCancellationCredentialRevoked(
+                    credentialA,
+                    tokenA,
+                    revokedAt.get()
+            );
+
+            assertThat(countUnrevokedCancellationCredentials())
+                    .isEqualTo(credentialsBefore - 1);
+
+            cancel(
+                    booking,
+                    tokenA,
+                    "Tentativa com credencial revogada"
+            ).andExpect(status().isUnauthorized());
+
+            assertThat(cancellationQuotaConsumption())
+                    .isEqualTo(quotaBefore + 1);
+        }
+
+        assertThat(cancellationHistory(booking))
+                .containsExactly(cancellation);
+    }
+
+    private <T> T executeIndependentCredentialCancellationRace(
+            Runnable firstMutation,
+            boolean rollbackFirstMutation,
+            Callable<T> independentMutation
+    ) throws Exception {
+
+        CompletableFuture<Integer> firstMutationExecuted =
+                new CompletableFuture<>();
+
+        CountDownLatch releaseFirstTransaction =
+                new CountDownLatch(1);
+
+        TransactionTemplate firstTransaction =
+                new TransactionTemplate(transactionManager);
+
+        firstTransaction.setTimeout(45);
+
+        ExecutorService executor =
+                Executors.newFixedThreadPool(2);
+
+        Future<?> firstOperation = null;
+
+        Future<T> secondOperation = null;
+
+        try {
+
+            firstOperation = executor.submit(() -> {
+
+                try {
+
+                    firstTransaction.executeWithoutResult(
+                            transaction -> {
+
+                                int pid =
+                                        PostgresConcurrencyTestSupport
+                                                .currentBackendPid(jdbc);
+
+                                firstMutation.run();
+
+                                firstMutationExecuted.complete(pid);
+
+                                PostgresConcurrencyTestSupport.awaitLatch(
+                                        releaseFirstTransaction,
+                                        LOCK_RELEASE_TIMEOUT
+                                );
+
+                                if (rollbackFirstMutation) {
+
+                                    transaction.setRollbackOnly();
+                                }
+                            }
+                    );
+
+                } catch (RuntimeException | Error exception) {
+
+                    firstMutationExecuted.completeExceptionally(
+                            exception
+                    );
+
+                    throw exception;
+                }
+            });
+
+            int blockingPid =
+                    firstMutationExecuted.get(
+                            LOCK_OBSERVATION_TIMEOUT.toSeconds(),
+                            TimeUnit.SECONDS
+                    );
+
+            assertThat(blockingPid)
+                    .isPositive();
+
+            assertThat(firstOperation.isDone())
+                    .isFalse();
+
+            // A segunda operacao deve finalizar sem depender
+            // da liberacao da primeira transacao.
+
+            secondOperation =
+                    executor.submit(independentMutation);
+
+            T result;
+
+            try {
+
+                result = secondOperation.get(
+                        15,
+                        TimeUnit.SECONDS
+                );
+
+            } catch (TimeoutException exception) {
+
+                int blockedSessions =
+                        PostgresConcurrencyTestSupport
+                                .blockedSessionCount(
+                                        jdbc,
+                                        blockingPid
+                                );
+
+                throw new AssertionError(
+                        "A operacao independente nao finalizou. "
+                                + "PID da primeira transacao: "
+                                + blockingPid
+                                + ". Sessoes bloqueadas: "
+                                + blockedSessions,
+                        exception
+                );
+            }
+
+            assertThat(secondOperation.isDone())
+                    .isTrue();
+
+            assertThat(firstOperation.isDone())
+                    .as("A primeira transacao deve continuar aberta")
+                    .isFalse();
+
+            assertThat(
+                    PostgresConcurrencyTestSupport
+                            .blockedSessionCount(
+                                    jdbc,
+                                    blockingPid
+                            )
+            ).isZero();
+
+            // Somente depois da conclusao da segunda
+            // operacao liberamos a primeira transacao.
+
+            releaseFirstTransaction.countDown();
+
+            firstOperation.get(
+                    CONCURRENT_RESULT_TIMEOUT.toSeconds(),
+                    TimeUnit.SECONDS
+            );
+
+            return result;
+
+        } finally {
+
+            releaseFirstTransaction.countDown();
+
+            executor.shutdown();
+
+            try {
+
+                if (!executor.awaitTermination(
+                        CONCURRENT_RESULT_TIMEOUT.toSeconds(),
+                        TimeUnit.SECONDS
+                )) {
+
+                    if (firstOperation != null) {
+
+                        firstOperation.cancel(true);
+                    }
+
+                    if (secondOperation != null) {
+
+                        secondOperation.cancel(true);
+                    }
+
+                    executor.shutdownNow();
+
+                    if (!executor.awaitTermination(
+                            10,
+                            TimeUnit.SECONDS
+                    )) {
+
+                        throw new AssertionError(
+                                "As operacoes independentes nao finalizaram."
+                        );
+                    }
+                }
+
+            } catch (InterruptedException exception) {
+
+                executor.shutdownNow();
+
+                Thread.currentThread().interrupt();
+
+                throw exception;
+            }
+        }
+    }
+
+    private void assertIndependentBulkRevocationAndCancellation(
+            PublicBookingFixture target
+    ) throws Exception {
+
+        setBookingStatus("CONFIRMED");
+
+        int updated = jdbc.update(
+                """
+                        UPDATE appointments
+                        SET status = 'CONFIRMED',
+                            updated_at = clock_timestamp()
+                        WHERE tenant_id = ?
+                          AND id = ?
+                        """,
+                target.tenantId(),
+                target.bookingId()
+        );
+
+        assertThat(updated)
+                .isEqualTo(1);
+
+        String tokenA = issueValidToken(booking);
+
+        String tokenB = issueValidToken(booking);
+
+        String targetToken = issueValidToken(target);
+
+        PublicBookingAccessToken credentialA =
+                persistedCancellationCredential(tokenA);
+
+        PublicBookingAccessToken credentialB =
+                persistedCancellationCredential(tokenB);
+
+        PublicBookingAccessToken targetCredential =
+                persistedCancellationCredential(
+                        target,
+                        targetToken
+                );
+
+        Booking sourceBefore =
+                persistedBooking(booking);
+
+        Booking targetBefore =
+                persistedBooking(target);
+
+        List<BookingStatusHistory> sourceHistoryBefore =
+                persistedHistory(booking);
+
+        List<BookingStatusHistory> targetHistoryBefore =
+                persistedHistory(target);
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        int credentialsBefore =
+                countUnrevokedCancellationCredentials();
+
+        AtomicReference<Instant> revokedAt =
+                new AtomicReference<>();
+
+        String reason =
+                "Cancelamento independente de revogacao coletiva";
+
+        Instant lowerBound =
+                databaseNow();
+
+        ResultActions result =
+                executeIndependentCredentialCancellationRace(
+                        () -> {
+
+                            revokedAt.set(
+                                    revokeAllCancellationCredentials(
+                                            credentialsBefore
+                                    )
+                            );
+
+                            assertCancellationCredentialRevoked(
+                                    credentialA,
+                                    tokenA,
+                                    revokedAt.get()
+                            );
+
+                            assertCancellationCredentialRevoked(
+                                    credentialB,
+                                    tokenB,
+                                    revokedAt.get()
+                            );
+
+                            assertThat(
+                                    persistedCancellationCredential(
+                                            target,
+                                            targetToken
+                                    )
+                            ).isEqualTo(targetCredential);
+                        },
+                        false,
+                        () -> {
+
+                            ResultActions response =
+                                    cancel(
+                                            target,
+                                            targetToken,
+                                            reason
+                                    );
+
+                            assertCancelledResponse(
+                                    response,
+                                    target
+                            );
+
+                            assertConcurrentCancellationIntegrity(
+                                    target,
+                                    targetBefore,
+                                    targetHistoryBefore,
+                                    BookingActorType.PUBLIC_CUSTOMER,
+                                    null,
+                                    targetBefore.customerId(),
+                                    reason,
+                                    lowerBound,
+                                    databaseNow()
+                            );
+
+                            assertScheduleReleasedAfterConcurrentCancellation(
+                                    targetBefore
+                            );
+
+                            // A revogacao coletiva ainda nao
+                            // foi confirmada pela primeira transacao.
+
+                            assertThat(
+                                    persistedCancellationCredential(tokenA)
+                            ).isEqualTo(credentialA);
+
+                            assertThat(
+                                    persistedCancellationCredential(tokenB)
+                            ).isEqualTo(credentialB);
+
+                            return response;
+                        }
+                );
+
+        assertCancelledResponse(
+                result,
+                target
+        );
+
+        assertCancellationCredentialRevoked(
+                credentialA,
+                tokenA,
+                revokedAt.get()
+        );
+
+        assertCancellationCredentialRevoked(
+                credentialB,
+                tokenB,
+                revokedAt.get()
+        );
+
+        assertThat(countUnrevokedCancellationCredentials())
+                .isZero();
+
+        assertThat(
+                persistedCancellationCredential(
+                        target,
+                        targetToken
+                )
+        ).isEqualTo(targetCredential);
+
+        // O agendamento que sofreu a revogacao
+        // nao pode ter sido alterado.
+
+        assertThat(persistedBooking(booking))
+                .isEqualTo(sourceBefore);
+
+        assertThat(persistedHistory(booking))
+                .containsExactlyElementsOf(sourceHistoryBefore);
+
+        assertThat(cancellationHistory(booking))
+                .isEmpty();
+
+        BookingStatusHistory cancellation =
+                assertConcurrentCancellationIntegrity(
+                        target,
+                        targetBefore,
+                        targetHistoryBefore,
+                        BookingActorType.PUBLIC_CUSTOMER,
+                        null,
+                        targetBefore.customerId(),
+                        reason,
+                        lowerBound,
+                        databaseNow()
+                );
+
+        assertScheduleReleasedAfterConcurrentCancellation(
+                targetBefore
+        );
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 1);
+
+        // Credenciais revogadas não podem cancelar
+        // o agendamento original.
+
+        cancel(
+                booking,
+                tokenA,
+                "Tentativa com credencial revogada"
+        ).andExpect(status().isUnauthorized());
+
+        cancel(
+                booking,
+                tokenB,
+                "Segunda tentativa com credencial revogada"
+        ).andExpect(status().isUnauthorized());
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 1);
+
+        assertThat(persistedBooking(booking))
+                .isEqualTo(sourceBefore);
+
+        assertThat(persistedHistory(booking))
+                .containsExactlyElementsOf(sourceHistoryBefore);
+
+        assertThat(cancellationHistory(target))
+                .containsExactly(cancellation);
+    }
+
+    private void assertCancellationAfterOutOfScopeRevocation(
+            PublicBookingFixture anotherBooking,
+            UUID requestedTenantId,
+            UUID requestedBookingId
+    ) throws Exception {
+
+        setBookingStatus("CONFIRMED");
+
+        String token = issueValidToken(booking);
+
+        String anotherToken =
+                issueValidToken(anotherBooking);
+
+        PublicBookingAccessToken credential =
+                persistedCancellationCredential(token);
+
+        PublicBookingAccessToken anotherCredential =
+                persistedCancellationCredential(
+                        anotherBooking,
+                        anotherToken
+                );
+
+        Booking before =
+                persistedBooking(booking);
+
+        Booking anotherBefore =
+                persistedBooking(anotherBooking);
+
+        List<BookingStatusHistory> historyBefore =
+                persistedHistory(booking);
+
+        List<BookingStatusHistory> anotherHistoryBefore =
+                persistedHistory(anotherBooking);
+
+        int quotaBefore =
+                cancellationQuotaConsumption();
+
+        int credentialsBefore =
+                countUnrevokedCancellationCredentials();
+
+        assertThat(
+                requestedTenantId.equals(credential.tenantId())
+                        && requestedBookingId.equals(
+                        credential.bookingId()
+                )
+        ).isFalse();
+
+        transactions.executeWithoutResult(transaction -> {
+
+            Instant revokedAt =
+                    databaseNow();
+
+            boolean revoked = tokens.revoke(
+                    requestedTenantId,
+                    requestedBookingId,
+                    credential.id(),
+                    revokedAt
+            );
+
+            assertThat(revoked)
+                    .as("A revogação individual fora do escopo deve falhar")
+                    .isFalse();
+
+            assertThat(
+                    persistedCancellationCredential(token)
+            ).isEqualTo(credential);
+
+            assertThat(
+                    persistedCancellationCredential(
+                            anotherBooking,
+                            anotherToken
+                    )
+            ).isEqualTo(anotherCredential);
+
+            // Uma combinação tenant/agendamento inexistente
+            // não deve revogar nenhuma credencial.
+
+            int affected = tokens.revokeAll(
+                    requestedTenantId,
+                    UUID.randomUUID(),
+                    revokedAt
+            );
+
+            assertThat(affected)
+                    .isZero();
+
+            // Se o tenant estiver incorreto para o
+            // agendamento original, a revogação coletiva
+            // também deve afetar zero registers.
+
+            if (!requestedTenantId.equals(booking.tenantId())) {
+
+                int wrongTenantAffected = tokens.revokeAll(
+                        requestedTenantId,
+                        booking.bookingId(),
+                        revokedAt
+                );
+
+                assertThat(wrongTenantAffected)
+                        .isZero();
+            }
+        });
+
+        assertThat(
+                persistedCancellationCredential(token)
+        ).isEqualTo(credential);
+
+        assertThat(
+                persistedCancellationCredential(
+                        anotherBooking,
+                        anotherToken
+                )
+        ).isEqualTo(anotherCredential);
+
+        assertThat(countUnrevokedCancellationCredentials())
+                .isEqualTo(credentialsBefore);
+
+        assertThat(persistedBooking(booking))
+                .isEqualTo(before);
+
+        assertThat(persistedHistory(booking))
+                .containsExactlyElementsOf(historyBefore);
+
+        assertThat(persistedBooking(anotherBooking))
+                .isEqualTo(anotherBefore);
+
+        assertThat(persistedHistory(anotherBooking))
+                .containsExactlyElementsOf(anotherHistoryBefore);
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore);
+
+        // A credencial original continua valida
+        // após as tentativas de revogação incorretas.
+
+        Instant lowerBound =
+                databaseNow();
+
+        String reason =
+                "Cancelamento apos revogação fora do escopo";
+
+        assertCancelledResponse(
+                cancel(
+                        booking,
+                        token,
+                        reason
+                ),
+                booking
+        );
+
+        BookingStatusHistory cancellation =
+                assertConcurrentCancellationIntegrity(
+                        before,
+                        historyBefore,
+                        BookingActorType.PUBLIC_CUSTOMER,
+                        null,
+                        before.customerId(),
+                        reason,
+                        lowerBound,
+                        databaseNow()
+                );
+
+        assertScheduleReleasedAfterConcurrentCancellation(
+                before
+        );
+
+        assertThat(cancellationQuotaConsumption())
+                .isEqualTo(quotaBefore + 1);
+
+        assertThat(cancellationHistory(booking))
+                .containsExactly(cancellation);
+
+        // O segundo agendamento permanece integralmente
+        // preservado, inclusive a sua credencial.
+
+        assertThat(persistedBooking(anotherBooking))
+                .isEqualTo(anotherBefore);
+
+        assertThat(persistedHistory(anotherBooking))
+                .containsExactlyElementsOf(anotherHistoryBefore);
+
+        assertThat(
+                persistedCancellationCredential(
+                        anotherBooking,
+                        anotherToken
+                )
+        ).isEqualTo(anotherCredential);
+
+        assertThat(
+                persistedCancellationCredential(token)
+        ).isEqualTo(credential);
     }
 }
