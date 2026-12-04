@@ -6,6 +6,7 @@ import com.spaflow.availability.domain.model.AvailableSlot;
 import com.spaflow.booking.application.port.out.BookingPolicyRepositoryPort;
 import com.spaflow.booking.application.port.out.BookingRepositoryPort;
 import com.spaflow.booking.application.port.out.BookingRescheduleHistoryRepositoryPort;
+import com.spaflow.booking.domain.exception.BookingConflictException;
 import com.spaflow.booking.domain.exception.BookingNotFoundException;
 import com.spaflow.booking.domain.model.Booking;
 import com.spaflow.booking.domain.model.BookingPolicy;
@@ -126,6 +127,19 @@ public class FindPublicBookingRescheduleAvailabilityUseCase {
                 now,
                 rescheduleCount
         );
+
+        // 7.1. Validar a elegibilidade operacional.
+        if (!bookings.isOperationallyEligible(
+                tenantId,
+                booking.professionalId(),
+                booking.serviceId()
+        )) {
+
+            throw new BookingConflictException(
+                    "O serviço ou profissional não está "
+                            + "disponível para reagendamento."
+            );
+        }
 
         // 8. Resolver o fuso utilizado pelo motor de agenda.
         ZoneId zone = timezonePort.timezone(tenantId);

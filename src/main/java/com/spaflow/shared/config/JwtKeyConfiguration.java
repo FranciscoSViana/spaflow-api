@@ -5,6 +5,7 @@ import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import com.nimbusds.jose.proc.SecurityContext;
+import com.spaflow.shared.security.SpaFlowJwtClaimsValidator;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -45,6 +46,7 @@ public class JwtKeyConfiguration {
         );
     }
 
+
     @Bean
     JwtDecoder jwtDecoder(JwtProperties properties) {
 
@@ -61,7 +63,12 @@ public class JwtKeyConfiguration {
                 );
 
         OAuth2TokenValidator<Jwt> audienceValidator = jwt -> {
-            if (jwt.getAudience().contains(properties.audience())) {
+
+            var audience = jwt.getAudience();
+
+            if (audience != null
+                    && audience.contains(properties.audience())) {
+
                 return OAuth2TokenValidatorResult.success();
             }
 
@@ -74,15 +81,20 @@ public class JwtKeyConfiguration {
             );
         };
 
+        OAuth2TokenValidator<Jwt> claimsValidator =
+                new SpaFlowJwtClaimsValidator();
+
         decoder.setJwtValidator(
                 new DelegatingOAuth2TokenValidator<>(
                         issuerValidator,
-                        audienceValidator
+                        audienceValidator,
+                        claimsValidator
                 )
         );
 
         return decoder;
     }
+
 
     private RSAPublicKey parsePublicKey(String encoded) {
         try {

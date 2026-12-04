@@ -28,4 +28,17 @@ public record RefreshResponse(
                 identity.role().name()
         );
     }
+
+    @Override
+    public String toString() {
+        return "RefreshResponse[" +
+                "accessToken=REDACTED" +
+                ", tokenType=" + tokenType +
+                ", userId=" + userId +
+                ", tenantId=" + tenantId +
+                ", fullName=REDACTED" +
+                ", email=REDACTED" +
+                ", role=" + role +
+                "]";
+    }
 }

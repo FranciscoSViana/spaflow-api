@@ -1,3 +1,4 @@
+
 package com.spaflow.booking.domain.service;
 
 import com.spaflow.booking.domain.exception.BookingConflictException;
@@ -18,7 +19,8 @@ public final class PublicBookingActionsEvaluator {
             Booking booking,
             BookingPolicy policy,
             Instant now,
-            long rescheduleCount
+            long rescheduleCount,
+            boolean operationallyEligible
     ) {
 
         Objects.requireNonNull(booking);
@@ -50,8 +52,14 @@ public final class PublicBookingActionsEvaluator {
         }
 
         return new PublicBookingActions(
-                canCancel(booking, policy, now),
-                canReschedule(
+
+                canCancel(
+                        booking,
+                        policy,
+                        now
+                ),
+
+                operationallyEligible && canReschedule(
                         booking,
                         policy,
                         now,

@@ -10,6 +10,7 @@ import com.spaflow.professional.domain.model.ProfessionalStatus;
 import com.spaflow.service.application.port.out.SpaServiceRepositoryPort;
 import com.spaflow.service.domain.model.ServiceCategory;
 import com.spaflow.service.domain.model.SpaService;
+import com.spaflow.shared.application.port.out.ScheduleLockPort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -37,6 +38,8 @@ class ProfessionalApplicationServiceTest {
     private Professional professional;
     private ServiceCategory category;
 
+    private ScheduleLockPort scheduleLock;
+
     @BeforeEach
     void setup() {
 
@@ -52,10 +55,15 @@ class ProfessionalApplicationServiceTest {
                 SpaServiceRepositoryPort.class
         );
 
+        scheduleLock = mock(
+                ScheduleLockPort.class
+        );
+
         useCase = new ProfessionalApplicationService(
                 professionals,
                 associations,
-                services
+                services,
+                scheduleLock
         );
 
         tenantId = UUID.randomUUID();

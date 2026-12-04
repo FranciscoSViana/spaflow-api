@@ -23,18 +23,34 @@ public class OpenApiConfig {
                                 API REST da plataforma SpaFlow.
                                 
                                 Funcionalidades:
-                                - Autenticação JWT e refresh token
-                                - Gestão de estabelecimentos
-                                - Isolamento multi-tenant
-                                - Cadastro de clientes
+                                - Autenticação JWT e renovação de sessão
+                                - Gestão de estabelecimentos multi-tenant
+                                - Controle de acesso baseado em papéis e permissões
+                                - Gestão de clientes
                                 - Catálogo de categorias e serviços
-                                - Gestão de profissionais e agendamentos
-                                  (conforme implementação futura)
+                                - Gestão de profissionais e especialidades
+                                - Gestão de expedientes e bloqueios
+                                - Consulta de disponibilidade
+                                - Agendamentos administrativos e públicos
+                                - Verificação de identidade por OTP
+                                - Confirmação, cancelamento e reagendamento
+                                - Finalização de atendimentos e registro de ausência
+                                - Histórico de agendamentos
+                                - Proteção contra conflitos de horários
+                                - Idempotência nas operações de agendamento aplicáveis
                                 
                                 Segurança:
-                                Os endpoints protegidos exigem um JWT
-                                Bearer válido. O tenant é identificado
-                                pela claim tenant_id do token.
+                                Os endpoints administrativos protegidos exigem
+                                autenticação JWT Bearer e permissões específicas.
+                                
+                                O contexto do estabelecimento autenticado é
+                                identificado pela claim tenant_id.
+                                
+                                Os fluxos públicos utilizam mecanismos específicos
+                                de verificação de identidade e autorização.
+                                
+                                A autenticação baseada em cookies utiliza
+                                proteção CSRF nas operações aplicáveis.
                                 """)
                         .contact(new Contact()
                                 .name("SpaFlow — Desenvolvimento"))

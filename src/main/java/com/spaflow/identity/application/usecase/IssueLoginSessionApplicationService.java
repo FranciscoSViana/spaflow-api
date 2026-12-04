@@ -1,33 +1,40 @@
 package com.spaflow.identity.application.usecase;
 
+import com.spaflow.identity.application.exception.InvalidCredentialsException;
 import com.spaflow.identity.application.port.in.*;
 import com.spaflow.identity.application.port.out.AccessTokenPort;
 import com.spaflow.identity.application.port.out.RefreshSessionFamilyRepositoryPort;
 import com.spaflow.identity.application.port.out.RefreshSessionRepositoryPort;
 import com.spaflow.identity.application.port.out.RefreshTokenGeneratorPort;
-import com.spaflow.identity.domain.model.RefreshSession;
-import com.spaflow.identity.domain.model.RefreshSessionFamily;
+import com.spaflow.identity.domain.model.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
 public class IssueLoginSessionApplicationService implements IssueLoginSessionUseCase {
 
-    private static final Duration REFRESH_TTL =
-            Duration.ofDays(7);
-
     private final LoginUseCase loginUseCase;
+
     private final AccessTokenPort accessTokenPort;
+
     private final RefreshSessionFamilyRepositoryPort familyRepository;
+
     private final RefreshSessionRepositoryPort sessionRepository;
+
     private final RefreshTokenGeneratorPort tokenGenerator;
+
     private final TransactionTemplate transactionTemplate;
+
     private final Clock clock;
+
+    private final RefreshSessionPolicy sessionPolicy;
+
+    private final SecurityAuditApplicationService securityAudit;
 
     public IssueLoginSessionApplicationService(
             LoginUseCase loginUseCase,
@@ -36,8 +43,11 @@ public class IssueLoginSessionApplicationService implements IssueLoginSessionUse
             RefreshSessionRepositoryPort sessionRepository,
             RefreshTokenGeneratorPort tokenGenerator,
             TransactionTemplate transactionTemplate,
-            Clock clock
+            Clock clock,
+            RefreshSessionPolicy sessionPolicy,
+            SecurityAuditApplicationService securityAudit
     ) {
+
         this.loginUseCase = loginUseCase;
         this.accessTokenPort = accessTokenPort;
         this.familyRepository = familyRepository;
@@ -45,35 +55,58 @@ public class IssueLoginSessionApplicationService implements IssueLoginSessionUse
         this.tokenGenerator = tokenGenerator;
         this.transactionTemplate = transactionTemplate;
         this.clock = clock;
+        this.sessionPolicy = sessionPolicy;
+        this.securityAudit = securityAudit;
     }
 
     @Override
-    public IssuedLoginSession issue(LoginCommand command) {
+    public IssuedLoginSession issue(
+            LoginCommand command,
+            SecurityRequestContext context
+    ) {
 
-        IssuedLoginSession result = transactionTemplate.execute(
-                status -> issueInsideTransaction(command)
-        );
+        Objects.requireNonNull(context);
 
-        if (result == null) {
-            throw new IllegalStateException(
-                    "Não foi possível emitir a sessão de login"
+        try {
+
+            IssuedLoginSession result =
+                    transactionTemplate.execute(
+                            status -> issueInsideTransaction(
+                                    command,
+                                    context
+                            )
+                    );
+
+            if (result == null) {
+
+                throw new IllegalStateException(
+                        "Não foi possível emitir a sessão de login."
+                );
+            }
+
+            return result;
+
+        } catch (InvalidCredentialsException exception) {
+
+            securityAudit.recordIndependentFailure(
+                    SecurityAuditEventType.LOGIN_FAILURE,
+                    context
             );
-        }
 
-        return result;
+            throw exception;
+        }
     }
 
     private IssuedLoginSession issueInsideTransaction(
-            LoginCommand command
+            LoginCommand command,
+            SecurityRequestContext context
     ) {
 
-        // 1. Validar as credenciais e o acesso ao tenant.
         AuthenticatedIdentity identity =
                 loginUseCase.login(command);
 
         Instant now = clock.instant();
 
-        // 2. Criar uma família exclusiva para este login.
         RefreshSessionFamily family =
                 RefreshSessionFamily.create(
                         identity.userId(),
@@ -81,18 +114,20 @@ public class IssueLoginSessionApplicationService implements IssueLoginSessionUse
                         now
                 );
 
-        // 3. Persistir a família primeiro.
+        Instant expiresAt =
+                sessionPolicy.calculateExpiration(
+                        family.createdAt(),
+                        now
+                );
+
         familyRepository.save(family);
 
-        // 4. Gerar o refresh token.
-        String rawRefreshToken = tokenGenerator.generate();
+        String rawRefreshToken =
+                tokenGenerator.generate();
 
-        // 5. Persistir apenas o hash.
-        String tokenHash = tokenGenerator.hash(
-                rawRefreshToken
-        );
+        String tokenHash =
+                tokenGenerator.hash(rawRefreshToken);
 
-        // 6. Criar a primeira sessão.
         RefreshSession session = new RefreshSession(
                 UUID.randomUUID(),
                 family.id(),
@@ -100,22 +135,32 @@ public class IssueLoginSessionApplicationService implements IssueLoginSessionUse
                 identity.tenantId(),
                 tokenHash,
                 now,
-                now.plus(REFRESH_TTL),
+                expiresAt,
                 null,
                 null
         );
 
         sessionRepository.save(session);
 
-        // 7. Emitir o access token usando o adapter RS256.
-        String accessToken = accessTokenPort.issue(identity);
+        String accessToken =
+                accessTokenPort.issue(identity);
 
-        // 8. Retornar as credenciais somente após
-        // a conclusão bem-sucedida da transação.
-        return new IssuedLoginSession(
-                accessToken,
-                rawRefreshToken,
-                identity
+        IssuedLoginSession issuedSession =
+                new IssuedLoginSession(
+                        accessToken,
+                        rawRefreshToken,
+                        identity,
+                        expiresAt
+                );
+
+        securityAudit.recordInCurrentTransaction(
+                identity.userId(),
+                identity.tenantId(),
+                SecurityAuditEventType.LOGIN_SUCCESS,
+                SecurityAuditOutcome.SUCCESS,
+                context
         );
+
+        return issuedSession;
     }
 }

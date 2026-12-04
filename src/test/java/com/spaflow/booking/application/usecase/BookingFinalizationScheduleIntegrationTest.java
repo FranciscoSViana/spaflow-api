@@ -56,6 +56,8 @@ class BookingFinalizationScheduleIntegrationTest extends PublicBookingIntegratio
     @Autowired
     private TenantTimezonePort tenantTimezone;
 
+    private final UUID finalizationActorId = UUID.randomUUID();
+
     // =====================================================
     // COMPLETED X BLOQUEIOS
     // =====================================================
@@ -160,7 +162,7 @@ class BookingFinalizationScheduleIntegrationTest extends PublicBookingIntegratio
         Booking noShow = markNoShow.execute(
                 scenario.booking().tenantId(),
                 scenario.booking().id(),
-                null
+                finalizationActorId
         );
 
         assertThat(noShow.status())
@@ -213,7 +215,7 @@ class BookingFinalizationScheduleIntegrationTest extends PublicBookingIntegratio
         Booking noShow = markNoShow.execute(
                 scenario.booking().tenantId(),
                 scenario.booking().id(),
-                null
+                finalizationActorId
         );
 
         assertThat(noShow.status())
@@ -403,7 +405,7 @@ class BookingFinalizationScheduleIntegrationTest extends PublicBookingIntegratio
         Booking noShow = markNoShow.execute(
                 original.tenantId(),
                 original.id(),
-                null
+                finalizationActorId
         );
 
         assertThat(noShow.status())
@@ -551,7 +553,7 @@ class BookingFinalizationScheduleIntegrationTest extends PublicBookingIntegratio
         Booking noShow = markNoShow.execute(
                 booking.tenantId(),
                 booking.id(),
-                null
+                finalizationActorId
         );
 
         assertThat(noShow.status())
@@ -727,7 +729,7 @@ class BookingFinalizationScheduleIntegrationTest extends PublicBookingIntegratio
         Booking noShow = markNoShow.execute(
                 original.tenantId(),
                 original.id(),
-                null
+                finalizationActorId
         );
 
         assertThat(noShow.status())
@@ -834,7 +836,7 @@ class BookingFinalizationScheduleIntegrationTest extends PublicBookingIntegratio
         Booking completed = completeBooking.execute(
                 scenario.booking().tenantId(),
                 scenario.booking().id(),
-                null
+                finalizationActorId
         );
 
         assertThat(completed.status())

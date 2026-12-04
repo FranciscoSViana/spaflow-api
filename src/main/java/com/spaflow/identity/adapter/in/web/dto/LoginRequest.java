@@ -19,4 +19,13 @@ public record LoginRequest(
         UUID tenantId
 
 ) {
+
+    @Override
+    public String toString() {
+        return "LoginRequest[" +
+                "email=REDACTED" +
+                ", password=REDACTED" +
+                ", tenantId=" + tenantId +
+                "]";
+    }
 }

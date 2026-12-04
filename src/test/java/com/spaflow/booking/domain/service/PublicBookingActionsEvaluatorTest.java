@@ -27,7 +27,8 @@ class PublicBookingActionsEvaluatorTest {
                 booking(BookingStatus.CONFIRMED, 48),
                 policy,
                 NOW,
-                0
+                0,
+                true
         );
 
         assertThat(result.canCancel()).isTrue();
@@ -42,7 +43,8 @@ class PublicBookingActionsEvaluatorTest {
                 booking(BookingStatus.CONFIRMED, 18),
                 policy,
                 NOW,
-                0
+                0,
+                true
         );
 
         assertThat(result.canCancel()).isTrue();
@@ -57,7 +59,8 @@ class PublicBookingActionsEvaluatorTest {
                 booking(BookingStatus.CONFIRMED, 6),
                 policy,
                 NOW,
-                0
+                0,
+                true
         );
 
         assertThat(result.canCancel()).isFalse();
@@ -75,7 +78,8 @@ class PublicBookingActionsEvaluatorTest {
                 ),
                 policy,
                 NOW,
-                0
+                0,
+                true
         );
 
         assertThat(result.canCancel()).isTrue();
@@ -91,7 +95,8 @@ class PublicBookingActionsEvaluatorTest {
                 ),
                 policy,
                 NOW,
-                0
+                0,
+                true
         );
 
         assertThat(result.canReschedule()).isTrue();
@@ -104,7 +109,8 @@ class PublicBookingActionsEvaluatorTest {
                 booking(BookingStatus.CONFIRMED, 48),
                 policy,
                 NOW,
-                policy.maximumReschedulesPerBooking()
+                policy.maximumReschedulesPerBooking(),
+                true
         );
 
         assertThat(result.canCancel()).isTrue();
@@ -119,7 +125,8 @@ class PublicBookingActionsEvaluatorTest {
                 booking(BookingStatus.CONFIRMED, -1),
                 policy,
                 NOW,
-                0
+                0,
+                true
         );
 
         assertThat(result.canCancel()).isFalse();
@@ -142,7 +149,8 @@ class PublicBookingActionsEvaluatorTest {
                 booking,
                 policy,
                 NOW,
-                0
+                0,
+                true
         );
 
         assertThat(result.canCancel()).isFalse();
@@ -165,7 +173,8 @@ class PublicBookingActionsEvaluatorTest {
                 booking,
                 policy,
                 NOW,
-                0
+                0,
+                true
         );
 
         assertThat(result.canCancel()).isTrue();
@@ -191,13 +200,150 @@ class PublicBookingActionsEvaluatorTest {
                 booking(status, 48),
                 policy,
                 NOW,
-                0
+                0,
+                true
         );
 
         assertThat(result.canCancel()).isFalse();
 
         assertThat(result.canReschedule()).isFalse();
     }
+
+
+    @Test
+    void shouldAllowCancellationButRejectRescheduleWhenOperationallyIneligible() {
+
+        var result = PublicBookingActionsEvaluator.evaluate(
+                booking(BookingStatus.CONFIRMED, 48),
+                policy,
+                NOW,
+                0,
+                false
+        );
+
+        assertThat(result.canCancel()).isTrue();
+
+        assertThat(result.canReschedule()).isFalse();
+    }
+
+    @Test
+    void shouldRejectBothActionsWhenIneligibleAndWithoutMinimumNotice() {
+
+        var result = PublicBookingActionsEvaluator.evaluate(
+                booking(BookingStatus.CONFIRMED, 6),
+                policy,
+                NOW,
+                0,
+                false
+        );
+
+        assertThat(result.canCancel()).isFalse();
+
+        assertThat(result.canReschedule()).isFalse();
+    }
+
+    @Test
+    void shouldAllowCancellationForActivePendingBookingWhenIneligible() {
+
+        Booking booking = booking(
+                BookingStatus.PENDING_CONFIRMATION,
+                48
+        );
+
+        when(booking.expiresAt())
+                .thenReturn(NOW.plusSeconds(300));
+
+        var result = PublicBookingActionsEvaluator.evaluate(
+                booking,
+                policy,
+                NOW,
+                0,
+                false
+        );
+
+        assertThat(result.canCancel()).isTrue();
+
+        assertThat(result.canReschedule()).isFalse();
+    }
+
+    @Test
+    void shouldRejectBothActionsForExpiredPendingBookingWhenIneligible() {
+
+        Booking booking = booking(
+                BookingStatus.PENDING_CONFIRMATION,
+                48
+        );
+
+        when(booking.expiresAt())
+                .thenReturn(NOW.minusSeconds(1));
+
+        var result = PublicBookingActionsEvaluator.evaluate(
+                booking,
+                policy,
+                NOW,
+                0,
+                false
+        );
+
+        assertThat(result.canCancel()).isFalse();
+
+        assertThat(result.canReschedule()).isFalse();
+    }
+
+    @Test
+    void shouldRestoreRescheduleWhenOperationalEligibilityIsRecovered() {
+
+        Booking booking = booking(
+                BookingStatus.CONFIRMED,
+                48
+        );
+
+        var unavailable = PublicBookingActionsEvaluator.evaluate(
+                booking,
+                policy,
+                NOW,
+                0,
+                false
+        );
+
+        var recovered = PublicBookingActionsEvaluator.evaluate(
+                booking,
+                policy,
+                NOW,
+                0,
+                true
+        );
+
+        assertThat(unavailable.canCancel()).isTrue();
+
+        assertThat(unavailable.canReschedule()).isFalse();
+
+        assertThat(recovered.canCancel()).isTrue();
+
+        assertThat(recovered.canReschedule()).isTrue();
+    }
+
+    @Test
+    void shouldNotRestoreRescheduleWhenPolicyLimitIsReached() {
+
+        Booking booking = booking(
+                BookingStatus.CONFIRMED,
+                48
+        );
+
+        var result = PublicBookingActionsEvaluator.evaluate(
+                booking,
+                policy,
+                NOW,
+                policy.maximumReschedulesPerBooking(),
+                true
+        );
+
+        assertThat(result.canCancel()).isTrue();
+
+        assertThat(result.canReschedule()).isFalse();
+    }
+
 
     private Booking booking(
             BookingStatus status,

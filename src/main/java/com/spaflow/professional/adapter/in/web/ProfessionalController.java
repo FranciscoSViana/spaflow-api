@@ -158,6 +158,34 @@ public class ProfessionalController {
         );
     }
 
+    @PatchMapping("/{id}/visibility")
+    @Operation(
+            summary = "Alterar visibilidade pública do profissional",
+            description = """
+                    Publica ou despublica o profissional no catálogo público.
+                    Não altera seu status operacional nem cancela
+                    agendamentos existentes.
+                    """
+    )
+    @PreAuthorize(
+            "@tenantPermissionGuard.can(" +
+                    "authentication, 'tenant.professionals.manage')"
+    )
+    public ResponseEntity<ProfessionalResponse> changeVisibility(
+            @PathVariable UUID id,
+            @Valid @RequestBody ProfessionalVisibilityRequest request
+    ) {
+        return ResponseEntity.ok(
+                ProfessionalResponse.from(
+                        useCase.changeVisibility(
+                                currentTenant.requireTenantId(),
+                                id,
+                                request.publicVisible()
+                        )
+                )
+        );
+    }
+
     @PostMapping("/{id}/services")
     @Operation(summary = "Associar serviço ao profissional")
     @PreAuthorize(

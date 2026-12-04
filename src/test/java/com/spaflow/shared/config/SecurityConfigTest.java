@@ -15,7 +15,6 @@ import com.spaflow.identity.adapter.in.web.CsrfController;
 import com.spaflow.identity.application.port.in.IssueLoginSessionUseCase;
 import com.spaflow.identity.application.port.in.RevokeRefreshSessionUseCase;
 import com.spaflow.identity.application.port.in.RotateRefreshTokenUseCase;
-import com.spaflow.identity.application.port.out.AccessTokenPort;
 import com.spaflow.shared.security.JwtRoleConverter;
 import com.spaflow.shared.security.PlatformAuthorizationService;
 import jakarta.servlet.http.Cookie;
@@ -41,8 +40,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
@@ -93,14 +94,17 @@ class SecurityConfigTest {
 
         RevokeRefreshSessionUseCase revokeUseCase = mock(RevokeRefreshSessionUseCase.class);
 
-        AccessTokenPort accessTokenPort = mock(AccessTokenPort.class);
+        Clock clock = Clock.fixed(
+                Instant.parse("2026-12-04T15:00:00Z"),
+                ZoneOffset.UTC
+        );
 
         AuthController authController =
                 new AuthController(
                         loginUseCase,
                         rotateUseCase,
                         revokeUseCase,
-                        accessTokenPort
+                        clock
                 );
 
         FilterChainProxy springSecurityFilterChain =

@@ -115,15 +115,24 @@ public class GetPublicBookingUseCase {
                 bookingId
         );
 
+        // 8. Consultar a elegibilidade operacional atual.
+        boolean operationallyEligible =
+                bookings.isOperationallyEligible(
+                        tenantId,
+                        booking.professionalId(),
+                        booking.serviceId()
+                );
+
         Instant now = clock.instant();
 
-        // 8. Calcular as ações permitidas.
+        // 9. Calcular as ações permitidas.
         PublicBookingActions actions =
                 PublicBookingActionsEvaluator.evaluate(
                         booking,
                         policy,
                         now,
-                        rescheduleCount
+                        rescheduleCount,
+                        operationallyEligible
                 );
 
         BookingStatus status = booking.status();
@@ -137,7 +146,6 @@ public class GetPublicBookingUseCase {
             status = BookingStatus.EXPIRED;
         }
 
-        // 9. Retornar exclusivamente os dados públicos.
         return new Result(
                 booking.id(),
                 booking.serviceId(),

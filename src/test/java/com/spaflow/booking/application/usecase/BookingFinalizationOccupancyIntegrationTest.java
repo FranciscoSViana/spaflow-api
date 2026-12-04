@@ -2,11 +2,13 @@ package com.spaflow.booking.application.usecase;
 
 import com.spaflow.availability.application.port.out.BookingOccupancyPort;
 import com.spaflow.availability.application.port.out.ProtectedBookingQueryPort;
+import com.spaflow.availability.domain.model.OccupiedInterval;
 import com.spaflow.availability.domain.model.ProtectedBooking;
 import com.spaflow.booking.application.port.out.BookingHistoryRepositoryPort;
 import com.spaflow.booking.application.port.out.BookingRepositoryPort;
 import com.spaflow.booking.domain.exception.BookingNotFoundException;
 import com.spaflow.booking.domain.model.Booking;
+import com.spaflow.booking.domain.model.BookingActorType;
 import com.spaflow.booking.domain.model.BookingStatus;
 import com.spaflow.booking.support.PublicBookingIntegrationTestSupport;
 import org.junit.jupiter.api.Test;
@@ -16,6 +18,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.*;
 
@@ -39,6 +43,8 @@ class BookingFinalizationOccupancyIntegrationTest extends PublicBookingIntegrati
     @Autowired
     private ProtectedBookingQueryPort protectedBookings;
 
+    private final UUID finalizationActorId = UUID.randomUUID();
+
     // =====================================================
     // COMPLETED
     // =====================================================
@@ -54,7 +60,7 @@ class BookingFinalizationOccupancyIntegrationTest extends PublicBookingIntegrati
         Booking completed = completeBooking.execute(
                 original.tenantId(),
                 original.id(),
-                null
+                finalizationActorId
         );
 
         assertThat(completed.status())
@@ -95,7 +101,7 @@ class BookingFinalizationOccupancyIntegrationTest extends PublicBookingIntegrati
         completeBooking.execute(
                 original.tenantId(),
                 original.id(),
-                null
+                finalizationActorId
         );
 
         assertThat(
@@ -119,7 +125,7 @@ class BookingFinalizationOccupancyIntegrationTest extends PublicBookingIntegrati
         completeBooking.execute(
                 original.tenantId(),
                 original.id(),
-                null
+                finalizationActorId
         );
 
         Instant from = scenario.referenceTime()
@@ -154,7 +160,7 @@ class BookingFinalizationOccupancyIntegrationTest extends PublicBookingIntegrati
         completeBooking.execute(
                 original.tenantId(),
                 original.id(),
-                null
+                finalizationActorId
         );
 
         Instant from = original.occupiedEnd();
@@ -207,7 +213,7 @@ class BookingFinalizationOccupancyIntegrationTest extends PublicBookingIntegrati
         Booking completed = completeBooking.execute(
                 original.tenantId(),
                 original.id(),
-                null
+                finalizationActorId
         );
 
         assertThat(completed.status())
@@ -261,7 +267,7 @@ class BookingFinalizationOccupancyIntegrationTest extends PublicBookingIntegrati
         Booking noShow = markNoShow.execute(
                 original.tenantId(),
                 original.id(),
-                null
+                finalizationActorId
         );
 
         assertThat(noShow.status())
@@ -317,7 +323,7 @@ class BookingFinalizationOccupancyIntegrationTest extends PublicBookingIntegrati
         completeBooking.execute(
                 original.tenantId(),
                 original.id(),
-                null
+                finalizationActorId
         );
 
         Booking candidate = createCandidate(scenario);
@@ -358,7 +364,7 @@ class BookingFinalizationOccupancyIntegrationTest extends PublicBookingIntegrati
         completeBooking.execute(
                 original.tenantId(),
                 original.id(),
-                null
+                finalizationActorId
         );
 
         Booking candidate = createCandidate(scenario);
@@ -387,7 +393,7 @@ class BookingFinalizationOccupancyIntegrationTest extends PublicBookingIntegrati
         markNoShow.execute(
                 original.tenantId(),
                 original.id(),
-                null
+                finalizationActorId
         );
 
         Booking candidate = createCandidate(scenario);
@@ -425,7 +431,7 @@ class BookingFinalizationOccupancyIntegrationTest extends PublicBookingIntegrati
                 () -> completeBooking.execute(
                         anotherTenant.tenantId(),
                         original.id(),
-                        null
+                        finalizationActorId
                 )
         ).isInstanceOf(BookingNotFoundException.class);
 
@@ -435,7 +441,7 @@ class BookingFinalizationOccupancyIntegrationTest extends PublicBookingIntegrati
         completeBooking.execute(
                 original.tenantId(),
                 original.id(),
-                null
+                finalizationActorId
         );
 
         assertThat(
@@ -458,6 +464,746 @@ class BookingFinalizationOccupancyIntegrationTest extends PublicBookingIntegrati
         assertFinalizationHistory(
                 original,
                 BookingStatus.COMPLETED
+        );
+    }
+
+    @Test
+    void shouldAllowExactAdjacencyBeforeCompletedOccupiedStart()
+            throws Exception {
+
+        Scenario scenario = prepareCompletedScenario();
+
+        Booking original = scenario.booking();
+
+        Booking completed = completeBooking.execute(
+                original.tenantId(),
+                original.id(),
+                finalizationActorId
+        );
+
+        Instant to = completed.occupiedStart();
+
+        Instant from = to.minus(
+                60,
+                ChronoUnit.MINUTES
+        );
+
+        assertOccupancy(
+                completed,
+                from,
+                to,
+                false
+        );
+
+        assertSchedulePreserved(original, completed);
+
+        assertFinalizationHistory(
+                original,
+                BookingStatus.COMPLETED
+        );
+    }
+
+    @Test
+    void shouldAllowExactAdjacencyAfterCompletedOccupiedEnd()
+            throws Exception {
+
+        Scenario scenario = prepareCompletedScenario();
+
+        Booking original = scenario.booking();
+
+        Booking completed = completeBooking.execute(
+                original.tenantId(),
+                original.id(),
+                finalizationActorId
+        );
+
+        Instant from = completed.occupiedEnd();
+
+        Instant to = from.plus(
+                60,
+                ChronoUnit.MINUTES
+        );
+
+        assertOccupancy(
+                completed,
+                from,
+                to,
+                false
+        );
+
+        assertSchedulePreserved(original, completed);
+
+        assertFinalizationHistory(
+                original,
+                BookingStatus.COMPLETED
+        );
+    }
+
+    @Test
+    void shouldDetectOneMicrosecondOverlapAtCompletedOccupiedStart()
+            throws Exception {
+
+        Scenario scenario = prepareCompletedScenario();
+
+        Booking original = scenario.booking();
+
+        Booking completed = completeBooking.execute(
+                original.tenantId(),
+                original.id(),
+                finalizationActorId
+        );
+
+        Instant boundary = completed.occupiedStart();
+
+        assertThat(boundary.getNano() % 1_000)
+                .isZero();
+
+        Instant from = boundary.minus(
+                60,
+                ChronoUnit.MINUTES
+        );
+
+        Instant to = boundary.plus(
+                1,
+                ChronoUnit.MICROS
+        );
+
+        assertOccupancy(
+                completed,
+                from,
+                to,
+                true
+        );
+
+        assertOccupancy(
+                completed,
+                from,
+                boundary,
+                false
+        );
+
+        assertFinalizationHistory(
+                original,
+                BookingStatus.COMPLETED
+        );
+    }
+
+    @Test
+    void shouldDetectOneMicrosecondOverlapAtCompletedOccupiedEnd()
+            throws Exception {
+
+        Scenario scenario = prepareCompletedScenario();
+
+        Booking original = scenario.booking();
+
+        Booking completed = completeBooking.execute(
+                original.tenantId(),
+                original.id(),
+                finalizationActorId
+        );
+
+        Instant boundary = completed.occupiedEnd();
+
+        assertThat(boundary.getNano() % 1_000)
+                .isZero();
+
+        Instant from = boundary.minus(
+                1,
+                ChronoUnit.MICROS
+        );
+
+        Instant to = boundary.plus(
+                60,
+                ChronoUnit.MINUTES
+        );
+
+        assertOccupancy(
+                completed,
+                from,
+                to,
+                true
+        );
+
+        assertOccupancy(
+                completed,
+                boundary,
+                to,
+                false
+        );
+
+        assertFinalizationHistory(
+                original,
+                BookingStatus.COMPLETED
+        );
+    }
+
+    @Test
+    void shouldPreserveCompletedBufferBeforeInBothOccupancyQueries()
+            throws Exception {
+
+        Scenario scenario = prepareScenario(
+                65,
+                15,
+                120
+        );
+
+        Booking original = scenario.booking();
+
+        Booking completed = completeBooking.execute(
+                original.tenantId(),
+                original.id(),
+                finalizationActorId
+        );
+
+        Instant from = completed.occupiedStart();
+
+        Instant to = completed.start();
+
+        assertThat(from)
+                .isBefore(to);
+
+        assertThat(
+                completed.bufferBeforeMinutesSnapshot()
+        ).isEqualTo(15);
+
+        assertOccupancy(
+                completed,
+                from,
+                to,
+                true
+        );
+
+        assertSchedulePreserved(original, completed);
+
+        assertFinalizationHistory(
+                original,
+                BookingStatus.COMPLETED
+        );
+    }
+
+    @Test
+    void shouldPreserveCompletedBufferAfterInAllOccupancyQueries()
+            throws Exception {
+
+        Scenario scenario = prepareScenario(
+                65,
+                15,
+                120
+        );
+
+        Booking original = scenario.booking();
+
+        Booking completed = completeBooking.execute(
+                original.tenantId(),
+                original.id(),
+                finalizationActorId
+        );
+
+        Instant from = completed.end();
+
+        Instant to = completed.occupiedEnd();
+
+        assertThat(from)
+                .isBefore(to);
+
+        assertThat(
+                completed.bufferAfterMinutesSnapshot()
+        ).isEqualTo(120);
+
+        assertOccupancy(
+                completed,
+                from,
+                to,
+                true
+        );
+
+        assertThat(
+                protectedBookings.findConflictingBookings(
+                        completed.tenantId(),
+                        completed.professionalId(),
+                        from,
+                        to,
+                        scenario.referenceTime()
+                )
+        ).extracting(ProtectedBooking::bookingId)
+                .containsExactly(completed.id());
+
+        assertSchedulePreserved(original, completed);
+
+        assertFinalizationHistory(
+                original,
+                BookingStatus.COMPLETED
+        );
+    }
+
+    @Test
+    void shouldReleaseEntireOccupiedIntervalAfterNoShow()
+            throws Exception {
+
+        Scenario scenario = prepareScenario(
+                30,
+                15,
+                120
+        );
+
+        Booking original = scenario.booking();
+
+        assertThat(original.occupiedStart())
+                .isBefore(original.start());
+
+        assertThat(original.end())
+                .isBefore(original.occupiedEnd());
+
+        // Antes da finalização: buffer anterior.
+        assertOccupancy(
+                original,
+                original.occupiedStart(),
+                original.start(),
+                true
+        );
+
+        // Antes da finalização: atendimento.
+        assertOccupancy(
+                original,
+                original.start(),
+                original.end(),
+                true
+        );
+
+        // Antes da finalização: buffer posterior.
+        assertOccupancy(
+                original,
+                original.end(),
+                original.occupiedEnd(),
+                true
+        );
+
+        Booking noShow = markNoShow.execute(
+                original.tenantId(),
+                original.id(),
+                finalizationActorId
+        );
+
+        assertThat(noShow.status())
+                .isEqualTo(BookingStatus.NO_SHOW);
+
+        // Depois da finalização: buffer anterior.
+        assertOccupancy(
+                noShow,
+                noShow.occupiedStart(),
+                noShow.start(),
+                false
+        );
+
+        // Depois da finalização: atendimento.
+        assertOccupancy(
+                noShow,
+                noShow.start(),
+                noShow.end(),
+                false
+        );
+
+        // Depois da finalização: buffer posterior.
+        assertOccupancy(
+                noShow,
+                noShow.end(),
+                noShow.occupiedEnd(),
+                false
+        );
+
+        // Depois da finalização: intervalo completo.
+        assertOccupancy(
+                noShow,
+                noShow.occupiedStart(),
+                noShow.occupiedEnd(),
+                false
+        );
+
+        assertThat(
+                protectedBookings.findActiveBookings(
+                        noShow.tenantId(),
+                        noShow.professionalId(),
+                        scenario.referenceTime()
+                )
+        ).isEmpty();
+
+        assertThat(
+                protectedBookings.findConflictingBookings(
+                        noShow.tenantId(),
+                        noShow.professionalId(),
+                        noShow.occupiedStart(),
+                        noShow.occupiedEnd(),
+                        scenario.referenceTime()
+                )
+        ).isEmpty();
+
+        assertSchedulePreserved(original, noShow);
+
+        assertFinalizationHistory(
+                original,
+                BookingStatus.NO_SHOW
+        );
+    }
+
+    @Test
+    void shouldExcludeOnlyRequestedCompletedBookingFromOccupancy()
+            throws Exception {
+
+        Scenario scenario = prepareCompletedScenario();
+
+        Booking original = scenario.booking();
+
+        Booking completed = completeBooking.execute(
+                original.tenantId(),
+                original.id(),
+                finalizationActorId
+        );
+
+        Instant from = completed.occupiedStart();
+
+        Instant to = completed.occupiedEnd();
+
+        OccupiedInterval expected = new OccupiedInterval(
+                from,
+                to
+        );
+
+        assertOccupancy(
+                completed,
+                from,
+                to,
+                true
+        );
+
+        assertThat(
+                occupancy.findOccupiedIntervalsExcluding(
+                        completed.tenantId(),
+                        completed.professionalId(),
+                        from,
+                        to,
+                        completed.id()
+                )
+        ).isEmpty();
+
+        assertThat(
+                occupancy.findPhysicalOccupiedIntervals(
+                        completed.tenantId(),
+                        completed.professionalId(),
+                        from,
+                        to,
+                        completed.id()
+                )
+        ).isEmpty();
+
+        UUID unrelatedBookingId = UUID.randomUUID();
+
+        assertThat(
+                occupancy.findOccupiedIntervalsExcluding(
+                        completed.tenantId(),
+                        completed.professionalId(),
+                        from,
+                        to,
+                        unrelatedBookingId
+                )
+        ).containsExactly(expected);
+
+        assertThat(
+                occupancy.findPhysicalOccupiedIntervals(
+                        completed.tenantId(),
+                        completed.professionalId(),
+                        from,
+                        to,
+                        unrelatedBookingId
+                )
+        ).containsExactly(expected);
+
+        // A exclusão é apenas um filtro de consulta.
+        // Não pode modificar o agendamento persistido.
+        assertThat(reload(original))
+                .isEqualTo(completed);
+
+        assertFinalizationHistory(
+                original,
+                BookingStatus.COMPLETED
+        );
+    }
+
+    @Test
+    void shouldEnforceCompletedOccupancyBoundariesOnDirectInsert()
+            throws Exception {
+
+        Scenario scenario = prepareScenario(
+                65,
+                15,
+                120
+        );
+
+        Booking original = scenario.booking();
+
+        Booking completed = completeBooking.execute(
+                original.tenantId(),
+                original.id(),
+                finalizationActorId
+        );
+
+        Instant occupiedStart = completed.occupiedStart();
+
+        Instant occupiedEnd = completed.occupiedEnd();
+
+        UUID overlappingBeforeId = UUID.randomUUID();
+
+        Instant overlappingBeforeStart = occupiedStart
+                .minus(60, ChronoUnit.MINUTES)
+                .plus(1, ChronoUnit.MICROS);
+
+        Throwable beforeFailure = catchThrowable(
+                () -> insertConfirmedCandidateDirectly(
+                        completed,
+                        overlappingBeforeId,
+                        overlappingBeforeStart
+                )
+        );
+
+        assertThat(beforeFailure)
+                .isInstanceOf(
+                        DataIntegrityViolationException.class
+                );
+
+        assertSqlState(
+                beforeFailure,
+                "23P01"
+        );
+
+        assertThat(
+                bookings.findById(
+                        completed.tenantId(),
+                        overlappingBeforeId
+                )
+        ).isEmpty();
+
+        UUID overlappingAfterId = UUID.randomUUID();
+
+        Instant overlappingAfterStart = occupiedEnd.minus(
+                1,
+                ChronoUnit.MICROS
+        );
+
+        Throwable afterFailure = catchThrowable(
+                () -> insertConfirmedCandidateDirectly(
+                        completed,
+                        overlappingAfterId,
+                        overlappingAfterStart
+                )
+        );
+
+        assertThat(afterFailure)
+                .isInstanceOf(
+                        DataIntegrityViolationException.class
+                );
+
+        assertSqlState(
+                afterFailure,
+                "23P01"
+        );
+
+        assertThat(
+                bookings.findById(
+                        completed.tenantId(),
+                        overlappingAfterId
+                )
+        ).isEmpty();
+
+        // Adjacência anterior exata.
+        UUID adjacentBeforeId = UUID.randomUUID();
+
+        Instant adjacentBeforeStart = occupiedStart.minus(
+                60,
+                ChronoUnit.MINUTES
+        );
+
+        insertConfirmedCandidateDirectly(
+                completed,
+                adjacentBeforeId,
+                adjacentBeforeStart
+        );
+
+        Booking adjacentBefore = bookings.findById(
+                completed.tenantId(),
+                adjacentBeforeId
+        ).orElseThrow();
+
+        assertThat(adjacentBefore.occupiedEnd())
+                .isEqualTo(occupiedStart);
+
+        // Adjacência posterior exata.
+        UUID adjacentAfterId = UUID.randomUUID();
+
+        insertConfirmedCandidateDirectly(
+                completed,
+                adjacentAfterId,
+                occupiedEnd
+        );
+
+        Booking adjacentAfter = bookings.findById(
+                completed.tenantId(),
+                adjacentAfterId
+        ).orElseThrow();
+
+        assertThat(adjacentAfter.occupiedStart())
+                .isEqualTo(occupiedEnd);
+
+        assertThat(adjacentBefore.status())
+                .isEqualTo(BookingStatus.CONFIRMED);
+
+        assertThat(adjacentAfter.status())
+                .isEqualTo(BookingStatus.CONFIRMED);
+
+        assertThat(reload(original))
+                .isEqualTo(completed);
+
+        assertFinalizationHistory(
+                original,
+                BookingStatus.COMPLETED
+        );
+    }
+
+    @Test
+    void shouldAllowDirectInsertOverlappingNoShowOccupiedInterval()
+            throws Exception {
+
+        Scenario scenario = prepareScenario(
+                30,
+                15,
+                120
+        );
+
+        Booking original = scenario.booking();
+
+        UUID candidateId = UUID.randomUUID();
+
+        Instant target = scenario.referenceTime().plus(
+                15,
+                ChronoUnit.MINUTES
+        );
+
+        Instant candidateEnd = target.plus(
+                60,
+                ChronoUnit.MINUTES
+        );
+
+        assertThat(target)
+                .isAfter(scenario.referenceTime());
+
+        assertThat(target)
+                .isBefore(original.end());
+
+        assertThat(candidateEnd)
+                .isBefore(original.occupiedEnd());
+
+        // Antes do NO_SHOW, o PostgreSQL deve rejeitar.
+        Throwable failure = catchThrowable(
+                () -> insertConfirmedCandidateDirectly(
+                        original,
+                        candidateId,
+                        target
+                )
+        );
+
+        assertThat(failure)
+                .isInstanceOf(
+                        DataIntegrityViolationException.class
+                );
+
+        assertSqlState(
+                failure,
+                "23P01"
+        );
+
+        assertThat(
+                bookings.findById(
+                        original.tenantId(),
+                        candidateId
+                )
+        ).isEmpty();
+
+        // Finalização do agendamento original.
+        Booking noShow = markNoShow.execute(
+                original.tenantId(),
+                original.id(),
+                finalizationActorId
+        );
+
+        assertOccupancy(
+                noShow,
+                target,
+                candidateEnd,
+                false
+        );
+
+        // Depois do NO_SHOW, o mesmo INSERT deve funcionar.
+        insertConfirmedCandidateDirectly(
+                noShow,
+                candidateId,
+                target
+        );
+
+        Booking candidate = bookings.findById(
+                original.tenantId(),
+                candidateId
+        ).orElseThrow();
+
+        assertThat(candidate.status())
+                .isEqualTo(BookingStatus.CONFIRMED);
+
+        assertThat(candidate.start())
+                .isEqualTo(target);
+
+        assertThat(candidate.end())
+                .isEqualTo(candidateEnd);
+
+        OccupiedInterval expected = new OccupiedInterval(
+                target,
+                candidateEnd
+        );
+
+        assertThat(
+                occupancy.findOccupiedIntervals(
+                        original.tenantId(),
+                        original.professionalId(),
+                        target,
+                        candidateEnd
+                )
+        ).containsExactly(expected);
+
+        assertThat(
+                occupancy.findPhysicalOccupiedIntervals(
+                        original.tenantId(),
+                        original.professionalId(),
+                        target,
+                        candidateEnd,
+                        null
+                )
+        ).containsExactly(expected);
+
+        assertThat(
+                protectedBookings.findConflictingBookings(
+                        original.tenantId(),
+                        original.professionalId(),
+                        target,
+                        candidateEnd,
+                        scenario.referenceTime()
+                )
+        ).extracting(ProtectedBooking::bookingId)
+                .containsExactly(candidateId);
+
+        assertThat(reload(original))
+                .isEqualTo(noShow);
+
+        assertSchedulePreserved(original, noShow);
+
+        assertFinalizationHistory(
+                original,
+                BookingStatus.NO_SHOW
         );
     }
 
@@ -703,24 +1449,68 @@ class BookingFinalizationOccupancyIntegrationTest extends PublicBookingIntegrati
             BookingStatus expectedStatus
     ) {
 
+        Booking persisted = reload(original);
+
+        assertThat(persisted.status())
+                .isEqualTo(expectedStatus);
+
+        assertThat(persisted)
+                .usingRecursiveComparison()
+                .ignoringFields(
+                        "status",
+                        "updatedAt"
+                )
+                .isEqualTo(original);
+
         assertThat(
                 history.findByBookingId(
                         original.tenantId(),
                         original.id()
                 )
-        ).filteredOn(
-                        item -> item.newStatus() == expectedStatus
-                ).singleElement()
-                .satisfies(item -> {
+        ).filteredOn(item ->
+                item.newStatus() == BookingStatus.COMPLETED
+                        || item.newStatus() == BookingStatus.NO_SHOW
+        ).singleElement().satisfies(item -> {
 
-                    assertThat(item.previousStatus())
-                            .isEqualTo(
-                                    BookingStatus.CONFIRMED
-                            );
+            assertThat(item.tenantId())
+                    .isEqualTo(original.tenantId());
 
-                    assertThat(item.newStatus())
-                            .isEqualTo(expectedStatus);
-                });
+            assertThat(item.bookingId())
+                    .isEqualTo(original.id());
+
+            assertThat(item.previousStatus())
+                    .isEqualTo(BookingStatus.CONFIRMED);
+
+            assertThat(item.newStatus())
+                    .isEqualTo(expectedStatus);
+
+            assertThat(item.actorType())
+                    .isEqualTo(BookingActorType.ADMIN_USER);
+
+            assertThat(item.changedBy())
+                    .isEqualTo(finalizationActorId);
+
+            assertThat(item.actorCustomerId())
+                    .isNull();
+
+            assertThat(item.reason())
+                    .isNull();
+
+            assertThat(item.changedAt())
+                    .isEqualTo(persisted.updatedAt());
+
+            assertThat(item.changedAt().getNano() % 1_000)
+                    .isZero();
+
+            Instant allowedAt =
+                    expectedStatus == BookingStatus.COMPLETED
+                            ? original.end()
+                            : original.start()
+                            .plus(15, ChronoUnit.MINUTES);
+
+            assertThat(item.changedAt())
+                    .isAfterOrEqualTo(allowedAt);
+        });
     }
 
     private void assertSqlState(
@@ -774,5 +1564,143 @@ class BookingFinalizationOccupancyIntegrationTest extends PublicBookingIntegrati
             Booking booking,
             Instant referenceTime
     ) {
+    }
+
+    private void assertOccupancy(
+            Booking booking,
+            Instant from,
+            Instant to,
+            boolean expectedOccupied
+    ) {
+
+        assertThat(from)
+                .isBefore(to);
+
+        List<OccupiedInterval> logical =
+                occupancy.findOccupiedIntervals(
+                        booking.tenantId(),
+                        booking.professionalId(),
+                        from,
+                        to
+                );
+
+        List<OccupiedInterval> physical =
+                occupancy.findPhysicalOccupiedIntervals(
+                        booking.tenantId(),
+                        booking.professionalId(),
+                        from,
+                        to,
+                        null
+                );
+
+        if (expectedOccupied) {
+
+            OccupiedInterval expected = new OccupiedInterval(
+                    booking.occupiedStart(),
+                    booking.occupiedEnd()
+            );
+
+            assertThat(logical)
+                    .as(
+                            "Ocupação lógica entre %s e %s",
+                            from,
+                            to
+                    )
+                    .containsExactly(expected);
+
+            assertThat(physical)
+                    .as(
+                            "Ocupação física entre %s e %s",
+                            from,
+                            to
+                    )
+                    .containsExactly(expected);
+
+        } else {
+
+            assertThat(logical)
+                    .as(
+                            "Ocupação lógica entre %s e %s",
+                            from,
+                            to
+                    )
+                    .isEmpty();
+
+            assertThat(physical)
+                    .as(
+                            "Ocupação física entre %s e %s",
+                            from,
+                            to
+                    )
+                    .isEmpty();
+        }
+    }
+
+    private void insertConfirmedCandidateDirectly(
+            Booking reference,
+            UUID candidateId,
+            Instant start
+    ) {
+
+        int durationMinutes = 60;
+
+        Instant end = start.plus(
+                durationMinutes,
+                ChronoUnit.MINUTES
+        );
+
+        int inserted = jdbc.update("""
+                        INSERT INTO appointments (
+                            id,
+                            tenant_id,
+                            customer_id,
+                            professional_id,
+                            service_id,
+                            start_at,
+                            end_at,
+                            occupied_start_at,
+                            occupied_end_at,
+                            status,
+                            service_name_snapshot,
+                            duration_minutes_snapshot,
+                            buffer_before_minutes_snapshot,
+                            buffer_after_minutes_snapshot,
+                            price_snapshot,
+                            customer_message,
+                            expires_at,
+                            created_at,
+                            updated_at,
+                            schedule_revision
+                        )
+                        VALUES (
+                            ?, ?, ?, ?, ?,
+                            ?, ?, ?, ?,
+                            'CONFIRMED',
+                            ?, ?,
+                            0, 0,
+                            ?,
+                            NULL,
+                            NULL,
+                            clock_timestamp(),
+                            clock_timestamp(),
+                            0
+                        )
+                        """,
+                candidateId,
+                reference.tenantId(),
+                reference.customerId(),
+                reference.professionalId(),
+                reference.serviceId(),
+                Timestamp.from(start),
+                Timestamp.from(end),
+                Timestamp.from(start),
+                Timestamp.from(end),
+                reference.serviceNameSnapshot(),
+                durationMinutes,
+                reference.priceSnapshot()
+        );
+
+        assertThat(inserted)
+                .isEqualTo(1);
     }
 }

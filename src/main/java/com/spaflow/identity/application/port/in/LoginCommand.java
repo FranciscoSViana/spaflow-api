@@ -7,4 +7,13 @@ public record LoginCommand(
         String password,
         UUID tenantId
 ) {
+
+    @Override
+    public String toString() {
+        return "LoginCommand[" +
+                "email=REDACTED" +
+                ", password=REDACTED" +
+                ", tenantId=" + tenantId +
+                "]";
+    }
 }

@@ -1,31 +1,24 @@
+
 package com.spaflow.identity.application.usecase;
 
 import com.spaflow.identity.application.exception.InvalidRefreshSessionException;
-import com.spaflow.identity.application.port.in.AuthenticatedIdentity;
-import com.spaflow.identity.application.port.in.RevokeRefreshSessionUseCase;
-import com.spaflow.identity.application.port.in.RotateRefreshTokenUseCase;
-import com.spaflow.identity.application.port.in.RotatedRefreshToken;
+import com.spaflow.identity.application.port.in.*;
 import com.spaflow.identity.application.port.out.*;
-import com.spaflow.identity.domain.model.RefreshSession;
-import com.spaflow.identity.domain.model.RefreshSessionFamily;
-import com.spaflow.identity.domain.model.TenantMembership;
-import com.spaflow.identity.domain.model.User;
+import com.spaflow.identity.domain.model.*;
 import com.spaflow.tenant.application.port.out.TenantRepositoryPort;
 import com.spaflow.tenant.domain.model.TenantStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
 @Service
-public class RefreshSessionApplicationService
-        implements RotateRefreshTokenUseCase, RevokeRefreshSessionUseCase {
+public class RefreshSessionApplicationService implements RotateRefreshTokenUseCase, RevokeRefreshSessionUseCase {
 
-    private static final Duration REFRESH_TTL = Duration.ofDays(7);
+    private static final String LOGOUT = "LOGOUT";
 
     private static final String REUSE_DETECTED = "REUSE_DETECTED";
 
@@ -39,6 +32,9 @@ public class RefreshSessionApplicationService
     private final TenantRepositoryPort tenantRepository;
     private final TransactionTemplate transactionTemplate;
     private final Clock clock;
+    private final RefreshSessionPolicy sessionPolicy;
+    private final AccessTokenPort accessTokenPort;
+    private final SecurityAuditApplicationService securityAudit;
 
     public RefreshSessionApplicationService(
             RefreshSessionRepositoryPort sessionRepository,
@@ -48,7 +44,10 @@ public class RefreshSessionApplicationService
             TenantMembershipRepositoryPort membershipRepository,
             TenantRepositoryPort tenantRepository,
             TransactionTemplate transactionTemplate,
-            Clock clock
+            Clock clock,
+            RefreshSessionPolicy sessionPolicy,
+            AccessTokenPort accessTokenPort,
+            SecurityAuditApplicationService securityAudit
     ) {
         this.sessionRepository = sessionRepository;
         this.familyRepository = familyRepository;
@@ -58,31 +57,61 @@ public class RefreshSessionApplicationService
         this.tenantRepository = tenantRepository;
         this.transactionTemplate = transactionTemplate;
         this.clock = clock;
+        this.sessionPolicy = sessionPolicy;
+        this.accessTokenPort = accessTokenPort;
+        this.securityAudit = securityAudit;
     }
 
     @Override
-    public RotatedRefreshToken rotate(String rawRefreshToken) {
+    public RotatedRefreshToken rotate(
+            String rawRefreshToken,
+            SecurityRequestContext context
+    ) {
+
+        Objects.requireNonNull(context);
 
         if (!isValidToken(rawRefreshToken)) {
+
+            securityAudit.recordIndependentFailure(
+                    SecurityAuditEventType.REFRESH_FAILURE,
+                    context
+            );
+
             throw new InvalidRefreshSessionException();
         }
 
-        String tokenHash = tokenGenerator.hash(rawRefreshToken);
+        String tokenHash =
+                tokenGenerator.hash(rawRefreshToken);
 
-        RotationOutcome outcome = transactionTemplate.execute(
-                status -> rotateInsideTransaction(tokenHash)
-        );
+        RotationOutcome outcome =
+                transactionTemplate.execute(
+                        status -> rotateInsideTransaction(
+                                tokenHash,
+                                context
+                        )
+                );
 
-        // Rejeitamos fora da transação para não desfazer
-        // a revogação da família em caso de replay.
-        if (outcome == null || outcome.token() == null) {
+        if (outcome == null) {
+
+            throw new IllegalStateException(
+                    "Não foi possível processar a rotação da sessão."
+            );
+        }
+
+        // A exceção é lançada fora da transação
+        // para preservar a revogação e a auditoria.
+        if (outcome.token() == null) {
+
             throw new InvalidRefreshSessionException();
         }
 
         return outcome.token();
     }
 
-    private RotationOutcome rotateInsideTransaction(String tokenHash) {
+    private RotationOutcome rotateInsideTransaction(
+            String tokenHash,
+            SecurityRequestContext context
+    ) {
 
         // Consulta escalar: não carrega a entidade JPA.
         UUID familyId = sessionRepository
@@ -90,7 +119,7 @@ public class RefreshSessionApplicationService
                 .orElse(null);
 
         if (familyId == null) {
-            return RotationOutcome.rejected();
+            return rejectUnknown(context);
         }
 
         // Primeiro bloqueamos a família.
@@ -99,23 +128,26 @@ public class RefreshSessionApplicationService
                 .orElse(null);
 
         if (family == null || !family.isActive()) {
-            return RotationOutcome.rejected();
+            return rejectUnknown(context);
         }
 
-        // Somente após bloquear a família,
-        // carregamos e bloqueamos a sessão.
+        // Depois bloqueamos a sessão.
         RefreshSession current = sessionRepository
                 .findByTokenHashForUpdate(tokenHash)
                 .orElse(null);
 
-        if (current == null || !belongsToFamily(current, family)) {
-            return RotationOutcome.rejected();
+        if (current == null
+                || !belongsToFamily(current, family)) {
+
+            return rejectUnknown(context);
         }
 
         Instant now = clock.instant();
 
-        // Token revogado e anteriormente substituído:
-        // possível reutilização de refresh token.
+        // ==========================================
+        // 1. DETECÇÃO DE REUTILIZAÇÃO
+        // ==========================================
+
         if (current.revokedAt() != null) {
 
             if (current.replacedBySessionId() != null) {
@@ -125,20 +157,78 @@ public class RefreshSessionApplicationService
 
                 familyRepository.save(revokedFamily);
 
-                // Revoga também os tokens sucessores
-                // que ainda estejam ativos.
-                sessionRepository.revokeActiveSessionsByFamilyId(
-                        family.id(),
-                        now
+                sessionRepository
+                        .revokeActiveSessionsByFamilyId(
+                                family.id(),
+                                now
+                        );
+
+                recordSuccess(
+                        family,
+                        SecurityAuditEventType.SESSION_FAMILY_REVOKED,
+                        context
+                );
+
+                return rejectKnown(
+                        family,
+                        SecurityAuditEventType.REFRESH_REUSE_DETECTED,
+                        context
                 );
             }
 
-            return RotationOutcome.rejected();
+            return rejectKnown(
+                    family,
+                    SecurityAuditEventType.REFRESH_FAILURE,
+                    context
+            );
         }
 
-        if (!current.isActive(now) || current.tenantId() == null) {
-            return RotationOutcome.rejected();
+        // ==========================================
+        // 2. EXPIRAÇÃO DA SESSÃO
+        // ==========================================
+
+        if (!current.isActive(now)) {
+
+            return rejectKnown(
+                    family,
+                    SecurityAuditEventType.REFRESH_SESSION_EXPIRED,
+                    context
+            );
         }
+
+        // ==========================================
+        // 3. VALIDAÇÃO DO CONTEXTO DA FAMÍLIA
+        // ==========================================
+
+        if (current.tenantId() == null
+                || now.isBefore(family.createdAt())) {
+
+            return rejectKnown(
+                    family,
+                    SecurityAuditEventType.REFRESH_FAILURE,
+                    context
+            );
+        }
+
+        // ==========================================
+        // 4. EXPIRAÇÃO ABSOLUTA DA FAMÍLIA
+        // ==========================================
+
+        if (sessionPolicy.isFamilyExpired(
+                family.createdAt(),
+                now
+        )) {
+
+            return rejectKnown(
+                    family,
+                    SecurityAuditEventType.REFRESH_FAMILY_EXPIRED,
+                    context
+            );
+        }
+
+        // ==========================================
+        // 5. VALIDAÇÃO DO USUÁRIO
+        // ==========================================
 
         User user = userRepository
                 .findById(current.userId())
@@ -147,8 +237,17 @@ public class RefreshSessionApplicationService
         if (user == null
                 || !user.canAuthenticate()
                 || user.emailVerifiedAt() == null) {
-            return RotationOutcome.rejected();
+
+            return rejectKnown(
+                    family,
+                    SecurityAuditEventType.REFRESH_FAILURE,
+                    context
+            );
         }
+
+        // ==========================================
+        // 6. VALIDAÇÃO DO TENANT
+        // ==========================================
 
         boolean tenantActive = tenantRepository
                 .findById(current.tenantId())
@@ -158,8 +257,17 @@ public class RefreshSessionApplicationService
                 .orElse(false);
 
         if (!tenantActive) {
-            return RotationOutcome.rejected();
+
+            return rejectKnown(
+                    family,
+                    SecurityAuditEventType.REFRESH_FAILURE,
+                    context
+            );
         }
+
+        // ==========================================
+        // 7. VALIDAÇÃO DA MEMBERSHIP
+        // ==========================================
 
         TenantMembership membership = membershipRepository
                 .findByTenantIdAndUserId(
@@ -170,59 +278,111 @@ public class RefreshSessionApplicationService
 
         if (membership == null
                 || !membership.canAccess(current.tenantId())) {
-            return RotationOutcome.rejected();
+
+            return rejectKnown(
+                    family,
+                    SecurityAuditEventType.REFRESH_FAILURE,
+                    context
+            );
         }
 
-        String newRawToken = tokenGenerator.generate();
-        String newTokenHash = tokenGenerator.hash(newRawToken);
+        // ==========================================
+        // 8. GERAÇÃO DO NOVO REFRESH TOKEN
+        // ==========================================
+
+        String newRawToken =
+                tokenGenerator.generate();
+
+        String newTokenHash =
+                tokenGenerator.hash(newRawToken);
 
         UUID newSessionId = UUID.randomUUID();
 
-        RefreshSession replacement = new RefreshSession(
-                newSessionId,
-                family.id(),
-                user.id(),
-                current.tenantId(),
-                newTokenHash,
-                now,
-                now.plus(REFRESH_TTL),
-                null,
-                null
-        );
+        Instant expiresAt =
+                sessionPolicy.calculateExpiration(
+                        family.createdAt(),
+                        now
+                );
+
+        RefreshSession replacement =
+                new RefreshSession(
+                        newSessionId,
+                        family.id(),
+                        user.id(),
+                        current.tenantId(),
+                        newTokenHash,
+                        now,
+                        expiresAt,
+                        null,
+                        null
+                );
 
         sessionRepository.save(replacement);
 
-        RefreshSession revoked = current.revoke(
-                now,
-                newSessionId
-        );
+        // Revoga a sessão anterior e vincula a sucessora.
+        RefreshSession revoked =
+                current.revoke(
+                        now,
+                        newSessionId
+                );
 
         sessionRepository.save(revoked);
 
-        AuthenticatedIdentity identity = new AuthenticatedIdentity(
-                user.id(),
-                current.tenantId(),
-                user.email(),
-                user.fullName(),
-                membership.role()
+        // ==========================================
+        // 9. EMISSÃO DO ACCESS TOKEN
+        // ==========================================
+
+        AuthenticatedIdentity identity =
+                new AuthenticatedIdentity(
+                        user.id(),
+                        current.tenantId(),
+                        user.email(),
+                        user.fullName(),
+                        membership.role()
+                );
+
+        String accessToken =
+                accessTokenPort.issue(identity);
+
+        RotatedRefreshToken rotatedToken =
+                new RotatedRefreshToken(
+                        accessToken,
+                        newRawToken,
+                        identity,
+                        expiresAt
+                );
+
+        // ==========================================
+        // 10. AUDITORIA DE SUCESSO
+        // ==========================================
+
+        recordSuccess(
+                family,
+                SecurityAuditEventType.REFRESH_SUCCESS,
+                context
         );
 
-        return RotationOutcome.success(
-                new RotatedRefreshToken(
-                        newRawToken,
-                        identity
-                )
-        );
+        return RotationOutcome.success(rotatedToken);
     }
 
+    // ==============================================
+    // LOGOUT E REVOGAÇÃO DA FAMÍLIA
+    // ==============================================
+
     @Override
-    public void revoke(String rawRefreshToken) {
+    public void revoke(
+            String rawRefreshToken,
+            SecurityRequestContext context
+    ) {
+
+        Objects.requireNonNull(context);
 
         if (!isValidToken(rawRefreshToken)) {
             return;
         }
 
-        String tokenHash = tokenGenerator.hash(rawRefreshToken);
+        String tokenHash =
+                tokenGenerator.hash(rawRefreshToken);
 
         transactionTemplate.executeWithoutResult(status -> {
 
@@ -234,7 +394,8 @@ public class RefreshSessionApplicationService
                 return;
             }
 
-            // Mantém a mesma ordem de bloqueios da rotação.
+            // Preserva a ordem global dos bloqueios:
+            // primeiro a família, depois a sessão.
             RefreshSessionFamily family = familyRepository
                     .findByIdForUpdate(familyId)
                     .orElse(null);
@@ -247,27 +408,60 @@ public class RefreshSessionApplicationService
                     .findByTokenHashForUpdate(tokenHash)
                     .orElse(null);
 
-            if (current == null || !belongsToFamily(current, family)) {
+            if (current == null
+                    || !belongsToFamily(current, family)) {
+
                 return;
             }
 
             Instant now = clock.instant();
 
-            if (current.revokedAt() != null || !current.isActive(now)) {
+            // Permite identificar a família durante
+            // um logout concorrente com a rotação.
+            boolean rotatedToken =
+                    current.revokedAt() != null
+                            && current.replacedBySessionId() != null;
+
+            if (!current.isActive(now) && !rotatedToken) {
                 return;
             }
 
-            // Logout revoga apenas esta sessão.
-            sessionRepository.save(
-                    current.revoke(now, null)
+            RefreshSessionFamily revokedFamily =
+                    family.revoke(now, LOGOUT);
+
+            familyRepository.save(revokedFamily);
+
+            sessionRepository
+                    .revokeActiveSessionsByFamilyId(
+                            family.id(),
+                            now
+                    );
+
+            // Auditoria da revogação efetiva.
+            recordSuccess(
+                    family,
+                    SecurityAuditEventType.SESSION_FAMILY_REVOKED,
+                    context
+            );
+
+            // Auditoria do logout.
+            recordSuccess(
+                    family,
+                    SecurityAuditEventType.LOGOUT_SUCCESS,
+                    context
             );
         });
     }
+
+    // ==============================================
+    // VALIDAÇÕES AUXILIARES
+    // ==============================================
 
     private boolean belongsToFamily(
             RefreshSession session,
             RefreshSessionFamily family
     ) {
+
         return session.familyId().equals(family.id())
                 && session.userId().equals(family.userId())
                 && Objects.equals(
@@ -277,18 +471,87 @@ public class RefreshSessionApplicationService
     }
 
     private boolean isValidToken(String token) {
-        return token != null && token.matches(TOKEN_PATTERN);
+
+        return token != null
+                && token.matches(TOKEN_PATTERN);
     }
+
+    // ==============================================
+    // AUDITORIA DE FALHA SEM IDENTIDADE CONHECIDA
+    // ==============================================
+
+    private RotationOutcome rejectUnknown(
+            SecurityRequestContext context
+    ) {
+
+        securityAudit.recordInCurrentTransaction(
+                null,
+                null,
+                SecurityAuditEventType.REFRESH_FAILURE,
+                SecurityAuditOutcome.FAILURE,
+                context
+        );
+
+        return RotationOutcome.rejected();
+    }
+
+    // ==============================================
+    // AUDITORIA DE FALHA COM IDENTIDADE CONHECIDA
+    // ==============================================
+
+    private RotationOutcome rejectKnown(
+            RefreshSessionFamily family,
+            SecurityAuditEventType eventType,
+            SecurityRequestContext context
+    ) {
+
+        securityAudit.recordInCurrentTransaction(
+                family.userId(),
+                family.tenantId(),
+                eventType,
+                SecurityAuditOutcome.FAILURE,
+                context
+        );
+
+        return RotationOutcome.rejected();
+    }
+
+    // ==============================================
+    // AUDITORIA DE SUCESSO
+    // ==============================================
+
+    private void recordSuccess(
+            RefreshSessionFamily family,
+            SecurityAuditEventType eventType,
+            SecurityRequestContext context
+    ) {
+
+        securityAudit.recordInCurrentTransaction(
+                family.userId(),
+                family.tenantId(),
+                eventType,
+                SecurityAuditOutcome.SUCCESS,
+                context
+        );
+    }
+
+    // ==============================================
+    // RESULTADO INTERNO DA ROTAÇÃO
+    // ==============================================
 
     private record RotationOutcome(
             RotatedRefreshToken token
     ) {
 
-        static RotationOutcome success(RotatedRefreshToken token) {
+        static RotationOutcome success(
+                RotatedRefreshToken token
+        ) {
+
             return new RotationOutcome(token);
         }
 
         static RotationOutcome rejected() {
+
             return new RotationOutcome(null);
         }
     }

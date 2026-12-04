@@ -10,6 +10,7 @@ import com.spaflow.service.domain.exception.ServiceDomainException;
 import com.spaflow.service.domain.model.ServiceCategory;
 import com.spaflow.service.domain.model.ServiceStatus;
 import com.spaflow.service.domain.model.SpaService;
+import com.spaflow.shared.application.port.out.ScheduleLockPort;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -26,13 +27,15 @@ public class ServiceCatalogApplicationService implements ManageServiceCatalogUse
 
     private final ServiceCategoryRepositoryPort categories;
     private final SpaServiceRepositoryPort services;
+    private final ScheduleLockPort scheduleLock;
 
     public ServiceCatalogApplicationService(
             ServiceCategoryRepositoryPort categories,
-            SpaServiceRepositoryPort services
+            SpaServiceRepositoryPort services, ScheduleLockPort scheduleLock
     ) {
         this.categories = categories;
         this.services = services;
+        this.scheduleLock = scheduleLock;
     }
 
     @Override
@@ -157,6 +160,7 @@ public class ServiceCatalogApplicationService implements ManageServiceCatalogUse
             Integer bufferAfterMinutes,
             BigDecimal price
     ) {
+        scheduleLock.acquire(tenantId);
 
         SpaService current = getService(
                 tenantId,
@@ -205,6 +209,7 @@ public class ServiceCatalogApplicationService implements ManageServiceCatalogUse
             UUID serviceId,
             ServiceStatus status
     ) {
+        scheduleLock.acquire(tenantId);
 
         SpaService current = getService(
                 tenantId,
@@ -220,6 +225,32 @@ public class ServiceCatalogApplicationService implements ManageServiceCatalogUse
         return services.save(
                 current.changeStatus(status)
         );
+    }
+
+    @Override
+    @Transactional
+    public SpaService changeVisibility(
+            UUID tenantId,
+            UUID serviceId,
+            boolean publicVisible
+    ) {
+
+        scheduleLock.acquire(tenantId);
+
+        SpaService current = getService(
+                tenantId,
+                serviceId
+        );
+
+        if (current.publicVisible() == publicVisible) {
+            return current;
+        }
+
+        SpaService updated = current.changeVisibility(
+                publicVisible
+        );
+
+        return services.save(updated);
     }
 
     private void requireActiveCategory(

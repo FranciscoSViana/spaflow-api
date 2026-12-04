@@ -17,11 +17,14 @@ public record SpaServiceResponse(
         int bufferAfterMinutes,
         BigDecimal price,
         ServiceStatus status,
+        boolean publicVisible,
         Instant createdAt,
         Instant updatedAt
 ) {
 
-    public static SpaServiceResponse from(SpaService service) {
+    public static SpaServiceResponse from(
+            SpaService service
+    ) {
         return new SpaServiceResponse(
                 service.id(),
                 service.categoryId(),
@@ -32,6 +35,7 @@ public record SpaServiceResponse(
                 service.bufferAfterMinutes(),
                 service.price(),
                 service.status(),
+                service.publicVisible(),
                 service.createdAt(),
                 service.updatedAt()
         );

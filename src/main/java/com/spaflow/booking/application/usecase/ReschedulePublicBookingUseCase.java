@@ -237,6 +237,10 @@ public class ReschedulePublicBookingUseCase {
         );
 
         // 13. Reavaliar ações disponíveis.
+        //
+        // A elegibilidade operacional já foi validada
+        // pelo BookingRescheduleService na mesma transação,
+        // protegida pelo lock da agenda do tenant.
         Instant resultTime = clock.instant();
 
         PublicBookingActions actions =
@@ -244,7 +248,8 @@ public class ReschedulePublicBookingUseCase {
                         updated,
                         policy,
                         resultTime,
-                        rescheduleCount + 1
+                        rescheduleCount + 1,
+                        true
                 );
 
         // 14. Persistir resultado idempotente original.

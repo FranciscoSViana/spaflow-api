@@ -10,6 +10,7 @@ import com.spaflow.professional.domain.model.ProfessionalService;
 import com.spaflow.professional.domain.model.ProfessionalStatus;
 import com.spaflow.service.application.port.out.SpaServiceRepositoryPort;
 import com.spaflow.service.domain.model.ServiceStatus;
+import com.spaflow.shared.application.port.out.ScheduleLockPort;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -25,15 +26,17 @@ public class ProfessionalApplicationService implements ManageProfessionalsUseCas
     private final ProfessionalRepositoryPort professionals;
     private final ProfessionalServiceRepositoryPort associations;
     private final SpaServiceRepositoryPort services;
+    private final ScheduleLockPort scheduleLock;
 
     public ProfessionalApplicationService(
             ProfessionalRepositoryPort professionals,
             ProfessionalServiceRepositoryPort associations,
-            SpaServiceRepositoryPort services
+            SpaServiceRepositoryPort services, ScheduleLockPort scheduleLock
     ) {
         this.professionals = professionals;
         this.associations = associations;
         this.services = services;
+        this.scheduleLock = scheduleLock;
     }
 
     @Override
@@ -78,10 +81,21 @@ public class ProfessionalApplicationService implements ManageProfessionalsUseCas
             String phone,
             String biography
     ) {
-        Professional current = get(tenantId, professionalId);
+
+        scheduleLock.acquire(tenantId);
+
+        Professional current = get(
+                tenantId,
+                professionalId
+        );
 
         return professionals.save(
-                current.update(fullName, email, phone, biography)
+                current.update(
+                        fullName,
+                        email,
+                        phone,
+                        biography
+                )
         );
     }
 
@@ -92,14 +106,22 @@ public class ProfessionalApplicationService implements ManageProfessionalsUseCas
             UUID professionalId,
             ProfessionalStatus status
     ) {
+
         if (status == null) {
             throw new ProfessionalDomainException(
                     "O status é obrigatório."
             );
         }
 
+        scheduleLock.acquire(tenantId);
+
+        Professional current = get(
+                tenantId,
+                professionalId
+        );
+
         return professionals.save(
-                get(tenantId, professionalId).changeStatus(status)
+                current.changeStatus(status)
         );
     }
 
@@ -112,6 +134,8 @@ public class ProfessionalApplicationService implements ManageProfessionalsUseCas
             BigDecimal customPrice,
             Integer customDurationMinutes
     ) {
+        scheduleLock.acquire(tenantId);
+
         Professional professional = get(tenantId, professionalId);
 
         if (!professional.canReceiveAppointments()) {
@@ -171,6 +195,8 @@ public class ProfessionalApplicationService implements ManageProfessionalsUseCas
             UUID professionalId,
             UUID serviceId
     ) {
+        scheduleLock.acquire(tenantId);
+
         get(tenantId, professionalId);
 
         if (!associations.exists(
@@ -184,5 +210,31 @@ public class ProfessionalApplicationService implements ManageProfessionalsUseCas
         associations.delete(
                 tenantId, professionalId, serviceId
         );
+    }
+
+    @Override
+    @Transactional
+    public Professional changeVisibility(
+            UUID tenantId,
+            UUID professionalId,
+            boolean publicVisible
+    ) {
+
+        scheduleLock.acquire(tenantId);
+
+        Professional current = get(
+                tenantId,
+                professionalId
+        );
+
+        if (current.publicVisible() == publicVisible) {
+            return current;
+        }
+
+        Professional updated = current.changeVisibility(
+                publicVisible
+        );
+
+        return professionals.save(updated);
     }
 }

@@ -13,9 +13,35 @@ public record Professional(
         String phone,
         String biography,
         ProfessionalStatus status,
+        boolean publicVisible,
         Instant createdAt,
         Instant updatedAt
 ) {
+
+    public Professional(
+            UUID id,
+            UUID tenantId,
+            String fullName,
+            String email,
+            String phone,
+            String biography,
+            ProfessionalStatus status,
+            Instant createdAt,
+            Instant updatedAt
+    ) {
+        this(
+                id,
+                tenantId,
+                fullName,
+                email,
+                phone,
+                biography,
+                status,
+                false,
+                createdAt,
+                updatedAt
+        );
+    }
 
     public Professional {
         if (id == null || tenantId == null
@@ -74,6 +100,7 @@ public record Professional(
                 phone,
                 biography,
                 ProfessionalStatus.ACTIVE,
+                false,
                 now,
                 now
         );
@@ -93,12 +120,15 @@ public record Professional(
                 phone,
                 biography,
                 status,
+                publicVisible,
                 createdAt,
                 Instant.now()
         );
     }
 
-    public Professional changeStatus(ProfessionalStatus newStatus) {
+    public Professional changeStatus(
+            ProfessionalStatus newStatus
+    ) {
         return new Professional(
                 id,
                 tenantId,
@@ -107,9 +137,36 @@ public record Professional(
                 phone,
                 biography,
                 newStatus,
+                publicVisible,
                 createdAt,
                 Instant.now()
         );
+    }
+
+    public Professional changeVisibility(
+            boolean newPublicVisible
+    ) {
+        if (publicVisible == newPublicVisible) {
+            return this;
+        }
+
+        return new Professional(
+                id,
+                tenantId,
+                fullName,
+                email,
+                phone,
+                biography,
+                status,
+                newPublicVisible,
+                createdAt,
+                Instant.now()
+        );
+    }
+
+    public boolean isPubliclyAvailable() {
+        return status == ProfessionalStatus.ACTIVE
+                && publicVisible;
     }
 
     public boolean canReceiveAppointments() {

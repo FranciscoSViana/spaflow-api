@@ -13,10 +13,14 @@ public record ProfessionalResponse(
         String phone,
         String biography,
         ProfessionalStatus status,
+        boolean publicVisible,
         Instant createdAt,
         Instant updatedAt
 ) {
-    public static ProfessionalResponse from(Professional professional) {
+
+    public static ProfessionalResponse from(
+            Professional professional
+    ) {
         return new ProfessionalResponse(
                 professional.id(),
                 professional.fullName(),
@@ -24,6 +28,7 @@ public record ProfessionalResponse(
                 professional.phone(),
                 professional.biography(),
                 professional.status(),
+                professional.publicVisible(),
                 professional.createdAt(),
                 professional.updatedAt()
         );

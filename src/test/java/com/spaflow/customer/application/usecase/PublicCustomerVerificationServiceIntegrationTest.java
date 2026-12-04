@@ -830,6 +830,321 @@ class PublicCustomerVerificationServiceIntegrationTest {
                 .isNotBlank();
     }
 
+    @Test
+    void shouldRejectResendAfterSuccessfulVerification() {
+
+        UUID id = start().verificationId();
+
+        String code = currentCode(id);
+
+        var result = service.verify(
+                SLUG,
+                id,
+                code
+        );
+
+        assertThat(result.verified()).isTrue();
+
+        assertThat(result.verificationToken())
+                .isNotBlank();
+
+        // Elimina o cooldown como motivo da rejeição.
+        allowResend(id);
+
+        var previous = verification(id);
+
+        long previousNotifications =
+                notificationCount();
+
+        boolean accepted = service.resend(
+                SLUG,
+                id
+        );
+
+        assertThat(accepted).isFalse();
+
+        assertThat(verification(id))
+                .isEqualTo(previous);
+
+        assertThat(notificationCount())
+                .isEqualTo(previousNotifications);
+
+        assertThat(notificationCount(id, "PENDING"))
+                .isZero();
+
+        assertThat(notificationCount(id, "CANCELLED"))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void shouldRejectCorrectOtpAfterExpiration() {
+
+        UUID id = start().verificationId();
+
+        String code = currentCode(id);
+
+        // Simula uma verificacao criada ha dez minutos,
+        // com validade original de cinco minutos.
+        int updated = jdbc.update("""
+                        UPDATE public_customer_verifications
+                        SET created_at =
+                                statement_timestamp()
+                                - INTERVAL '10 minutes',
+                            last_sent_at =
+                                statement_timestamp()
+                                - INTERVAL '10 minutes',
+                            expires_at =
+                                statement_timestamp()
+                                - INTERVAL '5 minutes'
+                        WHERE id = ?
+                          AND tenant_id = ?
+                        """,
+                id,
+                tenantId
+        );
+
+        assertThat(updated).isEqualTo(1);
+
+        // Confirma que a verificacao esta expirada
+        // sem violar a integridade temporal.
+        Boolean expired = jdbc.queryForObject("""
+                        SELECT expires_at <= clock_timestamp()
+                           AND expires_at > created_at
+                        FROM public_customer_verifications
+                        WHERE id = ?
+                          AND tenant_id = ?
+                        """,
+                Boolean.class,
+                id,
+                tenantId
+        );
+
+        assertThat(expired).isTrue();
+
+        var previous = verification(id);
+
+        // Executa a verificacao com o codigo correto,
+        // mas fora do prazo de validade.
+        var result = service.verify(
+                SLUG,
+                id,
+                code
+        );
+
+        assertThat(result.verified())
+                .isFalse();
+
+        assertThat(result.verificationToken())
+                .isNull();
+
+        assertThat(result.tokenExpiresAt())
+                .isNull();
+
+        var persisted = verification(id);
+
+        // Nenhuma alteracao indevida deve ocorrer.
+        assertThat(persisted)
+                .isEqualTo(previous);
+
+        assertThat(persisted.get("email_verified_at"))
+                .isNull();
+
+        assertThat(persisted.get("verification_token_hash"))
+                .isNull();
+
+        assertThat(persisted.get("token_expires_at"))
+                .isNull();
+
+        assertThat(persisted.get("consumed_at"))
+                .isNull();
+
+        assertThat(persisted.get("attempts"))
+                .isEqualTo(0);
+    }
+
+    @Test
+    void shouldSerializeConcurrentVerificationAndResend()
+            throws Exception {
+
+        UUID id = start().verificationId();
+
+        String originalCode = currentCode(id);
+
+        allowResend(id);
+
+        var executor = Executors.newFixedThreadPool(2);
+
+        var ready = new CountDownLatch(2);
+
+        var startSignal = new CountDownLatch(1);
+
+        try {
+
+            var verificationFuture = executor.submit(() -> {
+
+                ready.countDown();
+
+                if (!startSignal.await(
+                        10,
+                        TimeUnit.SECONDS
+                )) {
+
+                    throw new IllegalStateException(
+                            "Timeout aguardando verificação"
+                    );
+                }
+
+                return service.verify(
+                        SLUG,
+                        id,
+                        originalCode
+                );
+            });
+
+            var resendFuture = executor.submit(() -> {
+
+                ready.countDown();
+
+                if (!startSignal.await(
+                        10,
+                        TimeUnit.SECONDS
+                )) {
+
+                    throw new IllegalStateException(
+                            "Timeout aguardando reenvio"
+                    );
+                }
+
+                return service.resend(
+                        SLUG,
+                        id
+                );
+            });
+
+            assertThat(
+                    ready.await(10, TimeUnit.SECONDS)
+            ).isTrue();
+
+            startSignal.countDown();
+
+            var verificationResult =
+                    verificationFuture.get(
+                            20,
+                            TimeUnit.SECONDS
+                    );
+
+            boolean resendAccepted =
+                    resendFuture.get(
+                            20,
+                            TimeUnit.SECONDS
+                    );
+
+            boolean verified =
+                    verificationResult.verified();
+
+            // Exatamente uma operação deve vencer.
+            assertThat(verified ^ resendAccepted)
+                    .isTrue();
+
+            var persisted = verification(id);
+
+            if (verified) {
+
+                assertThat(
+                        verificationResult.verificationToken()
+                ).isNotBlank();
+
+                assertThat(
+                        persisted.get("verification_token_hash")
+                ).isEqualTo(
+                        crypto.hashToken(
+                                verificationResult.verificationToken()
+                        )
+                );
+
+                assertThat(
+                        persisted.get("email_verified_at")
+                ).isNotNull();
+
+                assertThat(
+                        persisted.get("resend_count")
+                ).isEqualTo(0);
+
+                assertThat(
+                        notificationCount(id, "PENDING")
+                ).isZero();
+
+                assertThat(
+                        notificationCount(id, "CANCELLED")
+                ).isEqualTo(1);
+
+            } else {
+
+                assertThat(resendAccepted)
+                        .isTrue();
+
+                assertThat(
+                        verificationResult.verificationToken()
+                ).isNull();
+
+                assertThat(
+                        persisted.get("verification_token_hash")
+                ).isNull();
+
+                assertThat(
+                        persisted.get("email_verified_at")
+                ).isNull();
+
+                assertThat(
+                        persisted.get("resend_count")
+                ).isEqualTo(1);
+
+                assertThat(
+                        persisted.get("attempts")
+                ).isEqualTo(1);
+
+                assertThat(
+                        notificationCount(id, "PENDING")
+                ).isEqualTo(1);
+
+                assertThat(
+                        notificationCount(id, "CANCELLED")
+                ).isEqualTo(1);
+
+                String replacementCode =
+                        currentCode(id);
+
+                assertThat(replacementCode)
+                        .isNotEqualTo(originalCode);
+
+                var replacementResult =
+                        service.verify(
+                                SLUG,
+                                id,
+                                replacementCode
+                        );
+
+                assertThat(
+                        replacementResult.verified()
+                ).isTrue();
+
+                assertThat(
+                        replacementResult.verificationToken()
+                ).isNotBlank();
+
+                assertThat(
+                        notificationCount(id, "PENDING")
+                ).isZero();
+            }
+
+        } finally {
+
+            startSignal.countDown();
+
+            executor.shutdownNow();
+        }
+    }
+
     private long concurrentSuccesses(Callable<Boolean> operation) throws Exception {
 
         var executor = Executors.newFixedThreadPool(2);

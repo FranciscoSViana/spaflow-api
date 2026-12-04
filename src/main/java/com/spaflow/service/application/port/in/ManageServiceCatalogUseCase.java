@@ -61,4 +61,10 @@ public interface ManageServiceCatalogUseCase {
             UUID serviceId,
             ServiceStatus status
     );
+
+    SpaService changeVisibility(
+            UUID tenantId,
+            UUID serviceId,
+            boolean publicVisible
+    );
 }

@@ -9,6 +9,7 @@ import com.spaflow.service.domain.exception.ServiceDomainException;
 import com.spaflow.service.domain.model.ServiceCategory;
 import com.spaflow.service.domain.model.ServiceStatus;
 import com.spaflow.service.domain.model.SpaService;
+import com.spaflow.shared.application.port.out.ScheduleLockPort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -24,8 +25,7 @@ import static org.mockito.Mockito.*;
 
 class ServiceCatalogApplicationServiceTest {
 
-    private static final BigDecimal PRICE =
-            new BigDecimal("180.00");
+    private static final BigDecimal PRICE = new BigDecimal("180.00");
 
     private ServiceCategoryRepositoryPort categories;
     private SpaServiceRepositoryPort services;
@@ -33,6 +33,8 @@ class ServiceCatalogApplicationServiceTest {
 
     private UUID tenantId;
     private ServiceCategory category;
+
+    private ScheduleLockPort scheduleLock;
 
     @BeforeEach
     void setup() {
@@ -45,9 +47,14 @@ class ServiceCatalogApplicationServiceTest {
                 SpaServiceRepositoryPort.class
         );
 
+        scheduleLock = mock(
+                ScheduleLockPort.class
+        );
+
         useCase = new ServiceCatalogApplicationService(
                 categories,
-                services
+                services,
+                scheduleLock
         );
 
         tenantId = UUID.randomUUID();

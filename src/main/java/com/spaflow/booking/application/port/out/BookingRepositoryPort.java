@@ -71,16 +71,53 @@ public interface BookingRepositoryPort {
             int minimumCancellationNoticeHours
     );
 
-    boolean updateStatusIfCurrentAndTimeReached(
+    /**
+     * Conclui um atendimento confirmado quando o seu
+     * horário de término já foi atingido.
+     * <p>
+     * O chamador deve possuir uma transação ativa
+     * e o bloqueio da linha do agendamento.
+     *
+     * @return instante da transição persistida ou
+     * Optional.empty() quando não permitida.
+     */
+    Optional<Instant> completeIfAllowed(
             UUID tenantId,
-            UUID bookingId,
-            BookingStatus expectedStatus,
-            BookingStatus newStatus,
-            Instant allowedAt
+            UUID bookingId
+    );
+
+    /**
+     * Registra a ausência de um cliente quando o
+     * período de tolerância já foi atingido.
+     * <p>
+     * O chamador deve possuir uma transação ativa
+     * e o bloqueio da linha do agendamento.
+     *
+     * @return instante da transição persistida ou
+     * Optional.empty() quando não permitida.
+     */
+    Optional<Instant> markNoShowIfAllowed(
+            UUID tenantId,
+            UUID bookingId
     );
 
     Optional<Booking> findByIdForUpdate(
             UUID tenantId,
             UUID bookingId
+    );
+
+    /**
+     * Verifica se o profissional e o serviço permanecem
+     * operacionalmente elegíveis para um reagendamento.
+     *
+     * A visibilidade pública não interfere nesta validação.
+     *
+     * A consulta não altera os snapshots comerciais
+     * originalmente contratados.
+     */
+    boolean isOperationallyEligible(
+            UUID tenantId,
+            UUID professionalId,
+            UUID serviceId
     );
 }

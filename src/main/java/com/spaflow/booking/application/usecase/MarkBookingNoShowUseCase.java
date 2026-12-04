@@ -4,12 +4,13 @@ import com.spaflow.booking.application.port.out.BookingRepositoryPort;
 import com.spaflow.booking.domain.exception.BookingConflictException;
 import com.spaflow.booking.domain.exception.BookingNotFoundException;
 import com.spaflow.booking.domain.model.Booking;
+import com.spaflow.booking.domain.model.BookingActor;
 import com.spaflow.booking.domain.model.BookingStatus;
+import com.spaflow.shared.application.port.out.DatabaseTimePort;
 import com.spaflow.shared.application.port.out.ScheduleLockPort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
@@ -22,7 +23,7 @@ public class MarkBookingNoShowUseCase {
 
     private final BookingRepositoryPort repository;
 
-    private final Clock clock;
+    private final DatabaseTimePort databaseTime;
 
     private final RecordBookingStatusHistoryUseCase historyUseCase;
 
@@ -30,14 +31,18 @@ public class MarkBookingNoShowUseCase {
 
     public MarkBookingNoShowUseCase(
             BookingRepositoryPort repository,
-            Clock clock,
+            DatabaseTimePort databaseTime,
             RecordBookingStatusHistoryUseCase historyUseCase,
             ScheduleLockPort scheduleLock
     ) {
-        this.repository = repository;
-        this.clock = clock;
-        this.historyUseCase = historyUseCase;
-        this.scheduleLock = scheduleLock;
+
+        this.repository = Objects.requireNonNull(repository);
+
+        this.databaseTime = Objects.requireNonNull(databaseTime);
+
+        this.historyUseCase = Objects.requireNonNull(historyUseCase);
+
+        this.scheduleLock = Objects.requireNonNull(scheduleLock);
     }
 
     @Transactional
@@ -57,11 +62,16 @@ public class MarkBookingNoShowUseCase {
                 "Agendamento obrigatório."
         );
 
-        // Serializar a liberação da ocupação com
-        // criação, reagendamento e bloqueios.
+        Objects.requireNonNull(
+                changedBy,
+                "Administrador responsável obrigatório."
+        );
+
+        // Serializa a liberação da ocupação com
+        // as demais operações da agenda.
         scheduleLock.acquire(tenantId);
 
-        Booking booking = repository.findById(
+        Booking booking = repository.findByIdForUpdate(
                 tenantId,
                 bookingId
         ).orElseThrow(BookingNotFoundException::new);
@@ -73,7 +83,7 @@ public class MarkBookingNoShowUseCase {
             );
         }
 
-        Instant now = clock.instant();
+        Instant now = databaseTime.now();
 
         Instant allowedAt = booking.start()
                 .plus(NO_SHOW_GRACE_PERIOD);
@@ -85,31 +95,25 @@ public class MarkBookingNoShowUseCase {
             );
         }
 
-        // NO_SHOW libera a ocupação operacional,
-        // preservando os dados originais do agendamento.
-        boolean updated =
-                repository.updateStatusIfCurrentAndTimeReached(
-                        tenantId,
-                        bookingId,
-                        BookingStatus.CONFIRMED,
-                        BookingStatus.NO_SHOW,
-                        allowedAt
-                );
+        // Revalidação atômica da regra de negócio
+        // utilizando o relógio do PostgreSQL.
+        Instant markedAt = repository.markNoShowIfAllowed(
+                tenantId,
+                bookingId
+        ).orElseThrow(() ->
+                new BookingConflictException(
+                        "O agendamento foi modificado por outra operação."
+                )
+        );
 
-        if (!updated) {
-
-            throw new BookingConflictException(
-                    "O agendamento foi modificado por outra operação."
-            );
-        }
-
-        historyUseCase.execute(
+        historyUseCase.executeWithActor(
                 tenantId,
                 bookingId,
-                BookingStatus.CONFIRMED,
+                booking.status(),
                 BookingStatus.NO_SHOW,
-                changedBy,
-                null
+                BookingActor.admin(changedBy),
+                null,
+                markedAt
         );
 
         return repository.findById(

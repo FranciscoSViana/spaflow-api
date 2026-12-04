@@ -2,18 +2,22 @@ package com.spaflow.booking.application.usecase;
 
 import com.spaflow.availability.domain.exception.TimeBlockBookingConflictException;
 import com.spaflow.availability.domain.exception.WeeklyHoursBookingConflictException;
+import com.spaflow.booking.application.port.out.BookingHistoryRepositoryPort;
 import com.spaflow.booking.domain.exception.BookingConflictException;
 import com.spaflow.booking.domain.model.Booking;
+import com.spaflow.booking.domain.model.BookingActorType;
 import com.spaflow.booking.domain.model.BookingStatus;
 import com.spaflow.booking.support.BookingFinalizationTestSupport;
 import com.spaflow.booking.support.PostgresConcurrencyTestSupport;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalTime;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.function.Supplier;
@@ -24,16 +28,15 @@ class BookingFinalizationConcurrencyIntegrationTest extends BookingFinalizationT
 
     private static final Duration WAIT_TIMEOUT = Duration.ofSeconds(15);
 
+    @Autowired
+    private BookingHistoryRepositoryPort finalizationHistoryRepository;
+
     @Test
-    void shouldRejectCreationAfterConcurrentCompletion()
-            throws Exception {
+    void shouldRejectCreationAfterConcurrentCompletion() throws Exception {
 
-        ScheduleScenario scenario =
-                prepareScheduleScenario(65);
+        ScheduleScenario scenario = prepareScheduleScenario(65);
 
-        UUID customerId = createCustomer(
-                scenario.base().fixture()
-        );
+        UUID customerId = createCustomer(scenario.base().fixture());
 
         var result = executeWithBlockedOperation(
 
@@ -163,7 +166,7 @@ class BookingFinalizationConcurrencyIntegrationTest extends BookingFinalizationT
                 () -> markNoShow.execute(
                         original.tenantId(),
                         original.id(),
-                        null
+                        finalizationActorId
                 ),
 
                 () -> attempt(() ->
@@ -232,7 +235,7 @@ class BookingFinalizationConcurrencyIntegrationTest extends BookingFinalizationT
                 () -> markNoShow.execute(
                         original.tenantId(),
                         original.id(),
-                        null
+                        finalizationActorId
                 ),
 
                 () -> attempt(() ->
@@ -296,7 +299,7 @@ class BookingFinalizationConcurrencyIntegrationTest extends BookingFinalizationT
                 () -> markNoShow.execute(
                         original.tenantId(),
                         original.id(),
-                        null
+                        finalizationActorId
                 ),
 
                 () -> attempt(() ->
@@ -414,23 +417,53 @@ class BookingFinalizationConcurrencyIntegrationTest extends BookingFinalizationT
         assertCompetingFinalizations(prepareScenario(65), BookingStatus.NO_SHOW, true);
     }
 
-    private void assertCompetingFinalizations(Scenario scenario, BookingStatus winner,
-                                              boolean secondCompletes) throws Exception {
+    private void assertCompetingFinalizations(
+            Scenario scenario,
+            BookingStatus winner,
+            boolean secondCompletes
+    ) throws Exception {
+
         Booking original = scenario.booking();
+
         var result = executeWithBlockedOperation(
-                () -> winner == BookingStatus.COMPLETED ? complete(scenario)
-                        : markNoShow.execute(original.tenantId(), original.id(), null),
+
+                () -> winner == BookingStatus.COMPLETED
+                        ? complete(scenario)
+                        : markNoShow(scenario),
+
                 () -> attempt(() -> secondCompletes
-                        ? completeBooking.execute(original.tenantId(), original.id(), null)
-                        : markNoShow.execute(original.tenantId(), original.id(), null)),
-                false);
-        assertThat(result.first().status()).isEqualTo(winner);
-        assertThat(result.second().error()).isInstanceOf(BookingConflictException.class)
-                .hasMessage(secondCompletes
-                        ? "Somente agendamentos confirmados podem ser concluídos."
-                        : "Somente agendamentos confirmados podem ser marcados como ausência.");
-        assertThat(reload(scenario)).isEqualTo(result.first());
-        assertFinalizationHistory(original, winner);
+                        ? completeBooking.execute(
+                        original.tenantId(),
+                        original.id(),
+                        finalizationActorId
+                )
+                        : markNoShow.execute(
+                        original.tenantId(),
+                        original.id(),
+                        finalizationActorId
+                )),
+
+                false
+        );
+
+        assertThat(result.first().status())
+                .isEqualTo(winner);
+
+        assertThat(result.second().error())
+                .isInstanceOf(BookingConflictException.class)
+                .hasMessage(
+                        secondCompletes
+                                ? "Somente agendamentos confirmados podem ser concluídos."
+                                : "Somente agendamentos confirmados podem ser marcados como ausência."
+                );
+
+        assertThat(reload(scenario))
+                .isEqualTo(result.first());
+
+        assertFinalizationHistory(
+                original,
+                winner
+        );
     }
 
     @Test
@@ -469,7 +502,7 @@ class BookingFinalizationConcurrencyIntegrationTest extends BookingFinalizationT
         LocalTime proposedEnd = scenario.conflictingStart().atZone(scenario.offset()).toLocalTime();
         var result = executeWithBlockedOperation(
                 () -> completion ? complete(scenario.base())
-                        : markNoShow.execute(original.tenantId(), original.id(), null),
+                        : markNoShow.execute(original.tenantId(), original.id(), finalizationActorId),
                 () -> attempt(() -> availability.updateHours(hours.tenantId(), hours.id(),
                         hours.dayOfWeek(), hours.start(), proposedEnd)), false);
         BookingStatus expected = completion ? BookingStatus.COMPLETED : BookingStatus.NO_SHOW;
@@ -530,10 +563,114 @@ class BookingFinalizationConcurrencyIntegrationTest extends BookingFinalizationT
         }
     }
 
+    @Test
+    void shouldPersistOnlyWinningAdministratorWhenBothComplete()
+            throws Exception {
+
+        assertFinalizationCompetition(
+                BookingStatus.COMPLETED,
+                BookingStatus.COMPLETED,
+                false
+        );
+    }
+
+    @Test
+    void shouldPersistOnlyWinningAdministratorWhenBothMarkNoShow()
+            throws Exception {
+
+        assertFinalizationCompetition(
+                BookingStatus.NO_SHOW,
+                BookingStatus.NO_SHOW,
+                false
+        );
+    }
+
+    @Test
+    void shouldPersistCompletionActorWhenCompletionWinsAgainstNoShow()
+            throws Exception {
+
+        assertFinalizationCompetition(
+                BookingStatus.COMPLETED,
+                BookingStatus.NO_SHOW,
+                false
+        );
+    }
+
+    @Test
+    void shouldPersistNoShowActorWhenNoShowWinsAgainstCompletion()
+            throws Exception {
+
+        assertFinalizationCompetition(
+                BookingStatus.NO_SHOW,
+                BookingStatus.COMPLETED,
+                false
+        );
+    }
+
+    @Test
+    void shouldAllowSecondAdministratorToCompleteAfterFirstCompletionRollback()
+            throws Exception {
+
+        assertFinalizationCompetition(
+                BookingStatus.COMPLETED,
+                BookingStatus.COMPLETED,
+                true
+        );
+    }
+
+    @Test
+    void shouldAllowSecondAdministratorToMarkNoShowAfterFirstNoShowRollback()
+            throws Exception {
+
+        assertFinalizationCompetition(
+                BookingStatus.NO_SHOW,
+                BookingStatus.NO_SHOW,
+                true
+        );
+    }
+
+    @Test
+    void shouldAllowNoShowAfterConcurrentCompletionRollback()
+            throws Exception {
+
+        assertFinalizationCompetition(
+                BookingStatus.COMPLETED,
+                BookingStatus.NO_SHOW,
+                true
+        );
+    }
+
+    @Test
+    void shouldAllowCompletionAfterConcurrentNoShowRollback()
+            throws Exception {
+
+        assertFinalizationCompetition(
+                BookingStatus.NO_SHOW,
+                BookingStatus.COMPLETED,
+                true
+        );
+    }
+
     private <A, B> ConcurrentResult<A, B> executeWithBlockedOperation(
             Supplier<A> firstOperation,
             Callable<B> secondOperation,
             boolean rollbackFirst
+    ) throws Exception {
+
+        return executeWithBlockedOperation(
+                firstOperation,
+                secondOperation,
+                rollbackFirst,
+                () -> {
+                }
+        );
+    }
+
+    private <A, B> ConcurrentResult<A, B> executeWithBlockedOperation(
+            Supplier<A> firstOperation,
+            Callable<B> secondOperation,
+            boolean rollbackFirst,
+            Runnable whileBlocked
     ) throws Exception {
 
         CountDownLatch releaseFirst =
@@ -621,6 +758,15 @@ class BookingFinalizationConcurrencyIntegrationTest extends BookingFinalizationT
 
             assertThat(second.isDone()).isFalse();
 
+            // Executa as verificações enquanto a primeira
+            // transação permanece aberta e a segunda bloqueada.
+
+            whileBlocked.run();
+
+            assertThat(first.isDone()).isFalse();
+
+            assertThat(second.isDone()).isFalse();
+
             releaseFirst.countDown();
 
             A firstResult = first.get(
@@ -687,5 +833,468 @@ class BookingFinalizationConcurrencyIntegrationTest extends BookingFinalizationT
         boolean success() {
             return error == null;
         }
+    }
+
+    private Booking executeFinalizationAs(
+            Booking booking,
+            BookingStatus targetStatus,
+            UUID actorId
+    ) {
+
+        return switch (targetStatus) {
+
+            case COMPLETED -> completeBooking.execute(
+                    booking.tenantId(),
+                    booking.id(),
+                    actorId
+            );
+
+            case NO_SHOW -> markNoShow.execute(
+                    booking.tenantId(),
+                    booking.id(),
+                    actorId
+            );
+
+            default -> throw new IllegalArgumentException(
+                    "Status de finalização inválido: "
+                            + targetStatus
+            );
+        };
+    }
+
+    private Instant competitionFinalizationBoundary(
+            Booking booking,
+            BookingStatus targetStatus
+    ) {
+
+        return switch (targetStatus) {
+
+            case COMPLETED -> booking.end();
+
+            case NO_SHOW -> booking.start().plus(
+                    15,
+                    ChronoUnit.MINUTES
+            );
+
+            default -> throw new IllegalArgumentException(
+                    "Status de finalização inválido: "
+                            + targetStatus
+            );
+        };
+    }
+
+    private Instant competitionDatabaseNow() {
+
+        return jdbc.queryForObject(
+                "SELECT clock_timestamp()",
+                (rs, rowNum) -> rs.getTimestamp(1)
+                        .toInstant()
+        );
+    }
+
+    private String expectedFinalizationConflictMessage(
+            BookingStatus targetStatus
+    ) {
+
+        return switch (targetStatus) {
+
+            case COMPLETED -> "Somente agendamentos confirmados podem ser concluídos.";
+
+            case NO_SHOW -> "Somente agendamentos confirmados podem ser marcados como ausência.";
+
+            default -> throw new IllegalArgumentException(
+                    "Status de finalização inválido: "
+                            + targetStatus
+            );
+        };
+    }
+
+    private void assertFinalizationCompetition(
+            BookingStatus firstTarget,
+            BookingStatus secondTarget,
+            boolean rollbackFirst
+    ) throws Exception {
+
+        // =====================================================
+        // 1. PREPARAÇÃO DO CENÁRIO
+        // =====================================================
+
+        Scenario scenario = prepareScenario(65);
+
+        Booking original = scenario.booking();
+
+        UUID firstActor = UUID.randomUUID();
+
+        UUID secondActor = UUID.randomUUID();
+
+        assertThat(firstActor)
+                .isNotEqualTo(secondActor);
+
+        assertThat(original.status())
+                .isEqualTo(BookingStatus.CONFIRMED);
+
+        Instant lowerBound = competitionDatabaseNow();
+
+        // As duas operações precisam de estar temporalmente
+        // elegíveis antes da disputa.
+
+        assertThat(lowerBound)
+                .isAfterOrEqualTo(
+                        competitionFinalizationBoundary(
+                                original,
+                                firstTarget
+                        )
+                );
+
+        assertThat(lowerBound)
+                .isAfterOrEqualTo(
+                        competitionFinalizationBoundary(
+                                original,
+                                secondTarget
+                        )
+                );
+
+        var historyBefore = List.copyOf(
+                finalizationHistoryRepository.findByBookingId(
+                        original.tenantId(),
+                        original.id()
+                )
+        );
+
+        assertNoFinalizationHistory(original);
+
+        // =====================================================
+        // 2. EXECUÇÃO CONCORRENTE
+        // =====================================================
+
+        var result = executeWithBlockedOperation(
+
+                () -> executeFinalizationAs(
+                        original,
+                        firstTarget,
+                        firstActor
+                ),
+
+                () -> attempt(() ->
+                        executeFinalizationAs(
+                                original,
+                                secondTarget,
+                                secondActor
+                        )
+                ),
+
+                rollbackFirst,
+
+                () -> {
+
+                    // Outra sessão não pode visualizar
+                    // alterações ainda não confirmadas.
+
+                    Booking externallyVisible =
+                            reload(scenario);
+
+                    assertThat(externallyVisible)
+                            .isEqualTo(original);
+
+                    assertThat(externallyVisible.status())
+                            .isEqualTo(
+                                    BookingStatus.CONFIRMED
+                            );
+
+                    var externallyVisibleHistory =
+                            finalizationHistoryRepository
+                                    .findByBookingId(
+                                            original.tenantId(),
+                                            original.id()
+                                    );
+
+                    assertThat(externallyVisibleHistory)
+                            .containsExactlyElementsOf(
+                                    historyBefore
+                            );
+                }
+        );
+
+        Instant upperBound = competitionDatabaseNow();
+
+        // =====================================================
+        // 3. VALIDAÇÃO DA PRIMEIRA OPERAÇÃO
+        // =====================================================
+
+        Booking firstResult = result.first();
+
+        assertThat(firstResult)
+                .isNotNull();
+
+        assertThat(firstResult.status())
+                .isEqualTo(firstTarget);
+
+        assertThat(firstResult)
+                .usingRecursiveComparison()
+                .ignoringFields(
+                        "status",
+                        "updatedAt"
+                )
+                .isEqualTo(original);
+
+        assertThat(firstResult.updatedAt())
+                .isBetween(
+                        lowerBound,
+                        upperBound
+                );
+
+        // =====================================================
+        // 4. IDENTIFICAÇÃO DO RESULTADO VENCEDOR
+        // =====================================================
+
+        Booking expectedPersisted;
+
+        BookingStatus expectedStatus;
+
+        UUID winningActor;
+
+        UUID losingActor;
+
+        if (rollbackFirst) {
+
+            // A primeira operação foi revertida.
+            // A segunda precisa de conseguir finalizar.
+
+            assertThat(result.second().success())
+                    .isTrue();
+
+            assertThat(result.second().error())
+                    .isNull();
+
+            assertThat(result.second().value())
+                    .isNotNull();
+
+            expectedPersisted =
+                    result.second().value();
+
+            expectedStatus = secondTarget;
+
+            winningActor = secondActor;
+
+            losingActor = firstActor;
+
+            assertThat(expectedPersisted.status())
+                    .isEqualTo(secondTarget);
+
+            assertThat(expectedPersisted.updatedAt())
+                    .isAfterOrEqualTo(
+                            firstResult.updatedAt()
+                    );
+
+        } else {
+
+            // A primeira operação realizou commit.
+            // A segunda deve encontrar um estado terminal.
+
+            assertThat(result.second().success())
+                    .isFalse();
+
+            assertThat(result.second().value())
+                    .isNull();
+
+            assertThat(result.second().error())
+                    .isInstanceOf(
+                            BookingConflictException.class
+                    )
+                    .hasMessage(
+                            expectedFinalizationConflictMessage(
+                                    secondTarget
+                            )
+                    );
+
+            expectedPersisted = firstResult;
+
+            expectedStatus = firstTarget;
+
+            winningActor = firstActor;
+
+            losingActor = secondActor;
+        }
+
+        // =====================================================
+        // 5. VALIDAÇÃO DO ESTADO PERSISTIDO
+        // =====================================================
+
+        Booking persisted = reload(scenario);
+
+        assertThat(persisted)
+                .isEqualTo(expectedPersisted);
+
+        assertThat(persisted.status())
+                .isEqualTo(expectedStatus);
+
+        assertThat(persisted)
+                .usingRecursiveComparison()
+                .ignoringFields(
+                        "status",
+                        "updatedAt"
+                )
+                .isEqualTo(original);
+
+        assertThat(persisted.scheduleRevision())
+                .isEqualTo(
+                        original.scheduleRevision()
+                );
+
+        assertThat(persisted.updatedAt())
+                .isBetween(
+                        lowerBound,
+                        upperBound
+                );
+
+        assertThat(persisted.updatedAt())
+                .isAfterOrEqualTo(
+                        competitionFinalizationBoundary(
+                                original,
+                                expectedStatus
+                        )
+                );
+
+        // =====================================================
+        // 6. VALIDAÇÃO DO HISTÓRICO
+        // =====================================================
+
+        var historyAfter =
+                finalizationHistoryRepository.findByBookingId(
+                        original.tenantId(),
+                        original.id()
+                );
+
+        assertThat(historyAfter)
+                .hasSize(
+                        historyBefore.size() + 1
+                );
+
+        // Todos os registros anteriores devem permanecer.
+
+        assertThat(historyAfter)
+                .containsAll(historyBefore);
+
+        var finalizations = historyAfter.stream()
+                .filter(history ->
+                        history.newStatus()
+                                == BookingStatus.COMPLETED
+                                || history.newStatus()
+                                == BookingStatus.NO_SHOW
+                )
+                .toList();
+
+        assertThat(finalizations)
+                .hasSize(1);
+
+        var transition = finalizations.getFirst();
+
+        assertThat(transition.tenantId())
+                .isEqualTo(
+                        original.tenantId()
+                );
+
+        assertThat(transition.bookingId())
+                .isEqualTo(
+                        original.id()
+                );
+
+        assertThat(transition.previousStatus())
+                .isEqualTo(
+                        BookingStatus.CONFIRMED
+                );
+
+        assertThat(transition.newStatus())
+                .isEqualTo(expectedStatus);
+
+        assertThat(transition.actorType())
+                .isEqualTo(
+                        BookingActorType.ADMIN_USER
+                );
+
+        assertThat(transition.changedBy())
+                .isEqualTo(winningActor)
+                .isNotEqualTo(losingActor);
+
+        assertThat(transition.actorCustomerId())
+                .isNull();
+
+        assertThat(transition.reason())
+                .isNull();
+
+        assertThat(transition.changedAt())
+                .isEqualTo(
+                        persisted.updatedAt()
+                );
+
+        assertThat(
+                transition.changedAt().getNano() % 1_000
+        ).isZero();
+
+        // Nenhum registro adicional do administrador
+        // perdedor pode permanecer após a disputa.
+
+        assertThat(finalizations)
+                .noneMatch(history ->
+                        losingActor.equals(
+                                history.changedBy()
+                        )
+                );
+
+        // =====================================================
+        // 7. PROTEÇÃO CONTRA NOVAS FINALIZAÇÕES
+        // =====================================================
+
+        UUID thirdActor = UUID.randomUUID();
+
+        var repeatedCompletion = attempt(() ->
+                executeFinalizationAs(
+                        persisted,
+                        BookingStatus.COMPLETED,
+                        thirdActor
+                )
+        );
+
+        assertThat(repeatedCompletion.error())
+                .isInstanceOf(
+                        BookingConflictException.class
+                )
+                .hasMessage(
+                        expectedFinalizationConflictMessage(
+                                BookingStatus.COMPLETED
+                        )
+                );
+
+        var repeatedNoShow = attempt(() ->
+                executeFinalizationAs(
+                        persisted,
+                        BookingStatus.NO_SHOW,
+                        thirdActor
+                )
+        );
+
+        assertThat(repeatedNoShow.error())
+                .isInstanceOf(
+                        BookingConflictException.class
+                )
+                .hasMessage(
+                        expectedFinalizationConflictMessage(
+                                BookingStatus.NO_SHOW
+                        )
+                );
+
+        // =====================================================
+        // 8. VALIDAÇÃO FINAL
+        // =====================================================
+
+        assertThat(reload(scenario))
+                .isEqualTo(persisted);
+
+        assertThat(
+                finalizationHistoryRepository.findByBookingId(
+                        original.tenantId(),
+                        original.id()
+                )
+        ).containsExactlyElementsOf(historyAfter);
     }
 }

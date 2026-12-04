@@ -1,7 +1,9 @@
 package com.spaflow.identity.application.usecase;
 
 import com.spaflow.identity.application.exception.InvalidRefreshSessionException;
+import com.spaflow.identity.application.port.in.AuthenticatedIdentity;
 import com.spaflow.identity.application.port.in.RotatedRefreshToken;
+import com.spaflow.identity.application.port.in.SecurityRequestContext;
 import com.spaflow.identity.application.port.out.*;
 import com.spaflow.identity.domain.model.*;
 import com.spaflow.tenant.application.port.out.TenantRepositoryPort;
@@ -19,6 +21,7 @@ import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
@@ -58,6 +61,12 @@ class RefreshSessionApplicationServiceTest {
     @Mock
     private TransactionTemplate transactionTemplate;
 
+    @Mock
+    private AccessTokenPort accessTokenPort;
+
+    @Mock
+    private SecurityAuditApplicationService securityAudit;
+
     private RefreshSessionApplicationService service;
 
     private UUID tenantId;
@@ -78,7 +87,13 @@ class RefreshSessionApplicationServiceTest {
                 membershipRepository,
                 tenantRepository,
                 transactionTemplate,
-                clock
+                clock,
+                new RefreshSessionPolicy(
+                        Duration.ofDays(7),
+                        Duration.ofDays(30)
+                ),
+                accessTokenPort,
+                securityAudit
         );
 
         tenantId = UUID.randomUUID();
@@ -128,6 +143,21 @@ class RefreshSessionApplicationServiceTest {
         });
     }
 
+    private void simulateLogoutTransaction() {
+
+        doAnswer(invocation -> {
+
+            Consumer<TransactionStatus> callback =
+                    invocation.getArgument(0);
+
+            callback.accept(mock(TransactionStatus.class));
+
+            return null;
+
+        }).when(transactionTemplate)
+                .executeWithoutResult(any());
+    }
+
     private void prepareSession(RefreshSession current) {
 
         when(tokenGenerator.hash(OLD_TOKEN))
@@ -159,6 +189,12 @@ class RefreshSessionApplicationServiceTest {
                 familyRepository,
                 transactionTemplate
         );
+
+        verify(securityAudit)
+                .recordIndependentFailure(
+                        eq(SecurityAuditEventType.REFRESH_FAILURE),
+                        any(SecurityRequestContext.class)
+                );
     }
 
     @Test
@@ -181,6 +217,15 @@ class RefreshSessionApplicationServiceTest {
         verifyNoInteractions(familyRepository);
 
         verify(sessionRepository, never()).save(any());
+
+        verify(securityAudit)
+                .recordInCurrentTransaction(
+                        isNull(),
+                        isNull(),
+                        eq(SecurityAuditEventType.REFRESH_FAILURE),
+                        eq(SecurityAuditOutcome.FAILURE),
+                        any(SecurityRequestContext.class)
+                );
     }
 
     @Test
@@ -203,6 +248,15 @@ class RefreshSessionApplicationServiceTest {
                 .revokeActiveSessionsByFamilyId(
                         any(UUID.class),
                         any(Instant.class)
+                );
+
+        verify(securityAudit)
+                .recordInCurrentTransaction(
+                        eq(user.id()),
+                        eq(tenantId),
+                        eq(SecurityAuditEventType.REFRESH_FAILURE),
+                        eq(SecurityAuditOutcome.FAILURE),
+                        any(SecurityRequestContext.class)
                 );
     }
 
@@ -240,6 +294,10 @@ class RefreshSessionApplicationServiceTest {
 
         when(tokenGenerator.hash(NEW_TOKEN))
                 .thenReturn("b".repeat(64));
+
+        when(accessTokenPort.issue(
+                any(AuthenticatedIdentity.class)
+        )).thenReturn("access-token-renovado");
 
         RotatedRefreshToken result =
                 service.rotate(OLD_TOKEN);
@@ -282,7 +340,28 @@ class RefreshSessionApplicationServiceTest {
 
         assertNotNull(revoked.revokedAt());
 
+        assertEquals(
+                "access-token-renovado",
+                result.accessToken()
+        );
+
+        assertEquals(
+                NOW.plus(Duration.ofDays(7)),
+                result.refreshExpiresAt()
+        );
+
+        verify(accessTokenPort).issue(result.identity());
+
         verify(familyRepository, never()).save(any());
+
+        verify(securityAudit)
+                .recordInCurrentTransaction(
+                        eq(user.id()),
+                        eq(tenantId),
+                        eq(SecurityAuditEventType.REFRESH_SUCCESS),
+                        eq(SecurityAuditOutcome.SUCCESS),
+                        any(SecurityRequestContext.class)
+                );
     }
 
     @Test
@@ -323,6 +402,24 @@ class RefreshSessionApplicationServiceTest {
                 );
 
         verify(tokenGenerator, never()).generate();
+
+        verify(securityAudit)
+                .recordInCurrentTransaction(
+                        eq(user.id()),
+                        eq(tenantId),
+                        eq(SecurityAuditEventType.SESSION_FAMILY_REVOKED),
+                        eq(SecurityAuditOutcome.SUCCESS),
+                        any(SecurityRequestContext.class)
+                );
+
+        verify(securityAudit)
+                .recordInCurrentTransaction(
+                        eq(user.id()),
+                        eq(tenantId),
+                        eq(SecurityAuditEventType.REFRESH_REUSE_DETECTED),
+                        eq(SecurityAuditOutcome.FAILURE),
+                        any(SecurityRequestContext.class)
+                );
     }
 
     @Test
@@ -339,6 +436,12 @@ class RefreshSessionApplicationServiceTest {
                 familyRepository,
                 transactionTemplate
         );
+
+        verify(securityAudit)
+                .recordIndependentFailure(
+                        eq(SecurityAuditEventType.REFRESH_FAILURE),
+                        any(SecurityRequestContext.class)
+                );
     }
 
     @Test
@@ -368,6 +471,15 @@ class RefreshSessionApplicationServiceTest {
         verify(tokenGenerator, never()).generate();
 
         verify(sessionRepository, never()).save(any());
+
+        verify(securityAudit)
+                .recordInCurrentTransaction(
+                        eq(user.id()),
+                        eq(tenantId),
+                        eq(SecurityAuditEventType.REFRESH_SESSION_EXPIRED),
+                        eq(SecurityAuditOutcome.FAILURE),
+                        any(SecurityRequestContext.class)
+                );
     }
 
     @Test
@@ -383,6 +495,8 @@ class RefreshSessionApplicationServiceTest {
                 familyRepository,
                 transactionTemplate
         );
+
+        verifyNoInteractions(securityAudit);
     }
 
     @Test
@@ -398,10 +512,182 @@ class RefreshSessionApplicationServiceTest {
                 familyRepository,
                 transactionTemplate
         );
+
+        verifyNoInteractions(securityAudit);
     }
 
     @Test
-    void shouldRevokeActiveSessionOnLogout() {
+    void shouldRevokeEntireFamilyOnLogout() {
+
+        simulateLogoutTransaction();
+        prepareSession(session);
+
+        service.revoke(OLD_TOKEN);
+
+        ArgumentCaptor<RefreshSessionFamily> captor =
+                ArgumentCaptor.forClass(
+                        RefreshSessionFamily.class
+                );
+
+        var order = inOrder(
+                sessionRepository,
+                familyRepository
+        );
+
+        order.verify(sessionRepository)
+                .findFamilyIdByTokenHash(
+                        session.tokenHash()
+                );
+
+        order.verify(familyRepository)
+                .findByIdForUpdate(family.id());
+
+        order.verify(sessionRepository)
+                .findByTokenHashForUpdate(
+                        session.tokenHash()
+                );
+
+        order.verify(familyRepository)
+                .save(captor.capture());
+
+        order.verify(sessionRepository)
+                .revokeActiveSessionsByFamilyId(
+                        family.id(),
+                        NOW
+                );
+
+        RefreshSessionFamily revokedFamily =
+                captor.getValue();
+
+        assertAll(
+                () -> assertEquals(
+                        family.id(),
+                        revokedFamily.id()
+                ),
+                () -> assertEquals(
+                        family.userId(),
+                        revokedFamily.userId()
+                ),
+                () -> assertEquals(
+                        family.tenantId(),
+                        revokedFamily.tenantId()
+                ),
+                () -> assertEquals(
+                        family.createdAt(),
+                        revokedFamily.createdAt()
+                ),
+                () -> assertEquals(
+                        NOW,
+                        revokedFamily.revokedAt()
+                ),
+                () -> assertEquals(
+                        "LOGOUT",
+                        revokedFamily.revocationReason()
+                ),
+                () -> assertFalse(
+                        revokedFamily.isActive()
+                )
+        );
+
+        verify(sessionRepository, never()).save(any());
+
+        verify(tokenGenerator, never()).generate();
+
+        verifyNoInteractions(
+                userRepository,
+                membershipRepository,
+                tenantRepository
+        );
+
+        verify(securityAudit)
+                .recordInCurrentTransaction(
+                        eq(user.id()),
+                        eq(tenantId),
+                        eq(SecurityAuditEventType.SESSION_FAMILY_REVOKED),
+                        eq(SecurityAuditOutcome.SUCCESS),
+                        any(SecurityRequestContext.class)
+                );
+
+        verify(securityAudit)
+                .recordInCurrentTransaction(
+                        eq(user.id()),
+                        eq(tenantId),
+                        eq(SecurityAuditEventType.LOGOUT_SUCCESS),
+                        eq(SecurityAuditOutcome.SUCCESS),
+                        any(SecurityRequestContext.class)
+                );
+    }
+
+    @Test
+    void shouldRevokeFamilyOnLogoutWithRotatedToken() {
+
+        simulateLogoutTransaction();
+
+        RefreshSession rotatedSession =
+                session.revoke(
+                        NOW.minusSeconds(60),
+                        UUID.randomUUID()
+                );
+
+        prepareSession(rotatedSession);
+
+        service.revoke(OLD_TOKEN);
+
+        ArgumentCaptor<RefreshSessionFamily> captor =
+                ArgumentCaptor.forClass(
+                        RefreshSessionFamily.class
+                );
+
+        verify(familyRepository)
+                .save(captor.capture());
+
+        RefreshSessionFamily revokedFamily =
+                captor.getValue();
+
+        assertEquals(family.id(), revokedFamily.id());
+        assertEquals(NOW, revokedFamily.revokedAt());
+        assertEquals("LOGOUT", revokedFamily.revocationReason());
+        assertFalse(revokedFamily.isActive());
+
+        verify(sessionRepository)
+                .revokeActiveSessionsByFamilyId(
+                        family.id(),
+                        NOW
+                );
+
+        verify(sessionRepository, never()).save(any());
+
+        verify(tokenGenerator, never()).generate();
+
+        verify(securityAudit)
+                .recordInCurrentTransaction(
+                        eq(user.id()),
+                        eq(tenantId),
+                        eq(SecurityAuditEventType.SESSION_FAMILY_REVOKED),
+                        eq(SecurityAuditOutcome.SUCCESS),
+                        any(SecurityRequestContext.class)
+                );
+
+        verify(securityAudit)
+                .recordInCurrentTransaction(
+                        eq(user.id()),
+                        eq(tenantId),
+                        eq(SecurityAuditEventType.LOGOUT_SUCCESS),
+                        eq(SecurityAuditOutcome.SUCCESS),
+                        any(SecurityRequestContext.class)
+                );
+    }
+
+    @Test
+    void shouldPreserveAlreadyRevokedFamilyOnLogout() {
+
+        simulateLogoutTransaction();
+
+        RefreshSessionFamily revokedFamily =
+                family.revoke(
+                        NOW.minusSeconds(60),
+                        "REUSE_DETECTED"
+                );
 
         when(tokenGenerator.hash(OLD_TOKEN))
                 .thenReturn(session.tokenHash());
@@ -412,39 +698,139 @@ class RefreshSessionApplicationServiceTest {
 
         when(familyRepository.findByIdForUpdate(
                 family.id()
-        )).thenReturn(Optional.of(family));
+        )).thenReturn(Optional.of(revokedFamily));
 
-        when(sessionRepository.findByTokenHashForUpdate(
-                session.tokenHash()
-        )).thenReturn(Optional.of(session));
-
-        doAnswer(invocation -> {
-
-            Consumer<TransactionStatus>
-                    callback = invocation.getArgument(0);
-
-            callback.accept(mock(TransactionStatus.class));
-
-            return null;
-
-        }).when(transactionTemplate)
-                .executeWithoutResult(any());
-
-        service.revoke(OLD_TOKEN);
-
-        ArgumentCaptor<RefreshSession> captor =
-                ArgumentCaptor.forClass(RefreshSession.class);
-
-        verify(sessionRepository).save(captor.capture());
-
-        RefreshSession revoked = captor.getValue();
-
-        assertEquals(NOW, revoked.revokedAt());
-
-        assertNull(revoked.replacedBySessionId());
-
-        assertFalse(revoked.isActive(NOW));
+        assertDoesNotThrow(
+                () -> service.revoke(OLD_TOKEN)
+        );
 
         verify(familyRepository, never()).save(any());
+
+        verify(sessionRepository, never())
+                .findByTokenHashForUpdate(any());
+
+        verify(sessionRepository, never())
+                .revokeActiveSessionsByFamilyId(
+                        any(UUID.class),
+                        any(Instant.class)
+                );
+
+        verify(sessionRepository, never()).save(any());
+
+        verify(tokenGenerator, never()).generate();
+
+        verifyNoInteractions(securityAudit);
+    }
+
+    @Test
+    void shouldIgnoreLogoutWithExpiredUnrotatedToken() {
+
+        simulateLogoutTransaction();
+
+        RefreshSession expiredSession =
+                new RefreshSession(
+                        session.id(),
+                        family.id(),
+                        user.id(),
+                        tenantId,
+                        session.tokenHash(),
+                        NOW.minusSeconds(7200),
+                        NOW.minusSeconds(3600),
+                        null,
+                        null
+                );
+
+        prepareSession(expiredSession);
+
+        assertDoesNotThrow(
+                () -> service.revoke(OLD_TOKEN)
+        );
+
+        verify(familyRepository, never()).save(any());
+
+        verify(sessionRepository, never())
+                .revokeActiveSessionsByFamilyId(
+                        any(UUID.class),
+                        any(Instant.class)
+                );
+
+        verify(sessionRepository, never()).save(any());
+
+        verify(tokenGenerator, never()).generate();
+
+        verifyNoInteractions(securityAudit);
+    }
+
+    @Test
+    void shouldIgnoreLogoutWithUnknownToken() {
+
+        simulateLogoutTransaction();
+
+        when(tokenGenerator.hash(OLD_TOKEN))
+                .thenReturn(session.tokenHash());
+
+        when(sessionRepository.findFamilyIdByTokenHash(
+                session.tokenHash()
+        )).thenReturn(Optional.empty());
+
+        assertDoesNotThrow(
+                () -> service.revoke(OLD_TOKEN)
+        );
+
+        verifyNoInteractions(familyRepository);
+
+        verify(sessionRepository, never())
+                .findByTokenHashForUpdate(any());
+
+        verify(sessionRepository, never())
+                .revokeActiveSessionsByFamilyId(
+                        any(UUID.class),
+                        any(Instant.class)
+                );
+
+        verify(sessionRepository, never()).save(any());
+
+        verify(tokenGenerator, never()).generate();
+
+        verifyNoInteractions(securityAudit);
+    }
+
+    @Test
+    void shouldNotRevokeFamilyWhenSessionTenantDoesNotMatch() {
+
+        simulateLogoutTransaction();
+
+        RefreshSession inconsistentSession =
+                new RefreshSession(
+                        session.id(),
+                        family.id(),
+                        user.id(),
+                        UUID.randomUUID(),
+                        session.tokenHash(),
+                        session.createdAt(),
+                        session.expiresAt(),
+                        null,
+                        null
+                );
+
+        prepareSession(inconsistentSession);
+
+        assertDoesNotThrow(
+                () -> service.revoke(OLD_TOKEN)
+        );
+
+        verify(familyRepository, never()).save(any());
+
+        verify(sessionRepository, never())
+                .revokeActiveSessionsByFamilyId(
+                        any(UUID.class),
+                        any(Instant.class)
+                );
+
+        verify(sessionRepository, never()).save(any());
+
+        verify(tokenGenerator, never()).generate();
+
+        verifyNoInteractions(securityAudit);
     }
 }

@@ -83,6 +83,20 @@ public class BookingRescheduleService {
                 now
         );
 
+        // Validar a elegibilidade operacional antes
+        // de qualquer alteração persistente.
+        if (!repository.isOperationallyEligible(
+                tenantId,
+                current.professionalId(),
+                current.serviceId()
+        )) {
+
+            throw new BookingConflictException(
+                    "O serviço ou profissional não está "
+                            + "disponível para reagendamento."
+            );
+        }
+
         // 2. Liberar reservas expiradas que possam
         // ocupar o novo intervalo solicitado.
         expirationUseCase.execute(

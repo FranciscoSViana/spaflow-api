@@ -10,8 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Repository
-public class ProfessionalPersistenceAdapter
-        implements ProfessionalRepositoryPort {
+public class ProfessionalPersistenceAdapter implements ProfessionalRepositoryPort {
 
     private final SpringDataProfessionalRepository repository;
 

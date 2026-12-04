@@ -68,6 +68,16 @@ public class PublicCustomerVerificationService {
                     null
             );
         }
+
+        @Override
+        public String toString() {
+
+            return "VerifyResult[" +
+                    "verified=" + verified +
+                    ", verificationToken=[REDACTED]" +
+                    ", tokenExpiresAt=" + tokenExpiresAt +
+                    "]";
+        }
     }
 
     public StartResult start(

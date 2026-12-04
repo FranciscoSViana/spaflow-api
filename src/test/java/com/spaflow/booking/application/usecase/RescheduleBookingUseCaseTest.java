@@ -80,6 +80,8 @@ class RescheduleBookingUseCaseTest {
 
     private final UUID professionalId = UUID.randomUUID();
 
+    private final UUID serviceId = UUID.randomUUID();
+
     private final Instant requestedStart = Instant.parse("2026-11-23T18:00:00Z");
 
     private final Instant previousStart = Instant.parse("2026-11-23T13:00:00Z");
@@ -619,6 +621,15 @@ class RescheduleBookingUseCaseTest {
 
         when(current.professionalId())
                 .thenReturn(professionalId);
+
+        when(current.serviceId())
+                .thenReturn(serviceId);
+
+        when(repository.isOperationallyEligible(
+                tenantId,
+                professionalId,
+                serviceId
+        )).thenReturn(true);
 
         when(current.durationMinutesSnapshot())
                 .thenReturn(75);

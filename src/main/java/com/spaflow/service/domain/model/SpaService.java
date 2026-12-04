@@ -19,9 +19,41 @@ public record SpaService(
         int bufferAfterMinutes,
         BigDecimal price,
         ServiceStatus status,
+        boolean publicVisible,
         Instant createdAt,
         Instant updatedAt
 ) {
+
+    public SpaService(
+            UUID id,
+            UUID tenantId,
+            UUID categoryId,
+            String name,
+            String description,
+            int durationMinutes,
+            int bufferBeforeMinutes,
+            int bufferAfterMinutes,
+            BigDecimal price,
+            ServiceStatus status,
+            Instant createdAt,
+            Instant updatedAt
+    ) {
+        this(
+                id,
+                tenantId,
+                categoryId,
+                name,
+                description,
+                durationMinutes,
+                bufferBeforeMinutes,
+                bufferAfterMinutes,
+                price,
+                status,
+                false,
+                createdAt,
+                updatedAt
+        );
+    }
 
     public SpaService {
         if (id == null || tenantId == null || categoryId == null
@@ -124,6 +156,7 @@ public record SpaService(
                 bufferAfterMinutes,
                 price,
                 ServiceStatus.ACTIVE,
+                false,
                 now,
                 now
         );
@@ -149,12 +182,15 @@ public record SpaService(
                 bufferAfterMinutes,
                 price,
                 status,
+                publicVisible,
                 createdAt,
                 Instant.now()
         );
     }
 
-    public SpaService changeStatus(ServiceStatus newStatus) {
+    public SpaService changeStatus(
+            ServiceStatus newStatus
+    ) {
         return new SpaService(
                 id,
                 tenantId,
@@ -166,9 +202,39 @@ public record SpaService(
                 bufferAfterMinutes,
                 price,
                 newStatus,
+                publicVisible,
                 createdAt,
                 Instant.now()
         );
+    }
+
+    public SpaService changeVisibility(
+            boolean newPublicVisible
+    ) {
+        if (publicVisible == newPublicVisible) {
+            return this;
+        }
+
+        return new SpaService(
+                id,
+                tenantId,
+                categoryId,
+                name,
+                description,
+                durationMinutes,
+                bufferBeforeMinutes,
+                bufferAfterMinutes,
+                price,
+                status,
+                newPublicVisible,
+                createdAt,
+                Instant.now()
+        );
+    }
+
+    public boolean isPubliclyAvailable() {
+        return status == ServiceStatus.ACTIVE
+                && publicVisible;
     }
 
     public int totalOccupiedMinutes() {

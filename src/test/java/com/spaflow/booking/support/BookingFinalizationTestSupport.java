@@ -12,6 +12,7 @@ import com.spaflow.booking.application.usecase.CreateBookingUseCase;
 import com.spaflow.booking.application.usecase.MarkBookingNoShowUseCase;
 import com.spaflow.booking.application.usecase.RescheduleBookingUseCase;
 import com.spaflow.booking.domain.model.Booking;
+import com.spaflow.booking.domain.model.BookingActorType;
 import com.spaflow.booking.domain.model.BookingPolicy;
 import com.spaflow.booking.domain.model.BookingStatus;
 import com.spaflow.shared.domain.policy.ScheduleTimePolicy;
@@ -57,6 +58,8 @@ public abstract class BookingFinalizationTestSupport extends PublicBookingIntegr
 
     @Autowired
     protected BookingHistoryRepositoryPort history;
+
+    protected final UUID finalizationActorId = UUID.randomUUID();
 
 
     protected Scenario prepareScenario(
@@ -129,11 +132,16 @@ public abstract class BookingFinalizationTestSupport extends PublicBookingIntegr
         Booking completed = completeBooking.execute(
                 scenario.booking().tenantId(),
                 scenario.booking().id(),
-                null
+                finalizationActorId
         );
 
         assertThat(completed.status())
                 .isEqualTo(BookingStatus.COMPLETED);
+
+        assertThat(completed.occupiedStart())
+                .isEqualTo(
+                        scenario.booking().occupiedStart()
+                );
 
         assertThat(completed.occupiedEnd())
                 .isEqualTo(
@@ -141,6 +149,30 @@ public abstract class BookingFinalizationTestSupport extends PublicBookingIntegr
                 );
 
         return completed;
+    }
+
+    protected Booking markNoShow(Scenario scenario) {
+
+        Booking marked = markNoShow.execute(
+                scenario.booking().tenantId(),
+                scenario.booking().id(),
+                finalizationActorId
+        );
+
+        assertThat(marked.status())
+                .isEqualTo(BookingStatus.NO_SHOW);
+
+        assertThat(marked.occupiedStart())
+                .isEqualTo(
+                        scenario.booking().occupiedStart()
+                );
+
+        assertThat(marked.occupiedEnd())
+                .isEqualTo(
+                        scenario.booking().occupiedEnd()
+                );
+
+        return marked;
     }
 
     protected TimeBlock addBlock(
@@ -642,14 +674,73 @@ public abstract class BookingFinalizationTestSupport extends PublicBookingIntegr
                 .isEqualTo(1);
     }
 
-    protected void assertFinalizationHistory(Booking original, BookingStatus expectedStatus) {
-        assertThat(history.findByBookingId(original.tenantId(), original.id()))
-                .filteredOn(item -> item.newStatus() == BookingStatus.COMPLETED
-                        || item.newStatus() == BookingStatus.NO_SHOW)
-                .singleElement().satisfies(item -> {
-                    assertThat(item.previousStatus()).isEqualTo(BookingStatus.CONFIRMED);
-                    assertThat(item.newStatus()).isEqualTo(expectedStatus);
-                });
+    protected void assertFinalizationHistory(
+            Booking original,
+            BookingStatus expectedStatus
+    ) {
+
+        Booking persisted = reloadBooking(original);
+
+        assertThat(persisted.status())
+                .isEqualTo(expectedStatus);
+
+        assertThat(persisted)
+                .usingRecursiveComparison()
+                .ignoringFields(
+                        "status",
+                        "updatedAt"
+                )
+                .isEqualTo(original);
+
+        assertThat(
+                history.findByBookingId(
+                        original.tenantId(),
+                        original.id()
+                )
+        ).filteredOn(item ->
+                item.newStatus() == BookingStatus.COMPLETED
+                        || item.newStatus() == BookingStatus.NO_SHOW
+        ).singleElement().satisfies(item -> {
+
+            assertThat(item.tenantId())
+                    .isEqualTo(original.tenantId());
+
+            assertThat(item.bookingId())
+                    .isEqualTo(original.id());
+
+            assertThat(item.previousStatus())
+                    .isEqualTo(BookingStatus.CONFIRMED);
+
+            assertThat(item.newStatus())
+                    .isEqualTo(expectedStatus);
+
+            assertThat(item.actorType())
+                    .isEqualTo(BookingActorType.ADMIN_USER);
+
+            assertThat(item.changedBy())
+                    .isEqualTo(finalizationActorId);
+
+            assertThat(item.actorCustomerId())
+                    .isNull();
+
+            assertThat(item.reason())
+                    .isNull();
+
+            assertThat(item.changedAt())
+                    .isEqualTo(persisted.updatedAt());
+
+            assertThat(item.changedAt().getNano() % 1_000)
+                    .isZero();
+
+            Instant allowedAt =
+                    expectedStatus == BookingStatus.COMPLETED
+                            ? original.end()
+                            : original.start()
+                            .plus(15, ChronoUnit.MINUTES);
+
+            assertThat(item.changedAt())
+                    .isAfterOrEqualTo(allowedAt);
+        });
     }
 
     protected void assertNoFinalizationHistory(Booking original) {

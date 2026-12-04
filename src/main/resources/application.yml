@@ -64,6 +64,7 @@ spaflow:
         lease-duration: PT30S
         initial-backoff: PT5S
         max-backoff: PT60S
+
   security:
     jwt:
       issuer: ${JWT_ISSUER:https://auth.spaflow.local}
@@ -72,6 +73,11 @@ spaflow:
       key-id: ${JWT_KEY_ID:spaflow-local-1}
       private-key-base64: ${JWT_PRIVATE_KEY_BASE64:}
       public-key-base64: ${JWT_PUBLIC_KEY_BASE64:}
+
+    refresh:
+      token-ttl: ${SPAFLOW_REFRESH_TOKEN_TTL:7d}
+      maximum-family-ttl: ${SPAFLOW_REFRESH_FAMILY_TTL:30d}
+
     rate-limit:
       hmac-secret-base64: ${SPAFLOW_RATE_LIMIT_HMAC_SECRET_BASE64}
 
@@ -183,12 +189,7 @@ springdoc:
       header-name: X-XSRF-TOKEN
 
   packages-to-scan:
-    - com.spaflow.identity.adapter.in.web
-    - com.spaflow.tenant.adapter.in.web
-    - com.spaflow.customer.adapter.in.web
-    - com.spaflow.service.adapter.in.web
-    - com.spaflow.professional.adapter.in.web
-    - com.spaflow.booking.adapter.in.web
+    - com.spaflow
 
   paths-to-match:
     - /api/v1/**

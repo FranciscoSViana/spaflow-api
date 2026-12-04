@@ -57,4 +57,10 @@ public interface ManageProfessionalsUseCase {
             UUID professionalId,
             UUID serviceId
     );
+
+    Professional changeVisibility(
+            UUID tenantId,
+            UUID professionalId,
+            boolean publicVisible
+    );
 }

@@ -1,6 +1,7 @@
 package com.spaflow.professional.adapter.out.persistence;
 
-import com.spaflow.professional.domain.model.*;
+import com.spaflow.professional.domain.model.Professional;
+import com.spaflow.professional.domain.model.ProfessionalStatus;
 import jakarta.persistence.*;
 
 import java.time.Instant;
@@ -13,10 +14,18 @@ public class ProfessionalJpaEntity {
     @Id
     private UUID id;
 
-    @Column(name = "tenant_id", nullable = false, updatable = false)
+    @Column(
+            name = "tenant_id",
+            nullable = false,
+            updatable = false
+    )
     private UUID tenantId;
 
-    @Column(name = "full_name", nullable = false, length = 150)
+    @Column(
+            name = "full_name",
+            nullable = false,
+            length = 150
+    )
     private String fullName;
 
     @Column(length = 254)
@@ -32,7 +41,14 @@ public class ProfessionalJpaEntity {
     @Column(nullable = false, length = 20)
     private ProfessionalStatus status;
 
-    @Column(name = "created_at", nullable = false, updatable = false)
+    @Column(name = "public_visible", nullable = false)
+    private boolean publicVisible;
+
+    @Column(
+            name = "created_at",
+            nullable = false,
+            updatable = false
+    )
     private Instant createdAt;
 
     @Column(name = "updated_at", nullable = false)
@@ -41,16 +57,23 @@ public class ProfessionalJpaEntity {
     protected ProfessionalJpaEntity() {
     }
 
-    public ProfessionalJpaEntity(Professional professional) {
+    public ProfessionalJpaEntity(
+            Professional professional
+    ) {
         id = professional.id();
         tenantId = professional.tenantId();
         createdAt = professional.createdAt();
+
         update(professional);
     }
 
     public void update(Professional professional) {
+
         if (!id.equals(professional.id())
-                || !tenantId.equals(professional.tenantId())) {
+                || !tenantId.equals(
+                professional.tenantId()
+        )) {
+
             throw new IllegalArgumentException(
                     "Não é permitido alterar a identidade do profissional."
             );
@@ -61,13 +84,25 @@ public class ProfessionalJpaEntity {
         phone = professional.phone();
         biography = professional.biography();
         status = professional.status();
+
+        publicVisible = professional.publicVisible();
+
         updatedAt = professional.updatedAt();
     }
 
     public Professional toDomain() {
+
         return new Professional(
-                id, tenantId, fullName, email, phone,
-                biography, status, createdAt, updatedAt
+                id,
+                tenantId,
+                fullName,
+                email,
+                phone,
+                biography,
+                status,
+                publicVisible,
+                createdAt,
+                updatedAt
         );
     }
 }

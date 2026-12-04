@@ -1,0 +1,16 @@
+package com.spaflow.identity.domain.model;
+
+public enum SecurityAuditEventType {
+
+    LOGIN_SUCCESS,
+    LOGIN_FAILURE,
+
+    REFRESH_SUCCESS,
+    REFRESH_FAILURE,
+    REFRESH_REUSE_DETECTED,
+    REFRESH_SESSION_EXPIRED,
+    REFRESH_FAMILY_EXPIRED,
+
+    LOGOUT_SUCCESS,
+    SESSION_FAMILY_REVOKED
+}

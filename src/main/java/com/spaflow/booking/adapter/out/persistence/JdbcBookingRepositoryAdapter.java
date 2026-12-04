@@ -462,51 +462,44 @@ public class JdbcBookingRepositoryAdapter implements BookingRepositoryPort {
     }
 
     @Override
-    public boolean updateStatusIfCurrentAndTimeReached(
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<Instant> completeIfAllowed(
             UUID tenantId,
-            UUID bookingId,
-            BookingStatus expectedStatus,
-            BookingStatus newStatus,
-            Instant allowedAt
+            UUID bookingId
     ) {
-        if (expectedStatus != BookingStatus.CONFIRMED
-                || (newStatus != BookingStatus.COMPLETED
-                && newStatus != BookingStatus.NO_SHOW)) {
-            throw new IllegalArgumentException(
-                    "Transição de finalização não permitida."
-            );
-        }
 
-        int updated = jdbc.update(
-                """
-                        UPDATE appointments
-                           SET status = ?,
-                               updated_at = clock_timestamp()
-                         WHERE tenant_id = ?
-                           AND id = ?
-                           AND status = ?
-                           AND (
-                               (
-                                   ? = 'COMPLETED'
-                                   AND end_at <= clock_timestamp()
-                               )
-                               OR
-                               (
-                                   ? = 'NO_SHOW'
-                                   AND start_at + INTERVAL '15 minutes'
-                                       <= clock_timestamp()
-                               )
-                           )
-                        """,
-                newStatus.name(),
+        Objects.requireNonNull(
                 tenantId,
-                bookingId,
-                expectedStatus.name(),
-                newStatus.name(),
-                newStatus.name()
+                "Tenant obrigatório."
         );
 
-        return updated == 1;
+        Objects.requireNonNull(
+                bookingId,
+                "Agendamento obrigatório."
+        );
+
+        return jdbc.query(
+                """
+                        WITH transition_time AS MATERIALIZED (
+                            SELECT clock_timestamp() AS occurred_at
+                        )
+                        UPDATE appointments AS a
+                           SET status = 'COMPLETED',
+                               updated_at = t.occurred_at
+                          FROM transition_time AS t
+                         WHERE a.tenant_id = ?
+                           AND a.id = ?
+                           AND a.status = 'CONFIRMED'
+                           AND a.end_at <= t.occurred_at
+                        RETURNING a.updated_at
+                        """,
+                (rs, rowNum) -> rs.getObject(
+                        "updated_at",
+                        OffsetDateTime.class
+                ).toInstant(),
+                tenantId,
+                bookingId
+        ).stream().findFirst();
     }
 
     @Override
@@ -525,6 +518,87 @@ public class JdbcBookingRepositoryAdapter implements BookingRepositoryPort {
                         FOR UPDATE
                         """,
                 this::mapBooking,
+                tenantId,
+                bookingId
+        ).stream().findFirst();
+    }
+
+    @Override
+    public boolean isOperationallyEligible(
+            UUID tenantId,
+            UUID professionalId,
+            UUID serviceId
+    ) {
+
+        String sql = """
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM professional_services ps
+                
+                    INNER JOIN professionals p
+                        ON p.id = ps.professional_id
+                       AND p.tenant_id = ps.tenant_id
+                
+                    INNER JOIN spa_services s
+                        ON s.id = ps.service_id
+                       AND s.tenant_id = ps.tenant_id
+                
+                    WHERE ps.tenant_id = ?
+                      AND ps.professional_id = ?
+                      AND ps.service_id = ?
+                      AND p.status = 'ACTIVE'
+                      AND s.status = 'ACTIVE'
+                )
+                """;
+
+        Boolean eligible = jdbc.queryForObject(
+                sql,
+                Boolean.class,
+                tenantId,
+                professionalId,
+                serviceId
+        );
+
+        return Boolean.TRUE.equals(eligible);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<Instant> markNoShowIfAllowed(
+            UUID tenantId,
+            UUID bookingId
+    ) {
+
+        Objects.requireNonNull(
+                tenantId,
+                "Tenant obrigatório."
+        );
+
+        Objects.requireNonNull(
+                bookingId,
+                "Agendamento obrigatório."
+        );
+
+        return jdbc.query(
+                """
+                        WITH transition_time AS MATERIALIZED (
+                            SELECT clock_timestamp() AS occurred_at
+                        )
+                        UPDATE appointments AS a
+                           SET status = 'NO_SHOW',
+                               updated_at = t.occurred_at
+                          FROM transition_time AS t
+                         WHERE a.tenant_id = ?
+                           AND a.id = ?
+                           AND a.status = 'CONFIRMED'
+                           AND a.start_at + INTERVAL '15 minutes'
+                               <= t.occurred_at
+                        RETURNING a.updated_at
+                        """,
+                (rs, rowNum) -> rs.getObject(
+                        "updated_at",
+                        OffsetDateTime.class
+                ).toInstant(),
                 tenantId,
                 bookingId
         ).stream().findFirst();

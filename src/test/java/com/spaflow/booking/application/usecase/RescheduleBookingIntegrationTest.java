@@ -132,42 +132,72 @@ class RescheduleBookingIntegrationTest {
 
     @AfterEach
     void cleanUp() {
+
         if (tenantId == null) {
             return;
         }
 
         jdbc.update(
-                "DELETE FROM appointment_reschedule_history WHERE tenant_id = ?",
+                """
+                        DELETE FROM appointment_reschedule_history
+                        WHERE tenant_id = ?
+                        """,
                 tenantId
         );
 
         jdbc.update(
-                "DELETE FROM appointments WHERE tenant_id = ?",
+                """
+                        DELETE FROM appointments
+                        WHERE tenant_id = ?
+                        """,
                 tenantId
         );
 
         jdbc.update(
-                "DELETE FROM professionals WHERE tenant_id = ?",
+                """
+                        DELETE FROM professional_services
+                        WHERE tenant_id = ?
+                        """,
                 tenantId
         );
 
         jdbc.update(
-                "DELETE FROM spa_services WHERE tenant_id = ?",
+                """
+                        DELETE FROM professionals
+                        WHERE tenant_id = ?
+                        """,
                 tenantId
         );
 
         jdbc.update(
-                "DELETE FROM service_categories WHERE tenant_id = ?",
+                """
+                        DELETE FROM spa_services
+                        WHERE tenant_id = ?
+                        """,
                 tenantId
         );
 
         jdbc.update(
-                "DELETE FROM customers WHERE tenant_id = ?",
+                """
+                        DELETE FROM service_categories
+                        WHERE tenant_id = ?
+                        """,
                 tenantId
         );
 
         jdbc.update(
-                "DELETE FROM tenants WHERE id = ?",
+                """
+                        DELETE FROM customers
+                        WHERE tenant_id = ?
+                        """,
+                tenantId
+        );
+
+        jdbc.update(
+                """
+                        DELETE FROM tenants
+                        WHERE id = ?
+                        """,
                 tenantId
         );
     }
@@ -1152,6 +1182,22 @@ class RescheduleBookingIntegrationTest {
 
         jdbc.update(
                 """
+                        INSERT INTO professional_services (
+                            tenant_id,
+                            professional_id,
+                            service_id,
+                            created_at
+                        )
+                        VALUES (?, ?, ?, ?)
+                        """,
+                tenantId,
+                professionalId,
+                serviceId,
+                Timestamp.from(now)
+        );
+
+        jdbc.update(
+                """
                         INSERT INTO appointments (
                             id,
                             tenant_id,
@@ -1197,6 +1243,15 @@ class RescheduleBookingIntegrationTest {
                 Timestamp.from(now.plus(30, ChronoUnit.MINUTES)),
                 Timestamp.from(now),
                 Timestamp.from(now)
+        );
+
+        assertTrue(
+                bookingRepository.isOperationallyEligible(
+                        tenantId,
+                        professionalId,
+                        serviceId
+                ),
+                "A fixture deve possuir elegibilidade operacional."
         );
     }
 

@@ -1,6 +1,7 @@
 package com.spaflow.service.adapter.in.web;
 
 import com.spaflow.service.adapter.in.web.dto.ServiceStatusRequest;
+import com.spaflow.service.adapter.in.web.dto.ServiceVisibilityRequest;
 import com.spaflow.service.adapter.in.web.dto.SpaServiceRequest;
 import com.spaflow.service.adapter.in.web.dto.SpaServiceResponse;
 import com.spaflow.service.application.port.in.ManageServiceCatalogUseCase;
@@ -169,5 +170,33 @@ public class SpaServiceController {
         );
 
         return ResponseEntity.ok(SpaServiceResponse.from(service));
+    }
+
+    @PatchMapping("/{id}/visibility")
+    @PreAuthorize(
+            "@tenantPermissionGuard.can(" +
+                    "authentication, 'tenant.services.manage')"
+    )
+    @Operation(
+            summary = "Alterar visibilidade pública do serviço",
+            description = """
+                    Publica ou despublica o serviço no catálogo público.
+                    Não altera seu status operacional nem cancela
+                    agendamentos existentes.
+                    """
+    )
+    public ResponseEntity<SpaServiceResponse> changeVisibility(
+            @PathVariable UUID id,
+            @Valid @RequestBody ServiceVisibilityRequest request
+    ) {
+        var service = useCase.changeVisibility(
+                currentTenant.requireTenantId(),
+                id,
+                request.publicVisible()
+        );
+
+        return ResponseEntity.ok(
+                SpaServiceResponse.from(service)
+        );
     }
 }

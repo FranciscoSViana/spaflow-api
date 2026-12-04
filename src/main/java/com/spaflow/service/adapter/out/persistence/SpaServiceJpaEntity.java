@@ -43,6 +43,9 @@ public class SpaServiceJpaEntity {
     @Column(nullable = false, length = 20)
     private ServiceStatus status;
 
+    @Column(name = "public_visible", nullable = false)
+    private boolean publicVisible;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -80,10 +83,12 @@ public class SpaServiceJpaEntity {
 
         price = service.price();
         status = service.status();
+        publicVisible = service.publicVisible();
         updatedAt = service.updatedAt();
     }
 
     public SpaService toDomain() {
+
         return new SpaService(
                 id,
                 tenantId,
@@ -95,6 +100,7 @@ public class SpaServiceJpaEntity {
                 bufferAfterMinutes,
                 price,
                 status,
+                publicVisible,
                 createdAt,
                 updatedAt
         );

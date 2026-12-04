@@ -29,4 +29,17 @@ public record LoginResponse(
                 identity.role().name()
         );
     }
+
+    @Override
+    public String toString() {
+        return "LoginResponse[" +
+                "accessToken=REDACTED" +
+                ", tokenType=" + tokenType +
+                ", userId=" + userId +
+                ", tenantId=" + tenantId +
+                ", fullName=REDACTED" +
+                ", email=REDACTED" +
+                ", role=" + role +
+                "]";
+    }
 }

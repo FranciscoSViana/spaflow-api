@@ -77,4 +77,19 @@ public record RefreshSession(
                 replacementId
         );
     }
+
+    @Override
+    public String toString() {
+        return "RefreshSession[" +
+                "id=" + id +
+                ", familyId=" + familyId +
+                ", userId=" + userId +
+                ", tenantId=" + tenantId +
+                ", tokenHash=REDACTED" +
+                ", createdAt=" + createdAt +
+                ", expiresAt=" + expiresAt +
+                ", revokedAt=" + revokedAt +
+                ", replacedBySessionId=" + replacedBySessionId +
+                "]";
+    }
 }

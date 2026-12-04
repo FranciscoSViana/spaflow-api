@@ -248,7 +248,8 @@ public class SecurityConfig {
 
                         .requestMatchers(
                                 HttpMethod.PATCH,
-                                "/api/v1/services/*/status"
+                                "/api/v1/services/*/status",
+                                "/api/v1/services/*/visibility"
                         ).authenticated()
 
                         .requestMatchers(
@@ -271,7 +272,8 @@ public class SecurityConfig {
 
                         .requestMatchers(
                                 HttpMethod.PATCH,
-                                "/api/v1/professionals/*/status"
+                                "/api/v1/professionals/*/status",
+                                "/api/v1/professionals/*/visibility"
                         ).authenticated()
 
                         .requestMatchers(

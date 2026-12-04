@@ -10,6 +10,7 @@ import com.spaflow.identity.application.port.out.RefreshSessionRepositoryPort;
 import com.spaflow.identity.application.port.out.RefreshTokenGeneratorPort;
 import com.spaflow.identity.domain.model.RefreshSession;
 import com.spaflow.identity.domain.model.RefreshSessionFamily;
+import com.spaflow.identity.domain.model.RefreshSessionPolicy;
 import com.spaflow.identity.domain.model.TenantRole;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,7 @@ import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
@@ -59,8 +61,13 @@ class IssueLoginSessionApplicationServiceTest {
 
     private IssueLoginSessionApplicationService service;
 
+    private SecurityAuditApplicationService securityAudit;
+
     @BeforeEach
     void setUp() {
+
+        securityAudit = mock(SecurityAuditApplicationService.class);
+
         service = new IssueLoginSessionApplicationService(
                 loginUseCase,
                 accessTokenPort,
@@ -68,7 +75,12 @@ class IssueLoginSessionApplicationServiceTest {
                 sessionRepository,
                 tokenGenerator,
                 transactionTemplate,
-                Clock.fixed(NOW, ZoneOffset.UTC)
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                new RefreshSessionPolicy(
+                        Duration.ofDays(7),
+                        Duration.ofDays(30)
+                ),
+                securityAudit
         );
     }
 
@@ -173,6 +185,11 @@ class IssueLoginSessionApplicationServiceTest {
                         session.expiresAt()
                 ),
                 () -> assertTrue(session.isActive(NOW))
+        );
+
+        assertEquals(
+                session.expiresAt(),
+                result.refreshExpiresAt()
         );
 
         var order = inOrder(

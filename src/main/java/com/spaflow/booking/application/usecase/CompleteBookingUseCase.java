@@ -4,12 +4,13 @@ import com.spaflow.booking.application.port.out.BookingRepositoryPort;
 import com.spaflow.booking.domain.exception.BookingConflictException;
 import com.spaflow.booking.domain.exception.BookingNotFoundException;
 import com.spaflow.booking.domain.model.Booking;
+import com.spaflow.booking.domain.model.BookingActor;
 import com.spaflow.booking.domain.model.BookingStatus;
+import com.spaflow.shared.application.port.out.DatabaseTimePort;
 import com.spaflow.shared.application.port.out.ScheduleLockPort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
@@ -19,7 +20,7 @@ public class CompleteBookingUseCase {
 
     private final BookingRepositoryPort repository;
 
-    private final Clock clock;
+    private final DatabaseTimePort databaseTime;
 
     private final RecordBookingStatusHistoryUseCase historyUseCase;
 
@@ -27,14 +28,18 @@ public class CompleteBookingUseCase {
 
     public CompleteBookingUseCase(
             BookingRepositoryPort repository,
-            Clock clock,
+            DatabaseTimePort databaseTime,
             RecordBookingStatusHistoryUseCase historyUseCase,
             ScheduleLockPort scheduleLock
     ) {
-        this.repository = repository;
-        this.clock = clock;
-        this.historyUseCase = historyUseCase;
-        this.scheduleLock = scheduleLock;
+
+        this.repository = Objects.requireNonNull(repository);
+
+        this.databaseTime = Objects.requireNonNull(databaseTime);
+
+        this.historyUseCase = Objects.requireNonNull(historyUseCase);
+
+        this.scheduleLock = Objects.requireNonNull(scheduleLock);
     }
 
     @Transactional
@@ -54,11 +59,17 @@ public class CompleteBookingUseCase {
                 "Agendamento obrigatório."
         );
 
-        // Serializar a finalização com as demais
-        // operações que modificam a agenda.
+        Objects.requireNonNull(
+                changedBy,
+                "Administrador responsável obrigatório."
+        );
+
+        // Serialize operações que modificam a agenda.
         scheduleLock.acquire(tenantId);
 
-        Booking booking = repository.findById(
+        // Obtém o estado atual e bloqueia a linha
+        // até o encerramento da transação.
+        Booking booking = repository.findByIdForUpdate(
                 tenantId,
                 bookingId
         ).orElseThrow(BookingNotFoundException::new);
@@ -70,7 +81,9 @@ public class CompleteBookingUseCase {
             );
         }
 
-        Instant now = clock.instant();
+        // Consulta o horário autoritativo somente
+        // após adquirir os bloqueios necessários.
+        Instant now = databaseTime.now();
 
         if (now.isBefore(booking.end())) {
 
@@ -79,31 +92,27 @@ public class CompleteBookingUseCase {
             );
         }
 
-        // A conclusão altera o status comercial,
-        // mas preserva o intervalo operacional.
-        boolean updated =
-                repository.updateStatusIfCurrentAndTimeReached(
-                        tenantId,
-                        bookingId,
-                        BookingStatus.CONFIRMED,
-                        BookingStatus.COMPLETED,
-                        booking.end()
-                );
+        // O PostgreSQL revalida o status e a
+        // fronteira temporal durante a atualização.
+        Instant completedAt = repository.completeIfAllowed(
+                tenantId,
+                bookingId
+        ).orElseThrow(() ->
+                new BookingConflictException(
+                        "O agendamento foi modificado por outra operação."
+                )
+        );
 
-        if (!updated) {
-
-            throw new BookingConflictException(
-                    "O agendamento foi modificado por outra operação."
-            );
-        }
-
-        historyUseCase.execute(
+        // O histórico utiliza exatamente o instante
+        // retornado pela atualização persistida.
+        historyUseCase.executeWithActor(
                 tenantId,
                 bookingId,
-                BookingStatus.CONFIRMED,
+                booking.status(),
                 BookingStatus.COMPLETED,
-                changedBy,
-                null
+                BookingActor.admin(changedBy),
+                null,
+                completedAt
         );
 
         return repository.findById(
