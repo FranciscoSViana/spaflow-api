@@ -275,15 +275,18 @@ public class JdbcAvailabilityRepositoryAdapter implements AvailabilityRepository
 
         return jdbc.query(
                 """
-                        SELECT *
+                        SELECT
+                            id,
+                            tenant_id,
+                            professional_id,
+                            starts_at,
+                            ends_at,
+                            reason
                         FROM availability_blocks
                         WHERE tenant_id = ?
                           AND (
-                               professional_id IS NULL
-                               OR (
-                                   ? IS NOT NULL
-                                   AND professional_id = ?
-                               )
+                              professional_id IS NULL
+                              OR professional_id = CAST(? AS UUID)
                           )
                           AND starts_at < ?
                           AND ends_at > ?
@@ -298,7 +301,6 @@ public class JdbcAvailabilityRepositoryAdapter implements AvailabilityRepository
                         rs.getString("reason")
                 ),
                 tenantId,
-                professionalId,
                 professionalId,
                 Timestamp.from(to),
                 Timestamp.from(from)

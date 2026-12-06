@@ -5,8 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.*;
 
 class TenantSettingsTest {
 
@@ -62,5 +61,42 @@ class TenantSettingsTest {
                         2
                 )
         );
+    }
+
+    @Test
+    void shouldCreateDefaultSettings() {
+
+        UUID tenantId = UUID.randomUUID();
+
+        TenantSettings settings = TenantSettings.defaults(
+                tenantId,
+                "Spa Homologacao"
+        );
+
+        assertEquals(
+                tenantId,
+                settings.tenantId()
+        );
+
+        assertEquals(
+                "Spa Homologacao",
+                settings.publicName()
+        );
+
+        assertEquals(
+                PaymentPolicy.NONE,
+                settings.paymentPolicy()
+        );
+
+        assertEquals(
+                30,
+                settings.pendingTtlMinutes()
+        );
+
+        assertNull(settings.logoUrl());
+        assertNull(settings.primaryColor());
+        assertNull(settings.secondaryColor());
+        assertNull(settings.whatsappPhone());
+        assertNull(settings.contactEmail());
     }
 }

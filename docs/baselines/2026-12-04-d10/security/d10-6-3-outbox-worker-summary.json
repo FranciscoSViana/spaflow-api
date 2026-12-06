@@ -1,0 +1,12 @@
+﻿{
+    "Etapa":  "D.10.6.3 - Security Audit Outbox Worker",
+    "Data":  "2026-12-05T10:29:19.1102764-03:00",
+    "Suites":  5,
+    "Testes":  63,
+    "Aprovados":  63,
+    "Falhas":  0,
+    "Erros":  0,
+    "Ignorados":  0,
+    "GradleExitCode":  0,
+    "Duracao":  "00:00:15.0506353"
+}

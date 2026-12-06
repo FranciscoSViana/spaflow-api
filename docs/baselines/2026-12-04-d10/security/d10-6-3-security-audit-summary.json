@@ -1,0 +1,13 @@
+﻿{
+    "Etapa":  "D.10.6.3",
+    "Escopo":  "Security audit HTTP integration",
+    "Suite":  "com.spaflow.identity.integration.SecurityAuditHttpIntegrationTest",
+    "RegistradoEm":  "2026-12-05T09:39:49.0275817-03:00",
+    "Testes":  12,
+    "Aprovados":  12,
+    "Falhas":  0,
+    "Erros":  0,
+    "Ignorados":  0,
+    "Situacao":  "APROVADO",
+    "PoliticaRevogacao":  "ATOMIC_ROLLBACK"
+}

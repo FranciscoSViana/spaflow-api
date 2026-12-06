@@ -1,0 +1,5 @@
+"Module","Code","Method","Path","Expected","Actual","Approved","Milliseconds","Description"
+"infrastructure","HEALTH-01","GET","/actuator/health","200","200","True","437,5",""
+"infrastructure","HEALTH-02","ASSERT","-","True","True","True","0","Backend operacional."
+"identity","AUTH-A-CSRF","GET","/api/v1/auth/csrf","200","200","True","99,27",""
+"identity","AUTH-A-LOGIN","POST","/api/v1/auth/login","200","401","False","1197,37",""

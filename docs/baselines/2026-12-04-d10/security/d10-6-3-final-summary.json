@@ -1,0 +1,16 @@
+﻿{
+    "Etapa":  "D.10.6.3 - Regressao consolidada",
+    "Data":  "2026-12-05T15:18:13.9078662-03:00",
+    "ClassesSelecionadas":  25,
+    "SuitesExecutadas":  25,
+    "Testes":  311,
+    "Aprovados":  311,
+    "Falhas":  0,
+    "Erros":  0,
+    "Ignorados":  0,
+    "SuitesFaltantes":  0,
+    "Concorrencia10Testes":  true,
+    "GradleExitCode":  0,
+    "Duracao":  "00:01:14.5014758",
+    "Situacao":  "APROVADO"
+}

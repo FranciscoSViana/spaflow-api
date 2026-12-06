@@ -1,0 +1,15 @@
+{
+  "Project": "SpaFlow API",
+  "RunId": "fbd891aae7ec",
+  "StartedAt": "2026-12-05T22:10:15.3856895-03:00",
+  "FinishedAt": "2026-12-05T22:10:37.0683292-03:00",
+  "DurationSeconds": 21.65,
+  "Total": 193,
+  "Passed": 193,
+  "Failed": 0,
+  "SuccessRate": 100.0,
+  "ExecutionComplete": true,
+  "Approved": true,
+  "FatalError": null,
+  "ReportDirectory": "C:\\Workspaces\\PROJETOS_PESSOAIS\\spaflow\\backend\\spaflow-api\\reports\\api-regression\\fbd891aae7ec"
+}

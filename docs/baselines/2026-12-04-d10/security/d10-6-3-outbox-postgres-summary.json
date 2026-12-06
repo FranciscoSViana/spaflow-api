@@ -1,0 +1,11 @@
+﻿{
+    "Etapa":  "D.10.6.3 - Outbox PostgreSQL",
+    "Data":  "2026-12-05T10:37:39.2103532-03:00",
+    "Testes":  17,
+    "Aprovados":  17,
+    "Falhas":  0,
+    "Erros":  0,
+    "Ignorados":  0,
+    "GradleExitCode":  0,
+    "Duracao":  "00:00:29.8790129"
+}

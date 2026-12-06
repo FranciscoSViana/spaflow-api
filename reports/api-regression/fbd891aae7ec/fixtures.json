@@ -1,0 +1,60 @@
+{
+  "B": {
+    "CategoryId": "9a754b2a-dc4f-414c-a89b-e9abe39271de",
+    "ProfessionalBody": {
+      "phone": null,
+      "fullName": "Profissional API fbd891aae7ec B",
+      "biography": "Biografia atualizada fbd891aae7ec",
+      "email": "professional-fbd891aae7ec-B@spaflow.test"
+    },
+    "ServiceId": "4287b543-dbf2-415d-824c-1e413774492a",
+    "ServiceBody": {
+      "categoryId": "9a754b2a-dc4f-414c-a89b-e9abe39271de",
+      "price": 175.0,
+      "description": "Servico de homologacao",
+      "bufferBeforeMinutes": 0,
+      "durationMinutes": 60,
+      "bufferAfterMinutes": 0,
+      "name": "Massagem API fbd891aae7ec B"
+    },
+    "Date": "2026-12-16",
+    "ProfessionalId": "6557b4e9-bde3-486b-8541-c9a01bd55bb8",
+    "CustomerBody": {
+      "notes": "Atualizado pela regressao fbd891aae7ec",
+      "fullName": "Cliente API fbd891aae7ec B",
+      "phone": "+99076990982927",
+      "email": "customer-fbd891aae7ec-B@spaflow.test"
+    },
+    "CustomerId": "7b967b10-5bab-4601-915e-7e839425b220",
+    "BookingId": "55a6c646-99e1-4189-8017-cc7fe8697a26"
+  },
+  "A": {
+    "CategoryId": "2b018dc5-1eff-462b-88d0-1aaa30608201",
+    "ProfessionalBody": {
+      "phone": null,
+      "fullName": "Profissional API fbd891aae7ec A",
+      "biography": "Biografia atualizada fbd891aae7ec",
+      "email": "professional-fbd891aae7ec-A@spaflow.test"
+    },
+    "ServiceId": "f2d49306-4134-49c4-858c-05d25f445ef3",
+    "ServiceBody": {
+      "categoryId": "2b018dc5-1eff-462b-88d0-1aaa30608201",
+      "price": 175.0,
+      "description": "Servico de homologacao",
+      "bufferBeforeMinutes": 0,
+      "durationMinutes": 60,
+      "bufferAfterMinutes": 0,
+      "name": "Massagem API fbd891aae7ec A"
+    },
+    "Date": "2026-12-16",
+    "ProfessionalId": "78fe1350-4f33-4214-9d83-4c6143590520",
+    "CustomerBody": {
+      "notes": "Atualizado pela regressao fbd891aae7ec",
+      "fullName": "Cliente API fbd891aae7ec A",
+      "phone": "+99975929297208",
+      "email": "customer-fbd891aae7ec-A@spaflow.test"
+    },
+    "CustomerId": "145e2fed-0b4a-4b9f-8d31-b12163247ad6",
+    "BookingId": "182e7f9d-e8d1-4e9f-9921-df56f7f72aa3"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "A": {
+    "ServiceBody": {
+      "price": 175.0,
+      "bufferBeforeMinutes": 0,
+      "bufferAfterMinutes": 0,
+      "description": "Servico de homologacao",
+      "durationMinutes": 60,
+      "name": "Massagem API 2ef1da018dff A",
+      "categoryId": "e5881fc6-8969-4012-8c02-9bee4fe6d48e"
+    },
+    "CustomerBody": {
+      "phone": "+12025550131",
+      "notes": "Atualizado pela regressao 2ef1da018dff",
+      "email": "customer-2ef1da018dff-A@spaflow.test",
+      "fullName": "Cliente API 2ef1da018dff A"
+    },
+    "ServiceId": "c354c755-e88d-4bb0-b1f4-364adb0f921b",
+    "Date": "2026-12-16",
+    "ProfessionalBody": {
+      "phone": null,
+      "biography": "Biografia atualizada 2ef1da018dff",
+      "email": "professional-2ef1da018dff-A@spaflow.test",
+      "fullName": "Profissional API 2ef1da018dff A"
+    },
+    "CustomerId": "cb34ffbf-8108-4950-aacd-88f2fda6fb92",
+    "ProfessionalId": "9dbaa7ac-4382-4e1e-b440-784d81cd1469",
+    "CategoryId": "e5881fc6-8969-4012-8c02-9bee4fe6d48e"
+  }
+}

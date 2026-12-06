@@ -1,0 +1,15 @@
+{
+  "Project": "SpaFlow API",
+  "RunId": "d68b045d3fd3",
+  "StartedAt": "2026-12-05T21:57:37.3296967-03:00",
+  "FinishedAt": "2026-12-05T21:57:56.3932951-03:00",
+  "DurationSeconds": 19.04,
+  "Total": 186,
+  "Passed": 185,
+  "Failed": 1,
+  "SuccessRate": 99.46,
+  "ExecutionComplete": false,
+  "Approved": false,
+  "FatalError": "Resposta HTTP inesperada em AUTH-A-REFRESH",
+  "ReportDirectory": "C:\\Workspaces\\PROJETOS_PESSOAIS\\spaflow\\backend\\spaflow-api\\reports\\api-regression\\d68b045d3fd3"
+}

@@ -1,0 +1,13 @@
+﻿{
+    "Etapa":  "D.10.6.4 - Integridade V039",
+    "Data":  "2026-12-05T15:52:26.2445516-03:00",
+    "Suites":  4,
+    "Testes":  38,
+    "Aprovados":  38,
+    "Falhas":  0,
+    "Erros":  0,
+    "Ignorados":  0,
+    "GradleExitCode":  0,
+    "Duracao":  "00:01:02.2119826",
+    "Aprovado":  true
+}

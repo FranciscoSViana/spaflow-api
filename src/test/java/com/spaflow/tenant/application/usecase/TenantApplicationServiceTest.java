@@ -5,9 +5,13 @@ import com.spaflow.tenant.application.exception.TenantNotFoundException;
 import com.spaflow.tenant.application.model.TenantPage;
 import com.spaflow.tenant.application.port.out.TenantAccessProvisioningPort;
 import com.spaflow.tenant.application.port.out.TenantRepositoryPort;
+import com.spaflow.tenant.application.port.out.TenantSettingsRepositoryPort;
+import com.spaflow.tenant.domain.model.PaymentPolicy;
 import com.spaflow.tenant.domain.model.Tenant;
+import com.spaflow.tenant.domain.model.TenantSettings;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.util.*;
 
@@ -20,13 +24,23 @@ class TenantApplicationServiceTest {
 
     private TenantAccessProvisioningPort accessProvisioning;
 
+    private TenantSettingsRepositoryPort settingsRepository;
+
     @BeforeEach
     void setUp() {
-        accessProvisioning = mock(TenantAccessProvisioningPort.class);
+
+        accessProvisioning = mock(
+                TenantAccessProvisioningPort.class
+        );
+
+        settingsRepository = mock(
+                TenantSettingsRepositoryPort.class
+        );
 
         service = new TenantApplicationService(
                 new InMemoryTenantRepository(),
-                accessProvisioning
+                accessProvisioning,
+                settingsRepository
         );
     }
 
@@ -117,8 +131,129 @@ class TenantApplicationServiceTest {
         verifyNoInteractions(accessProvisioning);
     }
 
-    private static class InMemoryTenantRepository
-            implements TenantRepositoryPort {
+    @Test
+    void shouldCreateDefaultSettingsWhenCreatingTenant() {
+
+        Tenant tenant = service.execute(
+                "Spa da Lu",
+                "spa-da-lu",
+                "America/Sao_Paulo"
+        );
+
+        ArgumentCaptor<TenantSettings> captor =
+                ArgumentCaptor.forClass(TenantSettings.class);
+
+        verify(settingsRepository, times(1))
+                .save(captor.capture());
+
+        TenantSettings settings = captor.getValue();
+
+        assertEquals(
+                tenant.getId(),
+                settings.tenantId()
+        );
+
+        assertEquals(
+                tenant.getName(),
+                settings.publicName()
+        );
+
+        assertEquals(
+                PaymentPolicy.NONE,
+                settings.paymentPolicy()
+        );
+
+        assertEquals(
+                30,
+                settings.pendingTtlMinutes()
+        );
+
+        assertNull(settings.logoUrl());
+        assertNull(settings.primaryColor());
+        assertNull(settings.secondaryColor());
+        assertNull(settings.whatsappPhone());
+        assertNull(settings.contactEmail());
+    }
+
+    @Test
+    void shouldNotCreateSettingsWhenSlugAlreadyExists() {
+
+        service.execute(
+                "Spa da Lu",
+                "spa-da-lu",
+                "America/Sao_Paulo"
+        );
+
+        clearInvocations(
+                settingsRepository,
+                accessProvisioning
+        );
+
+        assertThrows(
+                TenantAlreadyExistsException.class,
+                () -> service.execute(
+                        "Outro Spa",
+                        "spa-da-lu",
+                        "America/Sao_Paulo"
+                )
+        );
+
+        verifyNoInteractions(
+                settingsRepository,
+                accessProvisioning
+        );
+    }
+
+    @Test
+    void shouldNotProvisionRolesWhenSettingsPersistenceFails() {
+
+        when(settingsRepository.save(any(TenantSettings.class)))
+                .thenThrow(
+                        new IllegalStateException(
+                                "Simulated settings persistence failure"
+                        )
+                );
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> service.execute(
+                        "Spa da Lu",
+                        "spa-da-lu",
+                        "America/Sao_Paulo"
+                )
+        );
+
+        verifyNoInteractions(accessProvisioning);
+    }
+
+    @Test
+    void shouldCreateSettingsBeforeProvisioningAccessRoles() {
+
+        Tenant tenant = service.execute(
+                "Spa da Lu",
+                "spa-da-lu",
+                "America/Sao_Paulo"
+        );
+
+        var order = inOrder(
+                settingsRepository,
+                accessProvisioning
+        );
+
+        order.verify(settingsRepository)
+                .save(argThat(settings ->
+                        tenant.getId().equals(
+                                settings.tenantId()
+                        )
+                ));
+
+        order.verify(accessProvisioning)
+                .provision(tenant.getId());
+
+        order.verifyNoMoreInteractions();
+    }
+
+    private static class InMemoryTenantRepository implements TenantRepositoryPort {
 
         private final Map<UUID, Tenant> storage =
                 new HashMap<>();

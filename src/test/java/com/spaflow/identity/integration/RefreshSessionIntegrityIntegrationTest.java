@@ -1,5 +1,6 @@
 package com.spaflow.identity.integration;
 
+import com.spaflow.shared.support.TestJwtKeys;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -39,9 +40,7 @@ class RefreshSessionIntegrityIntegrationTest {
                     .withPassword("spaflow_test");
 
     @DynamicPropertySource
-    static void configureDatabase(
-            DynamicPropertyRegistry registry
-    ) {
+    static void configureDatabase(DynamicPropertyRegistry registry) {
         registry.add(
                 "spring.datasource.url",
                 postgres::getJdbcUrl
@@ -57,8 +56,7 @@ class RefreshSessionIntegrityIntegrationTest {
                 postgres::getPassword
         );
 
-        // Acrescente aqui a chamada TestJwtKeys.register(registry),
-        // utilizando o mesmo import da RefreshSessionIntegrationTest.
+        TestJwtKeys.register(registry);
     }
 
     @Autowired

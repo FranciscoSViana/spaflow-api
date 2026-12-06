@@ -1,0 +1,2 @@
+"Module","Code","Method","Path","Expected","Actual","Approved","Milliseconds","Description"
+"customer","A-CUSTOMER-CREATE","POST","/api/v1/customers","201","409","False","78,57",""

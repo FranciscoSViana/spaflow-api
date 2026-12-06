@@ -6,6 +6,7 @@ import com.spaflow.booking.domain.exception.BookingNotFoundException;
 import com.spaflow.customer.application.exception.CustomerAlreadyExistsException;
 import com.spaflow.customer.application.exception.CustomerNotFoundException;
 import com.spaflow.customer.domain.exception.CustomerDomainException;
+import com.spaflow.identity.application.exception.SecurityAuditPersistenceException;
 import com.spaflow.professional.application.exception.ProfessionalNotFoundException;
 import com.spaflow.professional.domain.exception.ProfessionalDomainException;
 import com.spaflow.service.application.exception.ServiceAlreadyExistsException;
@@ -364,6 +365,23 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity
                 .status(HttpStatus.CONFLICT)
+                .body(problem);
+    }
+
+    @ExceptionHandler(SecurityAuditPersistenceException.class)
+    public ResponseEntity<ProblemDetail> handleSecurityAuditPersistence(
+            SecurityAuditPersistenceException exception
+    ) {
+
+        ProblemDetail problem =
+                ProblemDetail.forStatusAndDetail(
+                        HttpStatus.INTERNAL_SERVER_ERROR,
+                        "Não foi possível concluir a operação."
+                );
+
+        return ResponseEntity
+                .status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .cacheControl(CacheControl.noStore())
                 .body(problem);
     }
 

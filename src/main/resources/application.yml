@@ -66,6 +66,14 @@ spaflow:
         max-backoff: PT60S
 
   security:
+    audit:
+      outbox:
+        scheduler-enabled: ${SECURITY_AUDIT_OUTBOX_SCHEDULER_ENABLED:false}
+        delay-ms: ${SECURITY_AUDIT_OUTBOX_DELAY_MS:2000}
+        batch-size: ${SECURITY_AUDIT_OUTBOX_BATCH_SIZE:20}
+        max-attempts: ${SECURITY_AUDIT_OUTBOX_MAX_ATTEMPTS:10}
+        initial-backoff: ${SECURITY_AUDIT_OUTBOX_INITIAL_BACKOFF:PT5S}
+        max-backoff: ${SECURITY_AUDIT_OUTBOX_MAX_BACKOFF:PT15M}
     jwt:
       issuer: ${JWT_ISSUER:https://auth.spaflow.local}
       audience: ${JWT_AUDIENCE:spaflow-api}

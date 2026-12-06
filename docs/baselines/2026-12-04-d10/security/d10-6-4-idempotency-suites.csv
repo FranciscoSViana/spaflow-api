@@ -1,0 +1,5 @@
+﻿"Suite","Testes","Falhas","Erros","Ignorados","Tempo"
+"BookingIdempotencyHttpIntegrationTest","7","0","0","0","23.033"
+"BookingIdempotencyIntegrationTest","6","0","0","0","5.066"
+"BookingIdempotencyIntegrityIntegrationTest","8","0","0","0","6.056"
+"RefreshSessionIntegrityIntegrationTest","17","0","0","0","4.434"

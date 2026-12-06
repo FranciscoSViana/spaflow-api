@@ -1,0 +1,60 @@
+{
+  "B": {
+    "Date": "2026-12-16",
+    "CustomerId": "968eca5a-bb18-4293-b432-3e6f6d0cd0ec",
+    "BookingId": "4ddf66be-228a-4fd2-b2eb-6ad5ddaafdf7",
+    "ProfessionalId": "d0972d5e-f489-4519-b719-37ee5aa21f47",
+    "CustomerBody": {
+      "notes": "Atualizado pela regressao d68b045d3fd3",
+      "fullName": "Cliente API d68b045d3fd3 B",
+      "phone": "+12025550106",
+      "email": "customer-d68b045d3fd3-B@spaflow.test"
+    },
+    "ProfessionalBody": {
+      "phone": null,
+      "biography": "Biografia atualizada d68b045d3fd3",
+      "fullName": "Profissional API d68b045d3fd3 B",
+      "email": "professional-d68b045d3fd3-B@spaflow.test"
+    },
+    "CategoryId": "6bf2552c-ef2c-428a-ab7b-4893db11cf0e",
+    "ServiceId": "00ad16d9-5a80-4c57-b691-a527db92ab55",
+    "ServiceBody": {
+      "description": "Servico de homologacao",
+      "durationMinutes": 60,
+      "bufferAfterMinutes": 0,
+      "bufferBeforeMinutes": 0,
+      "categoryId": "6bf2552c-ef2c-428a-ab7b-4893db11cf0e",
+      "name": "Massagem API d68b045d3fd3 B",
+      "price": 175.0
+    }
+  },
+  "A": {
+    "Date": "2026-12-16",
+    "CustomerId": "143a05e9-7caa-4705-8d45-336171af12d4",
+    "BookingId": "87d6d852-14bd-4f0e-b69e-bd21227aa702",
+    "ProfessionalId": "24515634-7ef4-4f38-93b1-4750e47b5b2c",
+    "CustomerBody": {
+      "notes": "Atualizado pela regressao d68b045d3fd3",
+      "fullName": "Cliente API d68b045d3fd3 A",
+      "phone": "+12025550113",
+      "email": "customer-d68b045d3fd3-A@spaflow.test"
+    },
+    "ProfessionalBody": {
+      "phone": null,
+      "biography": "Biografia atualizada d68b045d3fd3",
+      "fullName": "Profissional API d68b045d3fd3 A",
+      "email": "professional-d68b045d3fd3-A@spaflow.test"
+    },
+    "CategoryId": "d7761d04-8971-4a3f-baf3-48a9c5d44468",
+    "ServiceId": "9efc9a48-8c28-4f02-b688-f69394471e31",
+    "ServiceBody": {
+      "description": "Servico de homologacao",
+      "durationMinutes": 60,
+      "bufferAfterMinutes": 0,
+      "bufferBeforeMinutes": 0,
+      "categoryId": "d7761d04-8971-4a3f-baf3-48a9c5d44468",
+      "name": "Massagem API d68b045d3fd3 A",
+      "price": 175.0
+    }
+  }
+}

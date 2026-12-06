@@ -4,10 +4,13 @@ import com.spaflow.identity.application.exception.InvalidCredentialsException;
 import com.spaflow.identity.application.exception.InvalidRefreshSessionException;
 import com.spaflow.identity.application.port.in.*;
 import com.spaflow.identity.domain.model.TenantRole;
+import com.spaflow.shared.adapter.in.web.ClientIpResolver;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 
@@ -32,6 +35,16 @@ class AuthControllerTest {
 
     private static final Duration REFRESH_TTL = Duration.ofDays(7);
 
+    private static final String CLIENT_IP = "192.0.2.10";
+
+    private static final String USER_AGENT = "SpaFlow-Security-Test/1.0";
+
+    private static final SecurityRequestContext EXPECTED_CONTEXT =
+            new SecurityRequestContext(
+                    CLIENT_IP,
+                    USER_AGENT
+            );
+
     private MockMvc mockMvc;
 
     private IssueLoginSessionUseCase issueLoginSessionUseCase;
@@ -41,20 +54,18 @@ class AuthControllerTest {
     @BeforeEach
     void setUp() {
 
-        issueLoginSessionUseCase =
-                mock(IssueLoginSessionUseCase.class);
+        issueLoginSessionUseCase = mock(IssueLoginSessionUseCase.class);
 
-        rotateRefreshTokenUseCase =
-                mock(RotateRefreshTokenUseCase.class);
+        rotateRefreshTokenUseCase = mock(RotateRefreshTokenUseCase.class);
 
-        revokeRefreshSessionUseCase =
-                mock(RevokeRefreshSessionUseCase.class);
+        revokeRefreshSessionUseCase = mock(RevokeRefreshSessionUseCase.class);
 
         AuthController controller = new AuthController(
                 issueLoginSessionUseCase,
                 rotateRefreshTokenUseCase,
                 revokeRefreshSessionUseCase,
-                CLOCK
+                CLOCK,
+                new ClientIpResolver()
         );
 
         LocalValidatorFactoryBean validator =
@@ -110,6 +121,7 @@ class AuthControllerTest {
 
         mockMvc.perform(
                         post("/api/v1/auth/login")
+                                .with(securityRequest())
                                 .contentType("application/json")
                                 .content(request)
                 )
@@ -155,7 +167,7 @@ class AuthControllerTest {
 
         verify(issueLoginSessionUseCase).issue(
                 any(LoginCommand.class),
-                any(SecurityRequestContext.class)
+                eq(EXPECTED_CONTEXT)
         );
     }
 
@@ -198,13 +210,13 @@ class AuthControllerTest {
         when(
                 issueLoginSessionUseCase.issue(
                         any(LoginCommand.class),
-                        any(SecurityRequestContext.class)
+                        eq(EXPECTED_CONTEXT)
                 )
-        )
-                .thenThrow(new InvalidCredentialsException());
+        ).thenThrow(new InvalidCredentialsException());
 
         mockMvc.perform(
                         post("/api/v1/auth/login")
+                                .with(securityRequest())
                                 .contentType("application/json")
                                 .content(request)
                 )
@@ -218,7 +230,7 @@ class AuthControllerTest {
 
         verify(issueLoginSessionUseCase).issue(
                 any(LoginCommand.class),
-                any(SecurityRequestContext.class)
+                eq(EXPECTED_CONTEXT)
         );
     }
 
@@ -227,11 +239,16 @@ class AuthControllerTest {
 
         String invalidToken = "invalid-refresh-token";
 
-        when(rotateRefreshTokenUseCase.rotate(invalidToken))
-                .thenThrow(new InvalidRefreshSessionException());
+        when(
+                rotateRefreshTokenUseCase.rotate(
+                        eq(invalidToken),
+                        eq(EXPECTED_CONTEXT)
+                )
+        ).thenThrow(new InvalidRefreshSessionException());
 
         mockMvc.perform(
                         post("/api/v1/auth/refresh")
+                                .with(securityRequest())
                                 .cookie(
                                         new Cookie(
                                                 "spaflow_refresh",
@@ -242,7 +259,15 @@ class AuthControllerTest {
                 .andExpect(status().isUnauthorized());
 
         verify(rotateRefreshTokenUseCase)
-                .rotate(invalidToken);
+                .rotate(
+                        eq(invalidToken),
+                        eq(EXPECTED_CONTEXT)
+                );
+
+        verifyNoInteractions(
+                issueLoginSessionUseCase,
+                revokeRefreshSessionUseCase
+        );
     }
 
     @Test
@@ -254,6 +279,7 @@ class AuthControllerTest {
 
             mockMvc.perform(
                             post("/api/v1/auth/logout")
+                                    .with(securityRequest())
                                     .cookie(
                                             new Cookie(
                                                     "spaflow_refresh",
@@ -279,7 +305,15 @@ class AuthControllerTest {
         verify(
                 revokeRefreshSessionUseCase,
                 times(2)
-        ).revoke(refreshToken);
+        ).revoke(
+                eq(refreshToken),
+                eq(EXPECTED_CONTEXT)
+        );
+
+        verifyNoInteractions(
+                issueLoginSessionUseCase,
+                rotateRefreshTokenUseCase
+        );
     }
 
     @Test
@@ -317,11 +351,16 @@ class AuthControllerTest {
                         effectiveExpiration
                 );
 
-        when(rotateRefreshTokenUseCase.rotate(previousToken))
-                .thenReturn(rotated);
+        when(
+                rotateRefreshTokenUseCase.rotate(
+                        eq(previousToken),
+                        eq(EXPECTED_CONTEXT)
+                )
+        ).thenReturn(rotated);
 
         mockMvc.perform(
                         post("/api/v1/auth/refresh")
+                                .with(securityRequest())
                                 .cookie(
                                         new Cookie(
                                                 "spaflow_refresh",
@@ -370,11 +409,29 @@ class AuthControllerTest {
                 ));
 
         verify(rotateRefreshTokenUseCase)
-                .rotate(previousToken);
+                .rotate(
+                        eq(previousToken),
+                        eq(EXPECTED_CONTEXT)
+                );
 
         verifyNoInteractions(
                 issueLoginSessionUseCase,
                 revokeRefreshSessionUseCase
         );
+    }
+
+    private RequestPostProcessor securityRequest() {
+
+        return request -> {
+
+            request.setRemoteAddr(CLIENT_IP);
+
+            request.addHeader(
+                    HttpHeaders.USER_AGENT,
+                    USER_AGENT
+            );
+
+            return request;
+        };
     }
 }

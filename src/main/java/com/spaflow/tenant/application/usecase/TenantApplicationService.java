@@ -6,25 +6,31 @@ import com.spaflow.tenant.application.port.in.CreateTenantUseCase;
 import com.spaflow.tenant.application.port.in.GetTenantUseCase;
 import com.spaflow.tenant.application.port.out.TenantAccessProvisioningPort;
 import com.spaflow.tenant.application.port.out.TenantRepositoryPort;
+import com.spaflow.tenant.application.port.out.TenantSettingsRepositoryPort;
 import com.spaflow.tenant.domain.model.Tenant;
+import com.spaflow.tenant.domain.model.TenantSettings;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
 
 @Service
-public class TenantApplicationService
-        implements CreateTenantUseCase, GetTenantUseCase {
+public class TenantApplicationService implements CreateTenantUseCase, GetTenantUseCase {
 
     private final TenantRepositoryPort repository;
+
     private final TenantAccessProvisioningPort accessProvisioning;
+
+    private final TenantSettingsRepositoryPort settingsRepository;
 
     public TenantApplicationService(
             TenantRepositoryPort repository,
-            TenantAccessProvisioningPort accessProvisioning
+            TenantAccessProvisioningPort accessProvisioning,
+            TenantSettingsRepositoryPort settingsRepository
     ) {
         this.repository = repository;
         this.accessProvisioning = accessProvisioning;
+        this.settingsRepository = settingsRepository;
     }
 
     @Override
@@ -47,6 +53,13 @@ public class TenantApplicationService
         }
 
         Tenant saved = repository.save(tenant);
+
+        TenantSettings settings = TenantSettings.defaults(
+                saved.getId(),
+                saved.getName()
+        );
+
+        settingsRepository.save(settings);
 
         accessProvisioning.provision(saved.getId());
 

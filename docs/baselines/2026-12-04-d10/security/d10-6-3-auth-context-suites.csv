@@ -1,0 +1,4 @@
+﻿"Suite","Testes","Aprovados","Falhas","Erros","Ignorados"
+"AuthControllerTest","6","6","0","0","0"
+"AuthHttpIntegrationTest","29","29","0","0","0"
+"SecurityConfigTest","27","27","0","0","0"

@@ -1,0 +1,2 @@
+"Module","Code","Method","Path","Expected","Actual","Approved","Milliseconds","Description"
+"public","PUBLIC-PROFESSIONALS","GET","/api/v1/public/spa-da-lu/professionals","200","400","False","28,84",""

@@ -4,6 +4,7 @@ import com.spaflow.identity.application.port.in.SecurityRequestContext;
 import com.spaflow.identity.application.port.out.SecurityAuditPort;
 import com.spaflow.identity.domain.model.SecurityAuditEvent;
 import com.spaflow.identity.domain.model.SecurityAuditEventType;
+import com.spaflow.identity.domain.model.SecurityAuditOutboxEvent;
 import com.spaflow.identity.domain.model.SecurityAuditOutcome;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -17,10 +18,16 @@ public class SecurityAuditApplicationService {
 
     private final SecurityAuditPort auditPort;
 
+    private final SecurityAuditOutboxApplicationService outbox;
+
     public SecurityAuditApplicationService(
-            SecurityAuditPort auditPort
+            SecurityAuditPort auditPort,
+            SecurityAuditOutboxApplicationService outbox
     ) {
-        this.auditPort = auditPort;
+
+        this.auditPort = Objects.requireNonNull(auditPort);
+
+        this.outbox = Objects.requireNonNull(outbox);
     }
 
     @Transactional(
@@ -34,13 +41,22 @@ public class SecurityAuditApplicationService {
             SecurityRequestContext context
     ) {
 
-        persist(
+        SecurityAuditEvent event = createEvent(
                 userId,
                 tenantId,
                 eventType,
                 outcome,
                 context
         );
+
+        if (SecurityAuditOutboxEvent.supports(eventType)) {
+
+            outbox.enqueue(event);
+
+            return;
+        }
+
+        auditPort.record(event);
     }
 
     @Transactional(
@@ -51,16 +67,26 @@ public class SecurityAuditApplicationService {
             SecurityRequestContext context
     ) {
 
-        persist(
+        if (SecurityAuditOutboxEvent.supports(eventType)) {
+
+            throw new IllegalArgumentException(
+                    "Eventos de revogação devem ser registrados "
+                            + "na transação de negócio."
+            );
+        }
+
+        SecurityAuditEvent event = createEvent(
                 null,
                 null,
                 eventType,
                 SecurityAuditOutcome.FAILURE,
                 context
         );
+
+        auditPort.record(event);
     }
 
-    private void persist(
+    private SecurityAuditEvent createEvent(
             UUID userId,
             UUID tenantId,
             SecurityAuditEventType eventType,
@@ -68,19 +94,16 @@ public class SecurityAuditApplicationService {
             SecurityRequestContext context
     ) {
 
-        Objects.requireNonNull(context);
+        Objects.requireNonNull(context, "context");
 
-        SecurityAuditEvent event =
-                new SecurityAuditEvent(
-                        UUID.randomUUID(),
-                        userId,
-                        tenantId,
-                        eventType,
-                        outcome,
-                        context.ipAddress(),
-                        context.userAgent()
-                );
-
-        auditPort.record(event);
+        return new SecurityAuditEvent(
+                UUID.randomUUID(),
+                userId,
+                tenantId,
+                eventType,
+                outcome,
+                context.ipAddress(),
+                context.userAgent()
+        );
     }
 }

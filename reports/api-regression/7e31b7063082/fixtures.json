@@ -1,0 +1,60 @@
+{
+  "A": {
+    "BookingId": "caba09e8-3eda-4f8e-81ef-e1c7aae6d027",
+    "ProfessionalBody": {
+      "fullName": "Profissional API 7e31b7063082 A",
+      "email": "professional-7e31b7063082-A@spaflow.test",
+      "biography": "Biografia atualizada 7e31b7063082",
+      "phone": null
+    },
+    "ServiceId": "08e9fc27-5f15-468b-8ab4-418dd1b186b8",
+    "ProfessionalId": "647a7360-360d-480d-8400-39d6261088a6",
+    "Date": "2026-12-16",
+    "CustomerId": "6ac1ec99-574c-4a0c-ab85-73634dce9403",
+    "ServiceBody": {
+      "bufferBeforeMinutes": 0,
+      "price": 175.0,
+      "durationMinutes": 60,
+      "description": "Servico de homologacao",
+      "categoryId": "b4aab84a-7ccd-41d8-80d5-779d7a5469d3",
+      "name": "Massagem API 7e31b7063082 A",
+      "bufferAfterMinutes": 0
+    },
+    "CustomerBody": {
+      "fullName": "Cliente API 7e31b7063082 A",
+      "email": "customer-7e31b7063082-A@spaflow.test",
+      "notes": "Atualizado pela regressao 7e31b7063082",
+      "phone": "+12025550176"
+    },
+    "CategoryId": "b4aab84a-7ccd-41d8-80d5-779d7a5469d3"
+  },
+  "B": {
+    "BookingId": "7ee01761-11de-4c4c-80de-fb8de491e074",
+    "ProfessionalBody": {
+      "fullName": "Profissional API 7e31b7063082 B",
+      "email": "professional-7e31b7063082-B@spaflow.test",
+      "biography": "Biografia atualizada 7e31b7063082",
+      "phone": null
+    },
+    "ServiceId": "dfa5d6ec-60bc-4a35-8b68-777e4e498379",
+    "ProfessionalId": "9c66f029-dcdf-4bde-8165-c1ca881ab247",
+    "Date": "2026-12-16",
+    "CustomerId": "407165bc-3a5b-4afd-aa53-9936f82c83a0",
+    "ServiceBody": {
+      "bufferBeforeMinutes": 0,
+      "price": 175.0,
+      "durationMinutes": 60,
+      "description": "Servico de homologacao",
+      "categoryId": "2862ec6c-b108-42eb-aae5-44fc2ec3472a",
+      "name": "Massagem API 7e31b7063082 B",
+      "bufferAfterMinutes": 0
+    },
+    "CustomerBody": {
+      "fullName": "Cliente API 7e31b7063082 B",
+      "email": "customer-7e31b7063082-B@spaflow.test",
+      "notes": "Atualizado pela regressao 7e31b7063082",
+      "phone": "+12025550102"
+    },
+    "CategoryId": "2862ec6c-b108-42eb-aae5-44fc2ec3472a"
+  }
+}

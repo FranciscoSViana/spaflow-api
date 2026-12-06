@@ -1,0 +1,12 @@
+﻿{
+    "Etapa":  "D.10.6.3",
+    "Escopo":  "AuthController security request context",
+    "RegistradoEm":  "2026-12-05T09:14:22.7229580-03:00",
+    "Suites":  3,
+    "Testes":  62,
+    "Aprovados":  62,
+    "Falhas":  0,
+    "Erros":  0,
+    "Ignorados":  0,
+    "Situacao":  "APROVADO"
+}

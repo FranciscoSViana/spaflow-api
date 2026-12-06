@@ -833,4 +833,140 @@ class RefreshSessionApplicationServiceTest {
 
         verifyNoInteractions(securityAudit);
     }
+
+    @Test
+    void shouldRejectExpiredRefreshSessionFamily() {
+
+        simulateTransaction();
+
+        RefreshSessionFamily expiredFamily =
+                RefreshSessionFamily.create(
+                        user.id(),
+                        tenantId,
+                        NOW.minus(Duration.ofDays(31))
+                );
+
+        RefreshSession expiredSession =
+                new RefreshSession(
+                        UUID.randomUUID(),
+                        expiredFamily.id(),
+                        user.id(),
+                        tenantId,
+                        session.tokenHash(),
+                        NOW.minus(Duration.ofDays(2)),
+                        NOW.minus(Duration.ofDays(1)),
+                        null,
+                        null
+                );
+
+        when(tokenGenerator.hash(OLD_TOKEN))
+                .thenReturn(expiredSession.tokenHash());
+
+        when(sessionRepository.findFamilyIdByTokenHash(
+                expiredSession.tokenHash()
+        )).thenReturn(Optional.of(expiredFamily.id()));
+
+        when(familyRepository.findByIdForUpdate(
+                expiredFamily.id()
+        )).thenReturn(Optional.of(expiredFamily));
+
+        when(sessionRepository.findByTokenHashForUpdate(
+                expiredSession.tokenHash()
+        )).thenReturn(Optional.of(expiredSession));
+
+        assertThrows(
+                InvalidRefreshSessionException.class,
+                () -> service.rotate(OLD_TOKEN)
+        );
+
+        verify(securityAudit)
+                .recordInCurrentTransaction(
+                        eq(user.id()),
+                        eq(tenantId),
+                        eq(SecurityAuditEventType.REFRESH_FAMILY_EXPIRED),
+                        eq(SecurityAuditOutcome.FAILURE),
+                        any(SecurityRequestContext.class)
+                );
+
+        verify(sessionRepository, never()).save(any());
+
+        verify(familyRepository, never()).save(any());
+
+        verifyNoInteractions(
+                userRepository,
+                membershipRepository,
+                tenantRepository,
+                accessTokenPort
+        );
+
+        verifyNoMoreInteractions(securityAudit);
+    }
+
+    @Test
+    void shouldRejectRefreshAtExactFamilyExpirationBoundary() {
+
+        simulateTransaction();
+
+        RefreshSessionFamily expiredFamily =
+                RefreshSessionFamily.create(
+                        user.id(),
+                        tenantId,
+                        NOW.minus(Duration.ofDays(30))
+                );
+
+        RefreshSession expiredSession =
+                new RefreshSession(
+                        UUID.randomUUID(),
+                        expiredFamily.id(),
+                        user.id(),
+                        tenantId,
+                        session.tokenHash(),
+                        NOW.minus(Duration.ofDays(7)),
+                        NOW,
+                        null,
+                        null
+                );
+
+        when(tokenGenerator.hash(OLD_TOKEN))
+                .thenReturn(expiredSession.tokenHash());
+
+        when(sessionRepository.findFamilyIdByTokenHash(
+                expiredSession.tokenHash()
+        )).thenReturn(Optional.of(expiredFamily.id()));
+
+        when(familyRepository.findByIdForUpdate(
+                expiredFamily.id()
+        )).thenReturn(Optional.of(expiredFamily));
+
+        when(sessionRepository.findByTokenHashForUpdate(
+                expiredSession.tokenHash()
+        )).thenReturn(Optional.of(expiredSession));
+
+        assertThrows(
+                InvalidRefreshSessionException.class,
+                () -> service.rotate(OLD_TOKEN)
+        );
+
+        verify(securityAudit)
+                .recordInCurrentTransaction(
+                        eq(user.id()),
+                        eq(tenantId),
+                        eq(SecurityAuditEventType.REFRESH_FAMILY_EXPIRED),
+                        eq(SecurityAuditOutcome.FAILURE),
+                        any(SecurityRequestContext.class)
+                );
+
+        verify(sessionRepository, never()).save(any());
+
+        verify(familyRepository, never()).save(any());
+
+        verifyNoInteractions(
+                userRepository,
+                membershipRepository,
+                tenantRepository,
+                accessTokenPort
+        );
+
+        verifyNoMoreInteractions(securityAudit);
+    }
 }

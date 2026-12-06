@@ -1,0 +1,3 @@
+"Module","Code","Method","Path","Expected","Actual","Approved","Milliseconds","Description"
+"infrastructure","HEALTH-01","GET","/actuator/health","200","200","True","390,42",""
+"infrastructure","HEALTH-02","ASSERT","-","True","False","False","0","Backend operacional."

@@ -15,6 +15,7 @@ import com.spaflow.identity.adapter.in.web.CsrfController;
 import com.spaflow.identity.application.port.in.IssueLoginSessionUseCase;
 import com.spaflow.identity.application.port.in.RevokeRefreshSessionUseCase;
 import com.spaflow.identity.application.port.in.RotateRefreshTokenUseCase;
+import com.spaflow.shared.adapter.in.web.ClientIpResolver;
 import com.spaflow.shared.security.JwtRoleConverter;
 import com.spaflow.shared.security.PlatformAuthorizationService;
 import jakarta.servlet.http.Cookie;
@@ -104,7 +105,8 @@ class SecurityConfigTest {
                         loginUseCase,
                         rotateUseCase,
                         revokeUseCase,
-                        clock
+                        clock,
+                        new ClientIpResolver()
                 );
 
         FilterChainProxy springSecurityFilterChain =

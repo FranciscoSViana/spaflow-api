@@ -1,0 +1,15 @@
+{
+  "Project": "SpaFlow API",
+  "RunId": "7e31b7063082",
+  "StartedAt": "2026-12-05T21:52:34.2032423-03:00",
+  "FinishedAt": "2026-12-05T21:52:58.7780855-03:00",
+  "DurationSeconds": 24.55,
+  "Total": 181,
+  "Passed": 180,
+  "Failed": 1,
+  "SuccessRate": 99.45,
+  "ExecutionComplete": false,
+  "Approved": false,
+  "FatalError": "Resposta HTTP inesperada em PUBLIC-PROFESSIONALS",
+  "ReportDirectory": "C:\\Workspaces\\PROJETOS_PESSOAIS\\spaflow\\backend\\spaflow-api\\reports\\api-regression\\7e31b7063082"
+}

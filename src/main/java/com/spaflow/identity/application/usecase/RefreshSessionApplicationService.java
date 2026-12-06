@@ -184,20 +184,7 @@ public class RefreshSessionApplicationService implements RotateRefreshTokenUseCa
         }
 
         // ==========================================
-        // 2. EXPIRAÇÃO DA SESSÃO
-        // ==========================================
-
-        if (!current.isActive(now)) {
-
-            return rejectKnown(
-                    family,
-                    SecurityAuditEventType.REFRESH_SESSION_EXPIRED,
-                    context
-            );
-        }
-
-        // ==========================================
-        // 3. VALIDAÇÃO DO CONTEXTO DA FAMÍLIA
+        // 2. VALIDAÇÃO DO CONTEXTO DA FAMÍLIA
         // ==========================================
 
         if (current.tenantId() == null
@@ -211,7 +198,7 @@ public class RefreshSessionApplicationService implements RotateRefreshTokenUseCa
         }
 
         // ==========================================
-        // 4. EXPIRAÇÃO ABSOLUTA DA FAMÍLIA
+        // 3. EXPIRAÇÃO ABSOLUTA DA FAMÍLIA
         // ==========================================
 
         if (sessionPolicy.isFamilyExpired(
@@ -222,6 +209,19 @@ public class RefreshSessionApplicationService implements RotateRefreshTokenUseCa
             return rejectKnown(
                     family,
                     SecurityAuditEventType.REFRESH_FAMILY_EXPIRED,
+                    context
+            );
+        }
+
+        // ==========================================
+        // 4. EXPIRAÇÃO DA SESSÃO
+        // ==========================================
+
+        if (!current.isActive(now)) {
+
+            return rejectKnown(
+                    family,
+                    SecurityAuditEventType.REFRESH_SESSION_EXPIRED,
                     context
             );
         }

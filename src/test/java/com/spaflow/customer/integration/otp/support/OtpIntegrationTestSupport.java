@@ -5,6 +5,7 @@ import com.spaflow.customer.application.usecase.OtpNotificationWorker;
 import com.spaflow.customer.application.usecase.PublicCustomerVerificationService;
 import com.spaflow.customer.domain.model.VerificationChannel;
 import com.spaflow.shared.support.RateLimitTestSupport;
+import com.spaflow.shared.support.TestJwtKeys;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -104,9 +105,9 @@ public abstract class OtpIntegrationTestSupport {
     private HttpClient adminClient;
 
     @DynamicPropertySource
-    static void properties(
-            DynamicPropertyRegistry registry
-    ) {
+    static void properties(DynamicPropertyRegistry registry) {
+
+        TestJwtKeys.register(registry);
 
         registry.add(
                 "spring.datasource.url",

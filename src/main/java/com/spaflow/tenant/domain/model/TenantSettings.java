@@ -57,6 +57,23 @@ public record TenantSettings(
         }
     }
 
+    public static TenantSettings defaults(
+            UUID tenantId,
+            String publicName
+    ) {
+        return new TenantSettings(
+                tenantId,
+                publicName,
+                null,
+                null,
+                null,
+                null,
+                null,
+                PaymentPolicy.NONE,
+                30
+        );
+    }
+
     private static void validateColor(String color) {
         if (color != null && !color.matches("^#[0-9a-fA-F]{6}$")) {
             throw new TenantDomainException(

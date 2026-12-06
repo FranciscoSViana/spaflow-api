@@ -4,6 +4,7 @@ import com.spaflow.identity.adapter.in.web.dto.LoginRequest;
 import com.spaflow.identity.adapter.in.web.dto.LoginResponse;
 import com.spaflow.identity.adapter.in.web.dto.RefreshResponse;
 import com.spaflow.identity.application.port.in.*;
+import com.spaflow.shared.adapter.in.web.ClientIpResolver;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -34,17 +35,19 @@ public class AuthController {
     private final RotateRefreshTokenUseCase rotateRefreshTokenUseCase;
     private final RevokeRefreshSessionUseCase revokeRefreshSessionUseCase;
     private final Clock clock;
+    private final ClientIpResolver clientIpResolver;
 
     public AuthController(
             IssueLoginSessionUseCase issueLoginSessionUseCase,
             RotateRefreshTokenUseCase rotateRefreshTokenUseCase,
             RevokeRefreshSessionUseCase revokeRefreshSessionUseCase,
-            Clock clock
+            Clock clock, ClientIpResolver clientIpResolver
     ) {
         this.issueLoginSessionUseCase = issueLoginSessionUseCase;
         this.rotateRefreshTokenUseCase = rotateRefreshTokenUseCase;
         this.revokeRefreshSessionUseCase = revokeRefreshSessionUseCase;
         this.clock = clock;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @PostMapping("/login")
@@ -90,12 +93,17 @@ public class AuthController {
             @CookieValue(
                     name = REFRESH_COOKIE_NAME,
                     required = false
-            ) String rawRefreshToken
+            ) String rawRefreshToken,
+            HttpServletRequest servletRequest
     ) {
+
+        SecurityRequestContext context =
+                createSecurityContext(servletRequest);
 
         RotatedRefreshToken rotated =
                 rotateRefreshTokenUseCase.rotate(
-                        rawRefreshToken
+                        rawRefreshToken,
+                        context
                 );
 
         ResponseCookie refreshCookie =
@@ -124,11 +132,16 @@ public class AuthController {
             @CookieValue(
                     name = REFRESH_COOKIE_NAME,
                     required = false
-            ) String rawRefreshToken
+            ) String rawRefreshToken,
+            HttpServletRequest servletRequest
     ) {
 
+        SecurityRequestContext context =
+                createSecurityContext(servletRequest);
+
         revokeRefreshSessionUseCase.revoke(
-                rawRefreshToken
+                rawRefreshToken,
+                context
         );
 
         ResponseCookie expiredCookie =
@@ -180,7 +193,7 @@ public class AuthController {
     ) {
 
         return new SecurityRequestContext(
-                request.getRemoteAddr(),
+                clientIpResolver.resolve(request),
                 request.getHeader(HttpHeaders.USER_AGENT)
         );
     }

@@ -1,0 +1,2 @@
+"Module","Code","Method","Path","Expected","Actual","Approved","Milliseconds","Description"
+"infrastructure","HEALTH-02","ASSERT","-","True","False","False","0","Backend operacional."
