@@ -3,6 +3,7 @@ package com.spaflow.notification.application.usecase;
 import com.spaflow.notification.application.port.in.NotificationEnqueueUseCase;
 import com.spaflow.notification.application.port.out.*;
 import com.spaflow.notification.domain.exception.NotificationDomainException;
+import com.spaflow.notification.domain.model.NotificationEventType;
 import com.spaflow.notification.domain.model.NotificationOutbox;
 import com.spaflow.notification.domain.service.NotificationIdempotencyKeyFactory;
 import com.spaflow.notification.domain.service.NotificationTemplateRenderer;
@@ -46,12 +47,12 @@ public class NotificationEnqueueService
             DatabaseTimePort databaseTime
     ) {
 
-        this.preferences = preferences;
-        this.templates = templates;
-        this.outbox = outbox;
-        this.crypto = crypto;
-        this.lock = lock;
-        this.databaseTime = databaseTime;
+        this.preferences = Objects.requireNonNull(preferences);
+        this.templates = Objects.requireNonNull(templates);
+        this.outbox = Objects.requireNonNull(outbox);
+        this.crypto = Objects.requireNonNull(crypto);
+        this.lock = Objects.requireNonNull(lock);
+        this.databaseTime = Objects.requireNonNull(databaseTime);
     }
 
     @Override
@@ -105,6 +106,19 @@ public class NotificationEnqueueService
 
         Instant now = databaseTime.now();
 
+        boolean reminder =
+                command.eventType()
+                        == NotificationEventType.BOOKING_REMINDER;
+
+        if (reminder
+                && (
+                command.scheduledAt() == null
+                        || !command.scheduledAt().isAfter(now)
+        )) {
+
+            return skipped(Outcome.EXPIRED);
+        }
+
         Instant scheduledAt =
                 command.scheduledAt() == null
                         ? now
@@ -154,6 +168,18 @@ public class NotificationEnqueueService
                 notificationId,
                 message
         );
+
+        if (reminder) {
+
+            Instant latestDatabaseTime = databaseTime.now();
+
+            if (!scheduledAt.isAfter(latestDatabaseTime)) {
+
+                return skipped(Outcome.EXPIRED);
+            }
+
+            now = latestDatabaseTime;
+        }
 
         NotificationOutbox notification =
                 NotificationOutbox.create(

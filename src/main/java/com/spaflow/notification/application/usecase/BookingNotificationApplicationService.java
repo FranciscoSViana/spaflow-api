@@ -7,6 +7,7 @@ import com.spaflow.notification.application.port.out.BookingNotificationContextP
 import com.spaflow.notification.application.port.out.BookingNotificationContextPort.BookingContext;
 import com.spaflow.notification.application.port.out.NotificationPreferenceRepositoryPort;
 import com.spaflow.notification.application.port.out.NotificationTemplateLockPort;
+import com.spaflow.notification.application.service.BookingNotificationVariables;
 import com.spaflow.notification.domain.exception.NotificationDomainException;
 import com.spaflow.notification.domain.model.NotificationChannel;
 import com.spaflow.notification.domain.model.NotificationEventType;
@@ -18,8 +19,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.time.format.DateTimeFormatter;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -31,18 +30,6 @@ public class BookingNotificationApplicationService
 
     private static final Duration CANCELLATION_VALIDITY =
             Duration.ofHours(24);
-
-    private static final DateTimeFormatter DATE_FORMAT =
-            DateTimeFormatter.ofPattern(
-                    "dd/MM/yyyy",
-                    Locale.forLanguageTag("pt-BR")
-            );
-
-    private static final DateTimeFormatter TIME_FORMAT =
-            DateTimeFormatter.ofPattern(
-                    "HH:mm",
-                    Locale.forLanguageTag("pt-BR")
-            );
 
     private final BookingNotificationContextPort contexts;
 
@@ -81,7 +68,6 @@ public class BookingNotificationApplicationService
         );
 
         if (!context.isPendingConfirmation()) {
-
             return;
         }
 
@@ -114,7 +100,6 @@ public class BookingNotificationApplicationService
         );
 
         if (!context.isConfirmed()) {
-
             return;
         }
 
@@ -127,10 +112,7 @@ public class BookingNotificationApplicationService
                 context.start()
         );
 
-        scheduleReminder(
-                context,
-                now
-        );
+        scheduleReminder(context, now);
     }
 
     @Override
@@ -145,7 +127,6 @@ public class BookingNotificationApplicationService
         );
 
         if (!context.isCancelled()) {
-
             return;
         }
 
@@ -172,7 +153,6 @@ public class BookingNotificationApplicationService
 
         if (!context.isConfirmed()
                 && !context.isPendingConfirmation()) {
-
             return;
         }
 
@@ -198,10 +178,7 @@ public class BookingNotificationApplicationService
 
         if (context.isConfirmed()) {
 
-            scheduleReminder(
-                    context,
-                    now
-            );
+            scheduleReminder(context, now);
         }
     }
 
@@ -213,12 +190,11 @@ public class BookingNotificationApplicationService
     ) {
 
         if (!expiresAt.isAfter(scheduledAt)) {
-
             return;
         }
 
         Map<String, String> variables =
-                templateVariables(context);
+                BookingNotificationVariables.from(context);
 
         for (NotificationChannel channel
                 : NotificationChannel.values()) {
@@ -245,7 +221,6 @@ public class BookingNotificationApplicationService
 
         if (!context.isConfirmed()
                 || !context.start().isAfter(now)) {
-
             return;
         }
 
@@ -253,7 +228,7 @@ public class BookingNotificationApplicationService
                 NotificationEventType.BOOKING_REMINDER;
 
         Map<String, String> variables =
-                templateVariables(context);
+                BookingNotificationVariables.from(context);
 
         for (NotificationChannel channel
                 : NotificationChannel.values()) {
@@ -273,7 +248,6 @@ public class BookingNotificationApplicationService
 
             if (preference.isEmpty()
                     || !preference.get().enabled()) {
-
                 continue;
             }
 
@@ -293,7 +267,6 @@ public class BookingNotificationApplicationService
                     );
 
             if (!scheduledAt.isAfter(now)) {
-
                 continue;
             }
 
@@ -337,43 +310,6 @@ public class BookingNotificationApplicationService
         return NotificationReference.booking(
                 context.bookingId(),
                 context.scheduleRevision()
-        );
-    }
-
-    private Map<String, String> templateVariables(
-            BookingContext context
-    ) {
-
-        var start = context.start()
-                .atZone(context.zoneId());
-
-        var end = context.end()
-                .atZone(context.zoneId());
-
-        return Map.of(
-                "tenantName",
-                context.tenantName(),
-
-                "customerName",
-                context.customerName(),
-
-                "serviceName",
-                context.serviceName(),
-
-                "professionalName",
-                context.professionalName(),
-
-                "bookingDate",
-                DATE_FORMAT.format(start),
-
-                "bookingTime",
-                TIME_FORMAT.format(start),
-
-                "bookingEndTime",
-                TIME_FORMAT.format(end),
-
-                "bookingReference",
-                context.bookingId().toString()
         );
     }
 
