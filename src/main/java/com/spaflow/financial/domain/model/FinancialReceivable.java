@@ -40,7 +40,7 @@ public record FinancialReceivable(
                 || updatedAt == null) {
 
             throw new FinancialDomainException(
-                    "Dados obrigatórios do recebível inválidos."
+                    "Dados do recebível obrigatórios."
             );
         }
 
@@ -54,7 +54,7 @@ public record FinancialReceivable(
         if (version < 0) {
 
             throw new FinancialDomainException(
-                    "Versão do recebível inválida."
+                    "Versão financeira inválida."
             );
         }
 
@@ -67,15 +67,10 @@ public record FinancialReceivable(
     }
 
     public static FinancialReceivable create(
-
             UUID tenantId,
-
             UUID appointmentId,
-
             Money originalAmount,
-
             Instant now
-
     ) {
 
         if (originalAmount == null) {
@@ -85,18 +80,15 @@ public record FinancialReceivable(
             );
         }
 
-        ReceivableStatus initialStatus =
-                originalAmount.isZero()
-                        ? ReceivableStatus.PAID
-                        : ReceivableStatus.OPEN;
-
         return new FinancialReceivable(
                 UUID.randomUUID(),
                 tenantId,
                 appointmentId,
                 originalAmount,
                 Money.ZERO,
-                initialStatus,
+                originalAmount.isZero()
+                        ? ReceivableStatus.PAID
+                        : ReceivableStatus.OPEN,
                 0,
                 now,
                 now
@@ -104,11 +96,19 @@ public record FinancialReceivable(
     }
 
     public ReceivableBalance calculateBalance(
-
             Money totalPaid,
-
             Money totalRefunded
+    ) {
 
+        return calculateBalance(
+                FinancialTotal.of(totalPaid),
+                FinancialTotal.of(totalRefunded)
+        );
+    }
+
+    public ReceivableBalance calculateBalance(
+            FinancialTotal totalPaid,
+            FinancialTotal totalRefunded
     ) {
 
         return ReceivableBalanceCalculator.calculate(
@@ -121,15 +121,25 @@ public record FinancialReceivable(
     }
 
     public FinancialReceivable applyDiscount(
-
             Money newDiscount,
-
             Money totalPaid,
-
             Money totalRefunded,
-
             Instant now
+    ) {
 
+        return applyDiscount(
+                newDiscount,
+                FinancialTotal.of(totalPaid),
+                FinancialTotal.of(totalRefunded),
+                now
+        );
+    }
+
+    public FinancialReceivable applyDiscount(
+            Money newDiscount,
+            FinancialTotal totalPaid,
+            FinancialTotal totalRefunded,
+            Instant now
     ) {
 
         ensureNotCancelled();
@@ -151,13 +161,22 @@ public record FinancialReceivable(
     }
 
     public FinancialReceivable reconcile(
-
             Money totalPaid,
-
             Money totalRefunded,
-
             Instant now
+    ) {
 
+        return reconcile(
+                FinancialTotal.of(totalPaid),
+                FinancialTotal.of(totalRefunded),
+                now
+        );
+    }
+
+    public FinancialReceivable reconcile(
+            FinancialTotal totalPaid,
+            FinancialTotal totalRefunded,
+            Instant now
     ) {
 
         ensureNotCancelled();
@@ -176,41 +195,58 @@ public record FinancialReceivable(
     }
 
     public FinancialReceivable cancel(
-
             Money totalPaid,
-
             Money totalRefunded,
-
             Instant now
+    ) {
 
+        return cancel(
+                FinancialTotal.of(totalPaid),
+                FinancialTotal.of(totalRefunded),
+                now
+        );
+    }
+
+    public FinancialReceivable cancel(
+            FinancialTotal totalPaid,
+            FinancialTotal totalRefunded,
+            Instant now
     ) {
 
         ensureNotCancelled();
 
-        ReceivableBalance balance =
-                ReceivableBalanceCalculator.calculate(
-                        originalAmount,
-                        discountAmount,
-                        totalPaid,
-                        totalRefunded,
-                        true
-                );
+        ReceivableBalanceCalculator.calculate(
+                originalAmount,
+                discountAmount,
+                totalPaid,
+                totalRefunded,
+                true
+        );
 
         return updated(
                 discountAmount,
-                balance.status(),
+                ReceivableStatus.CANCELLED,
                 now
         );
     }
 
     public void validatePayment(
-
             Money amount,
-
             Money totalPaid,
-
             Money totalRefunded
+    ) {
 
+        validatePayment(
+                amount,
+                FinancialTotal.of(totalPaid),
+                FinancialTotal.of(totalRefunded)
+        );
+    }
+
+    public void validatePayment(
+            Money amount,
+            FinancialTotal totalPaid,
+            FinancialTotal totalRefunded
     ) {
 
         ensureNotCancelled();
@@ -229,7 +265,7 @@ public record FinancialReceivable(
                 );
 
         if (amount.isGreaterThan(
-                balance.outstandingAmount()
+                balance.collectibleAmount()
         )) {
 
             throw new FinancialDomainException(
@@ -239,13 +275,9 @@ public record FinancialReceivable(
     }
 
     private FinancialReceivable updated(
-
-            Money discount,
-
+            Money newDiscount,
             ReceivableStatus newStatus,
-
             Instant now
-
     ) {
 
         if (now == null || now.isBefore(updatedAt)) {
@@ -260,7 +292,7 @@ public record FinancialReceivable(
                 tenantId,
                 appointmentId,
                 originalAmount,
-                discount,
+                newDiscount,
                 newStatus,
                 Math.incrementExact(version),
                 createdAt,
@@ -273,7 +305,7 @@ public record FinancialReceivable(
         if (status == ReceivableStatus.CANCELLED) {
 
             throw new FinancialDomainException(
-                    "Recebível cancelado não pode ser alterado."
+                    "Recebível cancelado não permite movimentações."
             );
         }
     }

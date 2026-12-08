@@ -1,0 +1,16 @@
+COMMAND: gradlew.bat compileJava compileTestJava --console=plain --stacktrace
+EXIT CODE: 0
+DURATION: 3.19 seconds
+
+================ STDOUT ================
+> Task :compileJava UP-TO-DATE
+> Task :processResources UP-TO-DATE
+> Task :classes UP-TO-DATE
+> Task :compileTestJava UP-TO-DATE
+
+BUILD SUCCESSFUL in 2s
+3 actionable tasks: 3 up-to-date
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.9.1/userguide/configuration_cache_enabling.html
+
+
+================ STDERR ================

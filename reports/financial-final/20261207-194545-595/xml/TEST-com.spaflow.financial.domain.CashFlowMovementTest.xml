@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.spaflow.financial.domain.CashFlowMovementTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-07T22:45:56.249Z" hostname="DESKTOP-2L07BBO" time="0.018">
+  <properties/>
+  <testcase name="shouldRejectMissingReference()" classname="com.spaflow.financial.domain.CashFlowMovementTest" time="0.002"/>
+  <testcase name="expensePaymentMustBeOutflow()" classname="com.spaflow.financial.domain.CashFlowMovementTest" time="0.003"/>
+  <testcase name="customerRefundMustBeOutflow()" classname="com.spaflow.financial.domain.CashFlowMovementTest" time="0.002"/>
+  <testcase name="shouldRejectMissingTenant()" classname="com.spaflow.financial.domain.CashFlowMovementTest" time="0.002"/>
+  <testcase name="customerPaymentMustBeInflow()" classname="com.spaflow.financial.domain.CashFlowMovementTest" time="0.001"/>
+  <testcase name="shouldRejectZeroAmount()" classname="com.spaflow.financial.domain.CashFlowMovementTest" time="0.002"/>
+  <testcase name="expenseReversalMustBeInflow()" classname="com.spaflow.financial.domain.CashFlowMovementTest" time="0.002"/>
+  <testcase name="shouldRejectMissingOccurrenceDate()" classname="com.spaflow.financial.domain.CashFlowMovementTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

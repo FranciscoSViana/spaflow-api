@@ -1,6 +1,7 @@
 package com.spaflow.booking.application.usecase;
 
 import com.spaflow.booking.application.port.out.BookingHistoryRepositoryPort;
+import com.spaflow.booking.domain.event.BookingStatusChangedEvent;
 import com.spaflow.booking.domain.model.BookingActor;
 import com.spaflow.booking.domain.model.BookingActorType;
 import com.spaflow.booking.domain.model.BookingStatus;
@@ -11,26 +12,33 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class RecordBookingStatusHistoryUseCaseTest {
 
-    private static final Instant DATABASE_TIME = Instant.parse("2026-12-01T12:00:00.123456Z");
+    private static final Instant DATABASE_TIME =
+            Instant.parse("2026-12-07T15:00:00.123456Z");
 
-    private static final Instant JVM_TIME = DATABASE_TIME.plusSeconds(300);
+    private static final Instant JVM_TIME =
+            DATABASE_TIME.plusSeconds(300);
 
     @Mock
     private BookingHistoryRepositoryPort repository;
 
     @Mock
     private Clock clock;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     private RecordBookingStatusHistoryUseCase useCase;
 
@@ -47,7 +55,8 @@ class RecordBookingStatusHistoryUseCaseTest {
 
         useCase = new RecordBookingStatusHistoryUseCase(
                 repository,
-                clock
+                clock,
+                eventPublisher
         );
     }
 
@@ -105,7 +114,10 @@ class RecordBookingStatusHistoryUseCaseTest {
                 history.changedAt().getNano()
         );
 
-        assertEquals(DATABASE_TIME, history.changedAt());
+        assertEquals(
+                DATABASE_TIME,
+                history.changedAt()
+        );
 
         verifyNoInteractions(clock);
     }
@@ -127,7 +139,10 @@ class RecordBookingStatusHistoryUseCaseTest {
 
         BookingStatusHistory history = captureHistory();
 
-        assertEquals(userId, history.changedBy());
+        assertEquals(
+                userId,
+                history.changedBy()
+        );
 
         assertEquals(
                 BookingActorType.ADMIN_USER,
@@ -136,7 +151,10 @@ class RecordBookingStatusHistoryUseCaseTest {
 
         assertNull(history.actorCustomerId());
 
-        assertEquals(DATABASE_TIME, history.changedAt());
+        assertEquals(
+                DATABASE_TIME,
+                history.changedAt()
+        );
 
         verifyNoInteractions(clock);
     }
@@ -170,7 +188,10 @@ class RecordBookingStatusHistoryUseCaseTest {
 
         assertNull(history.changedBy());
 
-        assertEquals(DATABASE_TIME, history.changedAt());
+        assertEquals(
+                DATABASE_TIME,
+                history.changedAt()
+        );
 
         verifyNoInteractions(clock);
     }
@@ -210,7 +231,8 @@ class RecordBookingStatusHistoryUseCaseTest {
     @Test
     void shouldMaintainLegacyMethodCompatibility() {
 
-        when(clock.instant()).thenReturn(JVM_TIME);
+        when(clock.instant())
+                .thenReturn(JVM_TIME);
 
         useCase.execute(
                 tenantId,
@@ -223,7 +245,10 @@ class RecordBookingStatusHistoryUseCaseTest {
 
         BookingStatusHistory history = captureHistory();
 
-        assertEquals(JVM_TIME, history.changedAt());
+        assertEquals(
+                JVM_TIME,
+                history.changedAt()
+        );
 
         verify(clock).instant();
     }
@@ -233,7 +258,8 @@ class RecordBookingStatusHistoryUseCaseTest {
 
         UUID customerId = UUID.randomUUID();
 
-        when(clock.instant()).thenReturn(JVM_TIME);
+        when(clock.instant())
+                .thenReturn(JVM_TIME);
 
         useCase.executeWithActor(
                 tenantId,
@@ -246,7 +272,10 @@ class RecordBookingStatusHistoryUseCaseTest {
 
         BookingStatusHistory history = captureHistory();
 
-        assertEquals(JVM_TIME, history.changedAt());
+        assertEquals(
+                JVM_TIME,
+                history.changedAt()
+        );
 
         assertEquals(
                 customerId,
@@ -272,7 +301,11 @@ class RecordBookingStatusHistoryUseCaseTest {
                 )
         );
 
-        verifyNoInteractions(repository, clock);
+        verifyNoInteractions(
+                repository,
+                clock,
+                eventPublisher
+        );
     }
 
     @Test
@@ -285,13 +318,19 @@ class RecordBookingStatusHistoryUseCaseTest {
                         bookingId,
                         BookingStatus.CONFIRMED,
                         BookingStatus.CANCELLED,
-                        BookingActor.customer(UUID.randomUUID()),
+                        BookingActor.customer(
+                                UUID.randomUUID()
+                        ),
                         null,
                         null
                 )
         );
 
-        verifyNoInteractions(repository, clock);
+        verifyNoInteractions(
+                repository,
+                clock,
+                eventPublisher
+        );
     }
 
     @Test
@@ -310,7 +349,11 @@ class RecordBookingStatusHistoryUseCaseTest {
                 )
         );
 
-        verifyNoInteractions(repository, clock);
+        verifyNoInteractions(
+                repository,
+                clock,
+                eventPublisher
+        );
     }
 
     @Test
@@ -339,9 +382,15 @@ class RecordBookingStatusHistoryUseCaseTest {
                         )
                 );
 
-        assertSame(failure, exception);
+        assertSame(
+                failure,
+                exception
+        );
 
-        verifyNoInteractions(clock);
+        verifyNoInteractions(
+                clock,
+                eventPublisher
+        );
     }
 
     @Test
@@ -379,7 +428,8 @@ class RecordBookingStatusHistoryUseCaseTest {
     @Test
     void shouldPreserveLegacyUnspecifiedActorWithJvmClock() {
 
-        when(clock.instant()).thenReturn(JVM_TIME);
+        when(clock.instant())
+                .thenReturn(JVM_TIME);
 
         useCase.execute(
                 tenantId,
@@ -409,6 +459,196 @@ class RecordBookingStatusHistoryUseCaseTest {
         verify(clock).instant();
     }
 
+    // =====================================================
+    // F4.3.A - Publicação dos eventos de agendamento
+    // =====================================================
+
+    @Test
+    void shouldPublishCreationEventAfterPersistingHistory() {
+
+        useCase.execute(
+                tenantId,
+                bookingId,
+                null,
+                BookingStatus.PENDING_CONFIRMATION,
+                null,
+                "Criação do agendamento.",
+                DATABASE_TIME
+        );
+
+        BookingStatusChangedEvent expected =
+                new BookingStatusChangedEvent(
+                        tenantId,
+                        bookingId,
+                        null,
+                        BookingStatus.PENDING_CONFIRMATION,
+                        DATABASE_TIME
+                );
+
+        var order = inOrder(
+                repository,
+                eventPublisher
+        );
+
+        order.verify(repository)
+                .save(any(BookingStatusHistory.class));
+
+        order.verify(eventPublisher)
+                .publishEvent(expected);
+
+        verifyNoMoreInteractions(eventPublisher);
+
+        verifyNoInteractions(clock);
+    }
+
+    @Test
+    void shouldPublishConfirmationEventWithExplicitTimestamp() {
+
+        UUID userId = UUID.randomUUID();
+
+        useCase.executeWithActor(
+                tenantId,
+                bookingId,
+                BookingStatus.PENDING_CONFIRMATION,
+                BookingStatus.CONFIRMED,
+                BookingActor.admin(userId),
+                "Confirmação administrativa.",
+                DATABASE_TIME
+        );
+
+        verify(eventPublisher).publishEvent(
+                new BookingStatusChangedEvent(
+                        tenantId,
+                        bookingId,
+                        BookingStatus.PENDING_CONFIRMATION,
+                        BookingStatus.CONFIRMED,
+                        DATABASE_TIME
+                )
+        );
+
+        verifyNoMoreInteractions(eventPublisher);
+
+        verifyNoInteractions(clock);
+    }
+
+    @Test
+    void shouldPublishPublicCancellationEventOnlyOnce() {
+
+        UUID customerId = UUID.randomUUID();
+
+        when(clock.instant())
+                .thenReturn(JVM_TIME);
+
+        useCase.executeWithActor(
+                tenantId,
+                bookingId,
+                BookingStatus.CONFIRMED,
+                BookingStatus.CANCELLED,
+                BookingActor.customer(customerId),
+                "Cancelamento público."
+        );
+
+        verify(eventPublisher, times(1))
+                .publishEvent(
+                        new BookingStatusChangedEvent(
+                                tenantId,
+                                bookingId,
+                                BookingStatus.CONFIRMED,
+                                BookingStatus.CANCELLED,
+                                JVM_TIME
+                        )
+                );
+
+        verifyNoMoreInteractions(eventPublisher);
+
+        verify(clock, times(1)).instant();
+    }
+
+    @Test
+    void shouldPublishLegacyTransitionOnlyOnce() {
+
+        when(clock.instant())
+                .thenReturn(JVM_TIME);
+
+        useCase.execute(
+                tenantId,
+                bookingId,
+                BookingStatus.PENDING_CONFIRMATION,
+                BookingStatus.CONFIRMED,
+                UUID.randomUUID(),
+                "Confirmação administrativa."
+        );
+
+        verify(eventPublisher, times(1))
+                .publishEvent(
+                        new BookingStatusChangedEvent(
+                                tenantId,
+                                bookingId,
+                                BookingStatus.PENDING_CONFIRMATION,
+                                BookingStatus.CONFIRMED,
+                                JVM_TIME
+                        )
+                );
+
+        verifyNoMoreInteractions(eventPublisher);
+
+        verify(clock, times(1)).instant();
+    }
+
+    @Test
+    void shouldPropagateEventPublicationFailure() {
+
+        BookingStatusChangedEvent expected =
+                new BookingStatusChangedEvent(
+                        tenantId,
+                        bookingId,
+                        BookingStatus.PENDING_CONFIRMATION,
+                        BookingStatus.CONFIRMED,
+                        DATABASE_TIME
+                );
+
+        IllegalStateException failure =
+                new IllegalStateException(
+                        "Falha ao publicar evento."
+                );
+
+        doThrow(failure)
+                .when(eventPublisher)
+                .publishEvent(expected);
+
+        IllegalStateException exception =
+                assertThrows(
+                        IllegalStateException.class,
+                        () -> useCase.execute(
+                                tenantId,
+                                bookingId,
+                                BookingStatus.PENDING_CONFIRMATION,
+                                BookingStatus.CONFIRMED,
+                                UUID.randomUUID(),
+                                "Confirmação administrativa.",
+                                DATABASE_TIME
+                        )
+                );
+
+        assertSame(
+                failure,
+                exception
+        );
+
+        var order = inOrder(
+                repository,
+                eventPublisher
+        );
+
+        order.verify(repository)
+                .save(any(BookingStatusHistory.class));
+
+        order.verify(eventPublisher)
+                .publishEvent(expected);
+
+        verifyNoInteractions(clock);
+    }
+
     private BookingStatusHistory captureHistory() {
 
         ArgumentCaptor<BookingStatusHistory> captor =
@@ -416,7 +656,8 @@ class RecordBookingStatusHistoryUseCaseTest {
                         BookingStatusHistory.class
                 );
 
-        verify(repository).save(captor.capture());
+        verify(repository)
+                .save(captor.capture());
 
         return captor.getValue();
     }

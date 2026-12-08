@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.spaflow.financial.application.FinancialExpenseOperationValidatorTest" tests="18" skipped="0" failures="0" errors="0" timestamp="2026-12-07T22:45:55.945Z" hostname="DESKTOP-2L07BBO" time="0.107">
+  <properties/>
+  <testcase name="shouldUseCurrentTimeWhenDateIsOmitted()" classname="com.spaflow.financial.application.FinancialExpenseOperationValidatorTest" time="0.034"/>
+  <testcase name="shouldRejectNullActor()" classname="com.spaflow.financial.application.FinancialExpenseOperationValidatorTest" time="0.008"/>
+  <testcase name="shouldRejectTextAboveMaximumLength()" classname="com.spaflow.financial.application.FinancialExpenseOperationValidatorTest" time="0.001"/>
+  <testcase name="shouldRejectBlankRequiredText()" classname="com.spaflow.financial.application.FinancialExpenseOperationValidatorTest" time="0.0"/>
+  <testcase name="shouldRejectInvalidIdempotencyKeys()" classname="com.spaflow.financial.application.FinancialExpenseOperationValidatorTest" time="0.0"/>
+  <testcase name="shouldAcceptValidIdempotencyKey()" classname="com.spaflow.financial.application.FinancialExpenseOperationValidatorTest" time="0.001"/>
+  <testcase name="shouldRejectReversalBeforePayment()" classname="com.spaflow.financial.application.FinancialExpenseOperationValidatorTest" time="0.001"/>
+  <testcase name="shouldRejectNullAmount()" classname="com.spaflow.financial.application.FinancialExpenseOperationValidatorTest" time="0.001"/>
+  <testcase name="shouldRejectFutureOperationDate()" classname="com.spaflow.financial.application.FinancialExpenseOperationValidatorTest" time="0.001"/>
+  <testcase name="shouldAcceptPastOperationDate()" classname="com.spaflow.financial.application.FinancialExpenseOperationValidatorTest" time="0.0"/>
+  <testcase name="shouldRejectNullTenant()" classname="com.spaflow.financial.application.FinancialExpenseOperationValidatorTest" time="0.001"/>
+  <testcase name="shouldAcceptPositiveAmount()" classname="com.spaflow.financial.application.FinancialExpenseOperationValidatorTest" time="0.002"/>
+  <testcase name="shouldRejectZeroAmount()" classname="com.spaflow.financial.application.FinancialExpenseOperationValidatorTest" time="0.001"/>
+  <testcase name="shouldAcceptValidTenant()" classname="com.spaflow.financial.application.FinancialExpenseOperationValidatorTest" time="0.002"/>
+  <testcase name="shouldNormalizeBlankOptionalTextToNull()" classname="com.spaflow.financial.application.FinancialExpenseOperationValidatorTest" time="0.002"/>
+  <testcase name="shouldNormalizeRequiredText()" classname="com.spaflow.financial.application.FinancialExpenseOperationValidatorTest" time="0.0"/>
+  <testcase name="shouldAcceptReversalAtPaymentTime()" classname="com.spaflow.financial.application.FinancialExpenseOperationValidatorTest" time="0.001"/>
+  <testcase name="shouldAcceptReversalAfterPayment()" classname="com.spaflow.financial.application.FinancialExpenseOperationValidatorTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

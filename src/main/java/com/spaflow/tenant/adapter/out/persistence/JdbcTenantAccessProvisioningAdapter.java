@@ -49,6 +49,7 @@ public class JdbcTenantAccessProvisioningAdapter
     public JdbcTenantAccessProvisioningAdapter(
             JdbcTemplate jdbcTemplate
     ) {
+
         this.jdbcTemplate = jdbcTemplate;
     }
 
@@ -111,6 +112,7 @@ public class JdbcTenantAccessProvisioningAdapter
             String code,
             String displayName
     ) {
+
         jdbcTemplate.update(
                 """
                         INSERT INTO access_roles (
@@ -133,6 +135,7 @@ public class JdbcTenantAccessProvisioningAdapter
     }
 
     private void assignAdminPermissions(UUID tenantId) {
+
         jdbcTemplate.update(
                 """
                         INSERT INTO access_role_permissions (
@@ -147,7 +150,9 @@ public class JdbcTenantAccessProvisioningAdapter
                           AND p.scope = 'TENANT'
                           AND p.code NOT IN (
                               'tenant.roles.manage',
-                              'tenant.finance.payment.execute'
+                              'tenant.finance.payment.execute',
+                              'tenant.finance.refund.execute',
+                              'tenant.finance.expense.reversal.execute'
                           )
                         ON CONFLICT DO NOTHING
                         """,
@@ -160,6 +165,7 @@ public class JdbcTenantAccessProvisioningAdapter
             String roleCode,
             List<String> permissionCodes
     ) {
+
         String sql = """
                 INSERT INTO access_role_permissions (
                     role_id,
@@ -176,18 +182,20 @@ public class JdbcTenantAccessProvisioningAdapter
                 """;
 
         for (String permissionCode : permissionCodes) {
-            int inserted = jdbcTemplate.update(
+
+            jdbcTemplate.update(
                     sql,
                     permissionCode,
                     tenantId,
                     roleCode
             );
-
-            // Zero linhas pode significar que a associação já existe.
-            // A validação final verifica a matriz completa.
         }
 
-        validatePermissions(tenantId, roleCode, permissionCodes);
+        validatePermissions(
+                tenantId,
+                roleCode,
+                permissionCodes
+        );
     }
 
     private void validatePermissions(
@@ -195,6 +203,7 @@ public class JdbcTenantAccessProvisioningAdapter
             String roleCode,
             List<String> expected
     ) {
+
         List<String> actual = jdbcTemplate.queryForList(
                 """
                         SELECT arp.permission_code
@@ -210,6 +219,7 @@ public class JdbcTenantAccessProvisioningAdapter
         );
 
         if (!actual.containsAll(expected)) {
+
             throw new IllegalStateException(
                     "Falha no provisionamento RBAC do papel: "
                             + roleCode

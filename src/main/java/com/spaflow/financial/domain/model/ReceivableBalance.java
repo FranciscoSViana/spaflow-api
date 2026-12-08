@@ -10,9 +10,9 @@ public record ReceivableBalance(
 
         Money netAmount,
 
-        Money totalPaid,
+        FinancialTotal totalPaid,
 
-        Money totalRefunded,
+        FinancialTotal totalRefunded,
 
         Money netPaid,
 
@@ -46,8 +46,11 @@ public record ReceivableBalance(
             );
         }
 
-        if (!totalPaid.subtract(totalRefunded)
-                .isEqualTo(netPaid)) {
+        Money calculatedNetPaid = totalPaid
+                .subtract(totalRefunded)
+                .toMoney();
+
+        if (!calculatedNetPaid.isEqualTo(netPaid)) {
 
             throw new FinancialDomainException(
                     "Valor líquido recebido inconsistente."
@@ -65,6 +68,7 @@ public record ReceivableBalance(
         if (status == ReceivableStatus.CANCELLED) {
 
             if (!netPaid.isZero()) {
+
                 throw new FinancialDomainException(
                         "Recebível cancelado possui valor recebido."
                 );
@@ -86,5 +90,35 @@ public record ReceivableBalance(
                 );
             }
         }
+    }
+
+    public ReceivableBalance(
+            Money originalAmount,
+            Money discountAmount,
+            Money netAmount,
+            Money totalPaid,
+            Money totalRefunded,
+            Money netPaid,
+            Money outstandingAmount,
+            ReceivableStatus status
+    ) {
+
+        this(
+                originalAmount,
+                discountAmount,
+                netAmount,
+                FinancialTotal.of(totalPaid),
+                FinancialTotal.of(totalRefunded),
+                netPaid,
+                outstandingAmount,
+                status
+        );
+    }
+
+    public Money collectibleAmount() {
+
+        return status == ReceivableStatus.CANCELLED
+                ? Money.ZERO
+                : outstandingAmount;
     }
 }

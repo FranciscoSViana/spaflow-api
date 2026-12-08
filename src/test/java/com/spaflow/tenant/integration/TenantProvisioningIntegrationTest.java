@@ -668,7 +668,7 @@ class TenantProvisioningIntegrationTest {
         );
 
         assertEquals(
-                25L,
+                26L,
                 countRolePermissions(
                         tenantId,
                         "TENANT_ADMIN"
@@ -692,10 +692,12 @@ class TenantProvisioningIntegrationTest {
         );
 
         assertEquals(
-                50L,
+                51L,
                 countPermissions(tenantId)
         );
 
+        // Administradores nao recebem automaticamente
+        // permissoes financeiras sensiveis.
         assertEquals(
                 0L,
                 count(
@@ -708,13 +710,33 @@ class TenantProvisioningIntegrationTest {
                                   AND ar.code = 'TENANT_ADMIN'
                                   AND arp.permission_code IN (
                                       'tenant.roles.manage',
-                                      'tenant.finance.payment.execute'
+                                      'tenant.finance.payment.execute',
+                                      'tenant.finance.refund.execute'
                                   )
                                 """,
                         tenantId
                 )
         );
+
+        // Administradores podem gerenciar descontos.
+        assertEquals(
+                1L,
+                count(
+                        """
+                                SELECT COUNT(*)
+                                FROM access_role_permissions arp
+                                JOIN access_roles ar
+                                  ON ar.id = arp.role_id
+                                WHERE ar.tenant_id = ?
+                                  AND ar.code = 'TENANT_ADMIN'
+                                  AND arp.permission_code =
+                                      'tenant.finance.discount.manage'
+                                """,
+                        tenantId
+                )
+        );
     }
+
 
     private long count(
             String sql,

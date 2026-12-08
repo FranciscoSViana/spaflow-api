@@ -1,9 +1,12 @@
 package com.spaflow.booking.application.usecase;
 
 import com.spaflow.booking.application.port.out.BookingHistoryRepositoryPort;
+import com.spaflow.booking.domain.event.BookingStatusChangedEvent;
 import com.spaflow.booking.domain.model.BookingActor;
 import com.spaflow.booking.domain.model.BookingStatus;
 import com.spaflow.booking.domain.model.BookingStatusHistory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,12 +23,21 @@ public class RecordBookingStatusHistoryUseCase {
 
     private final Clock clock;
 
+    private final ApplicationEventPublisher eventPublisher;
+
+    @Autowired
     public RecordBookingStatusHistoryUseCase(
             BookingHistoryRepositoryPort repository,
-            Clock clock
+            Clock clock,
+            ApplicationEventPublisher eventPublisher
     ) {
+
         this.repository = Objects.requireNonNull(repository);
+
         this.clock = Objects.requireNonNull(clock);
+
+        this.eventPublisher =
+                Objects.requireNonNull(eventPublisher);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -78,6 +90,14 @@ public class RecordBookingStatusHistoryUseCase {
                 );
 
         repository.save(history);
+
+        publishStatusChanged(
+                tenantId,
+                bookingId,
+                previousStatus,
+                newStatus,
+                occurredAt
+        );
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -137,5 +157,37 @@ public class RecordBookingStatusHistoryUseCase {
                 );
 
         repository.save(history);
+
+        publishStatusChanged(
+                tenantId,
+                bookingId,
+                previousStatus,
+                newStatus,
+                occurredAt
+        );
+    }
+
+    private void publishStatusChanged(
+            UUID tenantId,
+            UUID bookingId,
+            BookingStatus previousStatus,
+            BookingStatus newStatus,
+            Instant occurredAt
+    ) {
+
+        if (previousStatus == newStatus) {
+
+            return;
+        }
+
+        eventPublisher.publishEvent(
+                new BookingStatusChangedEvent(
+                        tenantId,
+                        bookingId,
+                        previousStatus,
+                        newStatus,
+                        occurredAt
+                )
+        );
     }
 }

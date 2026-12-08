@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.spaflow.tenant.integration.TenantProvisioningIntegrationTest" tests="10" skipped="0" failures="3" errors="0" timestamp="2026-12-07T10:32:21.222Z" hostname="DESKTOP-2L07BBO" time="49.636">
+  <properties/>
+  <testcase name="shouldProvisionIndependentTenants()" classname="com.spaflow.tenant.integration.TenantProvisioningIntegrationTest" time="3.038">
+    <failure message="org.opentest4j.AssertionFailedError: expected: &lt;25&gt; but was: &lt;26&gt;" type="org.opentest4j.AssertionFailedError">org.opentest4j.AssertionFailedError: expected: &lt;25&gt; but was: &lt;26&gt;
+	at org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:158)
+	at org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:139)
+	at org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:201)
+	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:168)
+	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:163)
+	at org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:662)
+	at com.spaflow.tenant.integration.TenantProvisioningIntegrationTest.assertPermissionMatrix(TenantProvisioningIntegrationTest.java:670)
+	at com.spaflow.tenant.integration.TenantProvisioningIntegrationTest.shouldProvisionIndependentTenants(TenantProvisioningIntegrationTest.java:520)
+</failure>
+  </testcase>
+  <testcase name="shouldProvisionExpectedPermissionMatrix()" classname="com.spaflow.tenant.integration.TenantProvisioningIntegrationTest" time="0.285">
+    <failure message="org.opentest4j.AssertionFailedError: expected: &lt;25&gt; but was: &lt;26&gt;" type="org.opentest4j.AssertionFailedError">org.opentest4j.AssertionFailedError: expected: &lt;25&gt; but was: &lt;26&gt;
+	at org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:158)
+	at org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:139)
+	at org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:201)
+	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:168)
+	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:163)
+	at org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:662)
+	at com.spaflow.tenant.integration.TenantProvisioningIntegrationTest.assertPermissionMatrix(TenantProvisioningIntegrationTest.java:670)
+	at com.spaflow.tenant.integration.TenantProvisioningIntegrationTest.shouldProvisionExpectedPermissionMatrix(TenantProvisioningIntegrationTest.java:203)
+</failure>
+  </testcase>
+  <testcase name="shouldPersistDefaultTenantSettings()" classname="com.spaflow.tenant.integration.TenantProvisioningIntegrationTest" time="0.183"/>
+  <testcase name="shouldRejectDuplicateSlugWithoutAdditionalRecords()" classname="com.spaflow.tenant.integration.TenantProvisioningIntegrationTest" time="0.244"/>
+  <testcase name="shouldProvisionAccessRolesIdempotently()" classname="com.spaflow.tenant.integration.TenantProvisioningIntegrationTest" time="0.285">
+    <failure message="org.opentest4j.AssertionFailedError: expected: &lt;25&gt; but was: &lt;26&gt;" type="org.opentest4j.AssertionFailedError">org.opentest4j.AssertionFailedError: expected: &lt;25&gt; but was: &lt;26&gt;
+	at org.junit.jupiter.api.AssertionFailureBuilder.build(AssertionFailureBuilder.java:158)
+	at org.junit.jupiter.api.AssertionFailureBuilder.buildAndThrow(AssertionFailureBuilder.java:139)
+	at org.junit.jupiter.api.AssertEquals.failNotEqual(AssertEquals.java:201)
+	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:168)
+	at org.junit.jupiter.api.AssertEquals.assertEquals(AssertEquals.java:163)
+	at org.junit.jupiter.api.Assertions.assertEquals(Assertions.java:662)
+	at com.spaflow.tenant.integration.TenantProvisioningIntegrationTest.assertPermissionMatrix(TenantProvisioningIntegrationTest.java:670)
+	at com.spaflow.tenant.integration.TenantProvisioningIntegrationTest.shouldProvisionAccessRolesIdempotently(TenantProvisioningIntegrationTest.java:475)
+</failure>
+  </testcase>
+  <testcase name="shouldRollbackTenantWhenSettingsPersistenceFails()" classname="com.spaflow.tenant.integration.TenantProvisioningIntegrationTest" time="0.191"/>
+  <testcase name="shouldHaveMigrationV040Installed()" classname="com.spaflow.tenant.integration.TenantProvisioningIntegrationTest" time="0.022"/>
+  <testcase name="shouldPersistNewTenant()" classname="com.spaflow.tenant.integration.TenantProvisioningIntegrationTest" time="0.128"/>
+  <testcase name="shouldRollbackTenantAndSettingsWhenRoleProvisioningFails()" classname="com.spaflow.tenant.integration.TenantProvisioningIntegrationTest" time="0.138"/>
+  <testcase name="shouldProvisionFourProtectedSystemRoles()" classname="com.spaflow.tenant.integration.TenantProvisioningIntegrationTest" time="0.172"/>
+  <system-out><![CDATA[07:32:21.679 [Test worker] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [com.spaflow.tenant.integration.TenantProvisioningIntegrationTest]: TenantProvisioningIntegrationTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+07:32:22.067 [Test worker] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration com.spaflow.SpaflowApiApplication for test class com.spaflow.tenant.integration.TenantProvisioningIntegrationTest
+07:32:22.239 [Test worker] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [com.spaflow.tenant.integration.TenantProvisioningIntegrationTest]: TenantProvisioningIntegrationTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+07:32:22.249 [Test worker] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration com.spaflow.SpaflowApiApplication for test class com.spaflow.tenant.integration.TenantProvisioningIntegrationTest
+07:32:22.352 [Test worker] INFO org.testcontainers.images.PullPolicy -- Image pull policy will be performed by: DefaultPullPolicy()
+07:32:22.357 [Test worker] INFO org.testcontainers.utility.ImageNameSubstitutor -- Image name substitution will be performed by: DefaultImageNameSubstitutor (composite of 'ConfigurationFileImageNameSubstitutor' and 'PrefixingImageNameSubstitutor')
+07:32:22.379 [Test worker] INFO org.testcontainers.DockerClientFactory -- Testcontainers version: 1.21.4
+07:32:22.806 [Test worker] INFO org.testcontainers.dockerclient.DockerClientProviderStrategy -- Loaded org.testcontainers.dockerclient.NpipeSocketClientProviderStrategy from ~/.testcontainers.properties, will try it first
+07:32:23.399 [Test worker] INFO org.testcontainers.dockerclient.DockerClientProviderStrategy -- Found Docker environment with local Npipe socket (npipe:////./pipe/docker_engine)
+07:32:23.403 [Test worker] INFO org.testcontainers.DockerClientFactory -- Docker host IP address is localhost
+07:32:23.450 [Test worker] INFO org.testcontainers.DockerClientFactory -- Connected to docker: 
+  Server Version: 29.10.1
+  API Version: 1.57
+  Operating System: Docker Desktop
+  Total Memory: 7943 MB
+  Labels: 
+    com.docker.desktop.address=npipe://\\.\pipe\docker_cli
+07:32:24.204 [Test worker] INFO tc.testcontainers/ryuk:0.12.0 -- Creating container for image: testcontainers/ryuk:0.12.0
+07:32:24.905 [Test worker] INFO tc.testcontainers/ryuk:0.12.0 -- Container testcontainers/ryuk:0.12.0 is starting: 6f11034a54f879e0b8ad4541abadc7ad25c4e5b9741a3418fe0ea48c9ade3e4c
+07:32:25.840 [Test worker] INFO tc.testcontainers/ryuk:0.12.0 -- Container testcontainers/ryuk:0.12.0 started in PT1.6356032S
+07:32:25.866 [Test worker] INFO org.testcontainers.utility.RyukResourceReaper -- Ryuk started - will monitor and terminate Testcontainers containers on JVM exit
+07:32:25.868 [Test worker] INFO org.testcontainers.DockerClientFactory -- Checking the system...
+07:32:25.870 [Test worker] INFO org.testcontainers.DockerClientFactory -- ✔︎ Docker server version should be at least 1.6.0
+07:32:25.872 [Test worker] INFO tc.postgres:17 -- Creating container for image: postgres:17
+07:32:26.130 [Test worker] INFO tc.postgres:17 -- Container postgres:17 is starting: cb77a88bbd213482a7cb9b22786ed48623e151930b714a2af7f5215754a693e4
+07:32:29.329 [Test worker] INFO tc.postgres:17 -- Container postgres:17 started in PT3.4577032S
+07:32:29.331 [Test worker] INFO tc.postgres:17 -- Container is started (JDBC URL: jdbc:postgresql://localhost:60249/spaflow_provisioning_test?loggerLevel=OFF)
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v4.1.2)
+
+2026-12-07T07:32:31.013-03:00  INFO 12916 --- [spaflow-api] [    Test worker] .s.t.i.TenantProvisioningIntegrationTest : Starting TenantProvisioningIntegrationTest using Java 21.0.9 with PID 12916 (started by franc in C:\Workspaces\PROJETOS_PESSOAIS\spaflow\backend\spaflow-api)
+2026-12-07T07:32:31.020-03:00  INFO 12916 --- [spaflow-api] [    Test worker] .s.t.i.TenantProvisioningIntegrationTest : The following 1 profile is active: "test"
+2026-12-07T07:32:35.061-03:00  INFO 12916 --- [spaflow-api] [    Test worker] .s.d.r.c.RepositoryConfigurationDelegate : Bootstrapping Spring Data JPA repositories in DEFAULT mode.
+2026-12-07T07:32:35.424-03:00  INFO 12916 --- [spaflow-api] [    Test worker] .s.d.r.c.RepositoryConfigurationDelegate : Finished Spring Data repository scanning in 342 ms. Found 12 JPA repository interfaces.
+2026-12-07T07:32:37.350-03:00  INFO 12916 --- [spaflow-api] [    Test worker] com.zaxxer.hikari.HikariDataSource       : SpaFlowHikariPool - Starting...
+2026-12-07T07:32:37.712-03:00  INFO 12916 --- [spaflow-api] [    Test worker] com.zaxxer.hikari.pool.HikariPool        : SpaFlowHikariPool - Added connection org.postgresql.jdbc.PgConnection@6ed87b1c
+2026-12-07T07:32:37.715-03:00  INFO 12916 --- [spaflow-api] [    Test worker] com.zaxxer.hikari.HikariDataSource       : SpaFlowHikariPool - Start completed.
+2026-12-07T07:32:37.757-03:00  INFO 12916 --- [spaflow-api] [    Test worker] org.flywaydb.core.FlywayExecutor         : Database: jdbc:postgresql://localhost:60249/spaflow_provisioning_test?loggerLevel=OFF (PostgreSQL 17.12)
+2026-12-07T07:32:38.032-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.c.i.s.JdbcTableSchemaHistory         : Schema history table "public"."flyway_schema_history" does not exist yet
+2026-12-07T07:32:38.045-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbValidate     : Successfully validated 45 migrations (execution time 00:00.165s)
+2026-12-07T07:32:38.082-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.c.i.s.JdbcTableSchemaHistory         : Creating Schema History table "public"."flyway_schema_history" ...
+2026-12-07T07:32:38.181-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Current version of schema "public": << Empty Schema >>
+2026-12-07T07:32:38.221-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "001 - create tenant structure"
+2026-12-07T07:32:38.324-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "002 - create identity structure"
+2026-12-07T07:32:38.421-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "003 - add refresh session family"
+2026-12-07T07:32:38.468-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "004 - create refresh session families"
+2026-12-07T07:32:38.706-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "005 - create customers"
+2026-12-07T07:32:38.927-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "006 - create services"
+2026-12-07T07:32:38.998-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "007 - create professionals"
+2026-12-07T07:32:39.061-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "008 - availability schedule"
+2026-12-07T07:32:39.115-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "009 - create appointments"
+2026-12-07T07:32:39.256-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "010 - create appointment status history"
+2026-12-07T07:32:39.319-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "011 - create appointment reschedule history"
+2026-12-07T07:32:39.391-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "012 - create access control"
+2026-12-07T07:32:39.541-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "013 - booking expiration"
+2026-12-07T07:32:39.639-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "014 - booking idempotency"
+2026-12-07T07:32:39.694-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "015 - booking policy override permission"
+2026-12-07T07:32:39.746-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "016 - booking policy override audit"
+2026-12-07T07:32:39.828-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "017 - add public booking enabled"
+2026-12-07T07:32:39.899-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "018 - public catalog visibility"
+2026-12-07T07:32:39.965-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "019 - public customer verification"
+2026-12-07T07:32:40.037-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "020 - public customer verification channel"
+2026-12-07T07:32:40.098-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "021 - otp notification outbox"
+2026-12-07T07:32:40.138-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "022 - otp outbox processing control"
+2026-12-07T07:32:40.181-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "023 - create rate limit counters"
+2026-12-07T07:32:40.257-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "024 - create customer identity indexes"
+2026-12-07T07:32:40.306-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "025 - create public booking idempotency"
+2026-12-07T07:32:40.381-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "026 - create public booking access tokens"
+2026-12-07T07:32:40.473-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "027 - add public verification purpose"
+2026-12-07T07:32:40.527-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "028 - add booking status history actor"
+2026-12-07T07:32:40.582-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "029 - add booking reschedule history actor"
+2026-12-07T07:32:40.640-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "030 - create public booking reschedule idempotency"
+2026-12-07T07:32:40.696-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "031 - add booking schedule revision"
+2026-12-07T07:32:40.752-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "032 - add public reschedule result schedule revision"
+2026-12-07T07:32:40.803-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "033 - strengthen availability integrity"
+2026-12-07T07:32:40.817-03:00  WARN 12916 --- [spaflow-api] [    Test worker] o.f.c.i.s.DefaultSqlScriptExecutor       : DB: extension "btree_gist" already exists, skipping (SQL State: 42710 - Error Code: 0)
+2026-12-07T07:32:40.969-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "034 - add service booking buffers"
+2026-12-07T07:32:41.269-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "035 - preserve completed booking occupancy"
+2026-12-07T07:32:41.360-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "036 - align service and booking duration constraints"
+2026-12-07T07:32:41.477-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "037 - enforce refresh session integrity"
+2026-12-07T07:32:41.664-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "038 - create security audit outbox"
+2026-12-07T07:32:41.962-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "039 - enforce booking idempotency tenant integrity"
+2026-12-07T07:32:42.164-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "040 - backfill tenant settings"
+2026-12-07T07:32:42.267-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "041 - create financial receivables"
+2026-12-07T07:32:42.508-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "042 - create financial payments"
+2026-12-07T07:32:42.680-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "043 - create financial refunds"
+2026-12-07T07:32:42.768-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "044 - create financial discount audit"
+2026-12-07T07:32:42.835-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "045 - create financial operation permissions"
+2026-12-07T07:32:42.903-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Successfully applied 45 migrations to schema "public", now at version v045 (execution time 00:02.253s)
+2026-12-07T07:32:43.316-03:00  INFO 12916 --- [spaflow-api] [    Test worker] org.hibernate.orm.jpa                    : HHH008540: Processing PersistenceUnitInfo [name: default]
+2026-12-07T07:32:43.439-03:00  INFO 12916 --- [spaflow-api] [    Test worker] org.hibernate.orm.core                   : HHH000001: Hibernate ORM core version 7.4.13.Final
+2026-12-07T07:32:44.280-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.s.o.j.p.SpringPersistenceUnitInfo      : No LoadTimeWeaver setup: ignoring JPA class transformer
+2026-12-07T07:32:44.612-03:00  INFO 12916 --- [spaflow-api] [    Test worker] org.hibernate.orm.connections.pooling    : HHH10001005: Database info:
+	Database JDBC URL [jdbc:postgresql://localhost:60249/spaflow_provisioning_test?loggerLevel=OFF]
+	Database driver: PostgreSQL JDBC Driver
+	Database dialect: PostgreSQLDialect
+	Database version: 17.12
+	Default catalog/schema: spaflow_provisioning_test/public
+	Autocommit mode: undefined/unknown
+	Isolation level: READ_COMMITTED [default READ_COMMITTED]
+	JDBC fetch size: none
+	Pool: DataSourceConnectionProvider
+	Minimum pool size: undefined/unknown
+	Maximum pool size: undefined/unknown
+2026-12-07T07:32:47.143-03:00  INFO 12916 --- [spaflow-api] [    Test worker] org.hibernate.orm.core                   : HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
+2026-12-07T07:32:47.394-03:00  INFO 12916 --- [spaflow-api] [    Test worker] j.LocalContainerEntityManagerFactoryBean : Initialized JPA EntityManagerFactory for persistence unit 'default'
+2026-12-07T07:32:47.790-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.s.d.j.r.query.QueryEnhancerFactories   : Hibernate is in classpath; If applicable, HQL parser will be used.
+2026-12-07T07:33:05.328-03:00  INFO 12916 --- [spaflow-api] [    Test worker] o.s.b.a.e.web.EndpointLinksResolver      : Exposing 2 endpoints beneath base path '/actuator'
+2026-12-07T07:33:05.676-03:00  INFO 12916 --- [spaflow-api] [    Test worker] .s.t.i.TenantProvisioningIntegrationTest : Started TenantProvisioningIntegrationTest in 36.191 seconds (process running for 50.542)
+2026-12-07T07:33:10.294-03:00  WARN 12916 --- [spaflow-api] [    Test worker] org.hibernate.orm.jdbc.error             : HHH000247: ErrorCode: 0, SQLState: 23514
+2026-12-07T07:33:10.295-03:00  WARN 12916 --- [spaflow-api] [    Test worker] org.hibernate.orm.jdbc.error             : ERROR: new row for relation "tenant_settings" violates check constraint "ck_test_provisioning_settings_failure"
+  Detalhe: Failing row contains (23e6a939-b206-41c6-8c81-4abf05d31d48, PROV Settings Failure, null, null, null, null, null, {}, {}, NONE, 30, 2026-12-07 07:33:10.250812-03, f).
+2026-12-07T07:33:10.916-03:00  INFO 12916 --- [spaflow-api] [    Test worker] j.LocalContainerEntityManagerFactoryBean : Closing JPA EntityManagerFactory for persistence unit 'default'
+2026-12-07T07:33:10.931-03:00  INFO 12916 --- [spaflow-api] [    Test worker] com.zaxxer.hikari.HikariDataSource       : SpaFlowHikariPool - Shutdown initiated...
+2026-12-07T07:33:10.940-03:00  INFO 12916 --- [spaflow-api] [    Test worker] com.zaxxer.hikari.HikariDataSource       : SpaFlowHikariPool - Shutdown completed.
+]]></system-out>
+  <system-err><![CDATA[Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+WARNING: A Java agent has been loaded dynamically (C:\Users\franc\.gradle\caches\modules-2\files-2.1\net.bytebuddy\byte-buddy-agent\1.18.15\de6980bb799c25bb1fe9e6c434201299cb5e694e\byte-buddy-agent-1.18.15.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+]]></system-err>
+</testsuite>

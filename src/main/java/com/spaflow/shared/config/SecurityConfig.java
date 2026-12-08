@@ -25,43 +25,54 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtRoleConverter jwtRoleConverter;
-    private final PlatformAuthorizationService platformAuthorizationService;
 
-    public SecurityConfig(JwtRoleConverter jwtRoleConverter, PlatformAuthorizationService platformAuthorizationService) {
+    private final PlatformAuthorizationService
+            platformAuthorizationService;
+
+    public SecurityConfig(
+            JwtRoleConverter jwtRoleConverter,
+            PlatformAuthorizationService platformAuthorizationService
+    ) {
         this.jwtRoleConverter = jwtRoleConverter;
-        this.platformAuthorizationService = platformAuthorizationService;
+        this.platformAuthorizationService =
+                platformAuthorizationService;
     }
 
     @Bean
     @Order(1)
-    SecurityFilterChain authSecurityFilterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain authSecurityFilterChain(
+            HttpSecurity http
+    ) throws Exception {
 
         http
                 .securityMatcher("/api/v1/auth/**")
 
                 .cors(Customizer.withDefaults())
 
-
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(
-                                CookieCsrfTokenRepository.withHttpOnlyFalse()
+                                CookieCsrfTokenRepository
+                                        .withHttpOnlyFalse()
                         )
                         .csrfTokenRequestHandler(
                                 new SpaFlowCsrfTokenRequestHandler()
                         )
                         .requireCsrfProtectionMatcher(
                                 new OrRequestMatcher(
-                                        PathPatternRequestMatcher.withDefaults()
+                                        PathPatternRequestMatcher
+                                                .withDefaults()
                                                 .matcher(
                                                         HttpMethod.POST,
                                                         "/api/v1/auth/login"
                                                 ),
-                                        PathPatternRequestMatcher.withDefaults()
+                                        PathPatternRequestMatcher
+                                                .withDefaults()
                                                 .matcher(
                                                         HttpMethod.POST,
                                                         "/api/v1/auth/refresh"
                                                 ),
-                                        PathPatternRequestMatcher.withDefaults()
+                                        PathPatternRequestMatcher
+                                                .withDefaults()
                                                 .matcher(
                                                         HttpMethod.POST,
                                                         "/api/v1/auth/logout"
@@ -77,9 +88,11 @@ public class SecurityConfig {
                 )
 
                 .formLogin(form -> form.disable())
+
                 .httpBasic(basic -> basic.disable())
 
                 .authorizeHttpRequests(auth -> auth
+
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/auth/csrf"
@@ -100,9 +113,12 @@ public class SecurityConfig {
 
     @Bean
     @Order(2)
-    SecurityFilterChain publicBookingManagementSecurityFilterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain publicBookingManagementSecurityFilterChain(
+            HttpSecurity http
+    ) throws Exception {
 
-        var builder = PathPatternRequestMatcher.withDefaults();
+        var builder =
+                PathPatternRequestMatcher.withDefaults();
 
         var matcher = new OrRequestMatcher(
 
@@ -153,7 +169,9 @@ public class SecurityConfig {
                 )
 
                 .authorizeHttpRequests(auth -> auth
+
                         .requestMatchers(matcher).permitAll()
+
                         .anyRequest().denyAll()
                 );
 
@@ -162,13 +180,16 @@ public class SecurityConfig {
 
     @Bean
     @Order(3)
-    SecurityFilterChain apiSecurityFilterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain apiSecurityFilterChain(
+            HttpSecurity http
+    ) throws Exception {
 
         http
                 .cors(Customizer.withDefaults())
 
-                // Temporário: será substituído pela política
-                // de CSRF dos endpoints que usam refresh cookie.
+                // API autenticada por Bearer Token.
+                // Os endpoints de autenticação que utilizam
+                // refresh cookie possuem cadeia CSRF própria.
                 .csrf(csrf -> csrf.disable())
 
                 .formLogin(form -> form.disable())
@@ -180,15 +201,29 @@ public class SecurityConfig {
                                 SessionCreationPolicy.STATELESS
                         )
                 )
+
                 .authorizeHttpRequests(auth -> auth
 
-                        .requestMatchers("/api/v1/access/**")
-                        .authenticated()
+                        // =====================================
+                        // CONTROLE DE ACESSO
+                        // =====================================
+
+                        .requestMatchers(
+                                "/api/v1/access/**"
+                        ).authenticated()
+
+                        // =====================================
+                        // INFRAESTRUTURA
+                        // =====================================
 
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/actuator/health"
                         ).permitAll()
+
+                        // =====================================
+                        // CLIENTES
+                        // =====================================
 
                         .requestMatchers(
                                 HttpMethod.GET,
@@ -206,9 +241,10 @@ public class SecurityConfig {
                                 "/api/v1/customers/*"
                         ).authenticated()
 
+                        // =====================================
+                        // CONFIGURAÇÕES DO TENANT
+                        // =====================================
 
-                        // Configurações e domínios do próprio tenant.
-                        // A autorização detalhada é aplicada nos controllers.
                         .requestMatchers(
                                 "/api/v1/admin/tenants/*/settings",
                                 "/api/v1/admin/tenants/*/booking-policy",
@@ -216,17 +252,23 @@ public class SecurityConfig {
                                 "/api/v1/admin/tenants/*/domains/**"
                         ).authenticated()
 
-                        // Administração global da plataforma.
+                        // =====================================
+                        // ADMINISTRAÇÃO DA PLATAFORMA
+                        // =====================================
+
                         .requestMatchers(
                                 "/api/v1/admin/tenants",
                                 "/api/v1/admin/tenants/*"
-                        )
-                        .authenticated()
+                        ).authenticated()
 
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/v1/admin/tenants/*/access/provision"
                         ).authenticated()
+
+                        // =====================================
+                        // CATÁLOGO DE SERVIÇOS
+                        // =====================================
 
                         .requestMatchers(
                                 HttpMethod.GET,
@@ -251,6 +293,10 @@ public class SecurityConfig {
                                 "/api/v1/services/*/status",
                                 "/api/v1/services/*/visibility"
                         ).authenticated()
+
+                        // =====================================
+                        // PROFISSIONAIS
+                        // =====================================
 
                         .requestMatchers(
                                 HttpMethod.GET,
@@ -281,6 +327,10 @@ public class SecurityConfig {
                                 "/api/v1/professionals/*/services/*"
                         ).authenticated()
 
+                        // =====================================
+                        // DISPONIBILIDADE
+                        // =====================================
+
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/availability/slots",
@@ -293,6 +343,10 @@ public class SecurityConfig {
                                 "/api/v1/availability/weekly-hours",
                                 "/api/v1/availability/blocks"
                         ).authenticated()
+
+                        // =====================================
+                        // AGENDAMENTOS ADMINISTRATIVOS
+                        // =====================================
 
                         .requestMatchers(
                                 HttpMethod.GET,
@@ -322,8 +376,102 @@ public class SecurityConfig {
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/bookings/*/reschedules"
-                        )
-                        .authenticated()
+                        ).authenticated()
+
+                        // =====================================
+                        // FINANCEIRO - RECEBÍVEIS
+                        // =====================================
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/financial/receivables",
+                                "/api/v1/financial/receivables/*",
+                                "/api/v1/financial/receivables/*/payments",
+                                "/api/v1/financial/receivables/*/refunds",
+                                "/api/v1/financial/receivables/*/discounts"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/financial/receivables",
+                                "/api/v1/financial/receivables/*/discounts",
+                                "/api/v1/financial/receivables/*/payments",
+                                "/api/v1/financial/payments/*/refunds"
+                        ).authenticated()
+
+                        // =====================================
+                        // FINANCEIRO - CATEGORIAS DE DESPESAS
+                        // =====================================
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/financial/expense-categories",
+                                "/api/v1/financial/expense-categories/*"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/financial/expense-categories"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.PUT,
+                                "/api/v1/financial/expense-categories/*"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.PATCH,
+                                "/api/v1/financial/expense-categories/*/activate",
+                                "/api/v1/financial/expense-categories/*/deactivate"
+                        ).authenticated()
+
+                        // =====================================
+                        // FINANCEIRO - DESPESAS
+                        // =====================================
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/financial/expenses",
+                                "/api/v1/financial/expenses/*",
+                                "/api/v1/financial/expenses/*/payments",
+                                "/api/v1/financial/expenses/*/history"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/financial/expenses",
+                                "/api/v1/financial/expenses/*/approve",
+                                "/api/v1/financial/expenses/*/cancel",
+                                "/api/v1/financial/expenses/*/payments"
+                        ).authenticated()
+
+                        // =====================================
+                        // FINANCEIRO - REVERSÕES DE DESPESAS
+                        // =====================================
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/financial/expense-payments/*/reversals"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/financial/expense-payments/*/reversals"
+                        ).authenticated()
+
+                        // =====================================
+                        // FINANCEIRO - FLUXO DE CAIXA
+                        // =====================================
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/financial/cash-flow",
+                                "/api/v1/financial/cash-flow/movements"
+                        ).authenticated()
+
+                        // =====================================
+                        // PORTAL PÚBLICO
+                        // =====================================
 
                         .requestMatchers(
                                 HttpMethod.GET,
@@ -348,6 +496,10 @@ public class SecurityConfig {
                                 "/api/v1/public/*/bookings/*/access-verifications/*/resend"
                         ).permitAll()
 
+                        // =====================================
+                        // DOCUMENTAÇÃO
+                        // =====================================
+
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/swagger-ui.html",
@@ -357,13 +509,27 @@ public class SecurityConfig {
                                 "/v3/api-docs.yaml"
                         ).permitAll()
 
-                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        // =====================================
+                        // TRATAMENTO DE ERROS
+                        // =====================================
+
+                        .dispatcherTypeMatchers(
+                                DispatcherType.ERROR
+                        ).permitAll()
+
+                        // =====================================
+                        // POLÍTICA PADRÃO
+                        // =====================================
 
                         .anyRequest().denyAll()
                 )
+
                 .oauth2ResourceServer(oauth2 ->
                         oauth2.jwt(jwt ->
-                                jwt.jwtAuthenticationConverter(jwtRoleConverter))
+                                jwt.jwtAuthenticationConverter(
+                                        jwtRoleConverter
+                                )
+                        )
                 );
 
         return http.build();
@@ -401,6 +567,10 @@ public class SecurityConfig {
         );
 
         configuration.addExposedHeader("Retry-After");
+
+        configuration.addExposedHeader(
+                "Idempotency-Replayed"
+        );
 
         configuration.setAllowCredentials(true);
 

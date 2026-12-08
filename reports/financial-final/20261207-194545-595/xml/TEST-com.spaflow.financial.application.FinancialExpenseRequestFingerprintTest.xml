@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.spaflow.financial.application.FinancialExpenseRequestFingerprintTest" tests="12" skipped="0" failures="0" errors="0" timestamp="2026-12-07T22:45:56.055Z" hostname="DESKTOP-2L07BBO" time="0.034">
+  <properties/>
+  <testcase name="shouldDetectChangedExpenseAmount()" classname="com.spaflow.financial.application.FinancialExpenseRequestFingerprintTest" time="0.01"/>
+  <testcase name="shouldDetectChangedPaymentAmount()" classname="com.spaflow.financial.application.FinancialExpenseRequestFingerprintTest" time="0.003"/>
+  <testcase name="shouldGenerateStableExpenseFingerprint()" classname="com.spaflow.financial.application.FinancialExpenseRequestFingerprintTest" time="0.003"/>
+  <testcase name="shouldNormalizeExpenseDescription()" classname="com.spaflow.financial.application.FinancialExpenseRequestFingerprintTest" time="0.001"/>
+  <testcase name="shouldDetectChangedPaymentMethod()" classname="com.spaflow.financial.application.FinancialExpenseRequestFingerprintTest" time="0.001"/>
+  <testcase name="shouldIsolateFingerprintsByTenant()" classname="com.spaflow.financial.application.FinancialExpenseRequestFingerprintTest" time="0.001"/>
+  <testcase name="shouldDetectChangedCancellationReason()" classname="com.spaflow.financial.application.FinancialExpenseRequestFingerprintTest" time="0.001"/>
+  <testcase name="shouldDetectChangedApprovalActor()" classname="com.spaflow.financial.application.FinancialExpenseRequestFingerprintTest" time="0.0"/>
+  <testcase name="shouldDetectChangedReversalAmount()" classname="com.spaflow.financial.application.FinancialExpenseRequestFingerprintTest" time="0.0"/>
+  <testcase name="shouldDetectChangedExpenseDescription()" classname="com.spaflow.financial.application.FinancialExpenseRequestFingerprintTest" time="0.001"/>
+  <testcase name="shouldDetectChangedPaymentDate()" classname="com.spaflow.financial.application.FinancialExpenseRequestFingerprintTest" time="0.001"/>
+  <testcase name="shouldPreserveOmittedPaymentDate()" classname="com.spaflow.financial.application.FinancialExpenseRequestFingerprintTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.spaflow.financial.domain.FinancialDomainTest" tests="32" skipped="0" failures="0" errors="0" timestamp="2026-12-07T22:45:56.373Z" hostname="DESKTOP-2L07BBO" time="0.063">
+  <properties/>
+  <testcase name="shouldRejectDiscountAboveOriginalAmount()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.001"/>
+  <testcase name="shouldAcceptMaximumSupportedMoney()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.001"/>
+  <testcase name="shouldRejectNullMoney()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.001"/>
+  <testcase name="shouldRejectMoneyAboveMaximum()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.0"/>
+  <testcase name="shouldCancelReceivableWithoutPayments()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.0"/>
+  <testcase name="shouldRejectMoneyAdditionOverflow()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.001"/>
+  <testcase name="shouldRejectRefundWithoutReason()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.005"/>
+  <testcase name="shouldReopenReceivableAfterFullRefund()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.001"/>
+  <testcase name="shouldCalculateFullPayment()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.001"/>
+  <testcase name="shouldRejectDiscountBelowAlreadyReceivedAmount()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.002"/>
+  <testcase name="shouldRejectZeroPayment()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.002"/>
+  <testcase name="shouldNormalizeMoneyScale()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.001"/>
+  <testcase name="shouldRejectRefundAboveTotalPaid()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.002"/>
+  <testcase name="shouldRejectOverpayment()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.002"/>
+  <testcase name="shouldApplyDiscountAndIncrementVersion()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.001"/>
+  <testcase name="shouldRejectPaymentForCancelledReceivable()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.001"/>
+  <testcase name="shouldCreateOpenReceivable()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.001"/>
+  <testcase name="shouldRejectInvalidPrecision()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.001"/>
+  <testcase name="shouldCalculatePartialPayment()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.001"/>
+  <testcase name="shouldRejectRefundAbovePaymentBalance()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.004"/>
+  <testcase name="shouldCalculateRemainingRefundableAmount()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.001"/>
+  <testcase name="shouldRejectNegativeSubtractionResult()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.002"/>
+  <testcase name="shouldRejectNegativeMoney()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.001"/>
+  <testcase name="shouldRejectManualPaymentWithoutActor()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.003"/>
+  <testcase name="shouldCreateManualPayment()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.002"/>
+  <testcase name="shouldAcceptExactOutstandingPayment()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.001"/>
+  <testcase name="shouldReopenBalanceAfterPartialRefund()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.001"/>
+  <testcase name="shouldAcceptRemainingRefundableAmount()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.001"/>
+  <testcase name="shouldCreatePaidReceivableWhenAmountIsZero()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.001"/>
+  <testcase name="shouldRejectInvalidFingerprint()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.001"/>
+  <testcase name="shouldRejectCancellationWithReceivedAmount()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.002"/>
+  <testcase name="shouldInitializeMoneyZeroConstant()" classname="com.spaflow.financial.domain.FinancialDomainTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

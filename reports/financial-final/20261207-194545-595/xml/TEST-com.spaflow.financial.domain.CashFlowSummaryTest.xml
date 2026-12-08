@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.spaflow.financial.domain.CashFlowSummaryTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-07T22:45:56.269Z" hostname="DESKTOP-2L07BBO" time="0.014">
+  <properties/>
+  <testcase name="shouldCalculateTotalOutflows()" classname="com.spaflow.financial.domain.CashFlowSummaryTest" time="0.002"/>
+  <testcase name="shouldAllowNegativeNetCashFlow()" classname="com.spaflow.financial.domain.CashFlowSummaryTest" time="0.001"/>
+  <testcase name="shouldCalculateTotalInflows()" classname="com.spaflow.financial.domain.CashFlowSummaryTest" time="0.001"/>
+  <testcase name="shouldReturnZeroForEmptyPeriod()" classname="com.spaflow.financial.domain.CashFlowSummaryTest" time="0.0"/>
+  <testcase name="shouldSupportAccumulatedValuesAboveMoneyLimit()" classname="com.spaflow.financial.domain.CashFlowSummaryTest" time="0.0"/>
+  <testcase name="shouldRejectInvalidPeriod()" classname="com.spaflow.financial.domain.CashFlowSummaryTest" time="0.002"/>
+  <testcase name="shouldReturnBrazilianCurrency()" classname="com.spaflow.financial.domain.CashFlowSummaryTest" time="0.001"/>
+  <testcase name="shouldCalculatePositiveNetCashFlow()" classname="com.spaflow.financial.domain.CashFlowSummaryTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

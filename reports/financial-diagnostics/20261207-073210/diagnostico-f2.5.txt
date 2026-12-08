@@ -1,0 +1,561 @@
+﻿SPAFLOW - DIAGNOSTICO F2.5
+Data: 2026-12-07 07:33:35
+GradleExitCode: 1
+
+========================================
+SUITE: com.spaflow.financial.integration.FinancialHttpIntegrationTest
+Tests: 30
+Failures: 26
+Errors: 0
+Skipped: 0
+========================================
+
+TESTE: shouldRegisterPaymentThroughHttp()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<201> but was:<403>
+java.lang.AssertionError: Status expected:<201> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldRegisterPaymentThroughHttp(FinancialHttpIntegrationTest.java:382)
+
+TESTE: shouldRejectCrossTenantReceivableCreation()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<404> but was:<403>
+java.lang.AssertionError: Status expected:<404> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldRejectCrossTenantReceivableCreation(FinancialHttpIntegrationTest.java:973)
+
+TESTE: shouldListDiscountHistory()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<201> but was:<403>
+java.lang.AssertionError: Status expected:<201> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldListDiscountHistory(FinancialHttpIntegrationTest.java:793)
+
+TESTE: shouldCreateReceivableThroughHttp()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<201> but was:<403>
+java.lang.AssertionError: Status expected:<201> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldCreateReceivableThroughHttp(FinancialHttpIntegrationTest.java:212)
+
+TESTE: shouldRejectNegativePage()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<400> but was:<403>
+java.lang.AssertionError: Status expected:<400> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldRejectNegativePage(FinancialHttpIntegrationTest.java:360)
+
+TESTE: shouldListPaymentHistory()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<201> but was:<403>
+java.lang.AssertionError: Status expected:<201> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.registerPayment(FinancialHttpIntegrationTest.java:157)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldListPaymentHistory(FinancialHttpIntegrationTest.java:700)
+
+TESTE: shouldRejectPaymentWithInvalidScale()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<400> but was:<403>
+java.lang.AssertionError: Status expected:<400> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldRejectPaymentWithInvalidScale(FinancialHttpIntegrationTest.java:535)
+
+TESTE: shouldRejectRefundWithOnlyPaymentPermission()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<201> but was:<403>
+java.lang.AssertionError: Status expected:<201> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.registerPayment(FinancialHttpIntegrationTest.java:157)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldRejectRefundWithOnlyPaymentPermission(FinancialHttpIntegrationTest.java:666)
+
+TESTE: shouldRejectCrossTenantReceivableRead()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<404> but was:<403>
+java.lang.AssertionError: Status expected:<404> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldRejectCrossTenantReceivableRead(FinancialHttpIntegrationTest.java:825)
+
+TESTE: shouldListReceivablesWithPagination()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<200> but was:<403>
+java.lang.AssertionError: Status expected:<200> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldListReceivablesWithPagination(FinancialHttpIntegrationTest.java:296)
+
+TESTE: shouldRejectNegativePayment()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<400> but was:<403>
+java.lang.AssertionError: Status expected:<400> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldRejectNegativePayment(FinancialHttpIntegrationTest.java:513)
+
+TESTE: shouldRegisterRefundThroughHttp()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<201> but was:<403>
+java.lang.AssertionError: Status expected:<201> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.registerPayment(FinancialHttpIntegrationTest.java:157)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldRegisterRefundThroughHttp(FinancialHttpIntegrationTest.java:632)
+
+TESTE: shouldRejectInvalidPageSize()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<400> but was:<403>
+java.lang.AssertionError: Status expected:<400> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldRejectInvalidPageSize(FinancialHttpIntegrationTest.java:345)
+
+TESTE: shouldRejectCrossTenantRefund()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<201> but was:<403>
+java.lang.AssertionError: Status expected:<201> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.registerPayment(FinancialHttpIntegrationTest.java:157)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldRejectCrossTenantRefund(FinancialHttpIntegrationTest.java:932)
+
+TESTE: shouldRejectCrossTenantDiscount()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<404> but was:<403>
+java.lang.AssertionError: Status expected:<404> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldRejectCrossTenantDiscount(FinancialHttpIntegrationTest.java:923)
+
+TESTE: shouldApplyDiscountThroughHttp()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<201> but was:<403>
+java.lang.AssertionError: Status expected:<201> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldApplyDiscountThroughHttp(FinancialHttpIntegrationTest.java:590)
+
+TESTE: shouldNotListAnotherTenantReceivables()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<200> but was:<403>
+java.lang.AssertionError: Status expected:<200> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldNotListAnotherTenantReceivables(FinancialHttpIntegrationTest.java:846)
+
+TESTE: shouldReplayPaymentThroughHttp()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<201> but was:<403>
+java.lang.AssertionError: Status expected:<201> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldReplayPaymentThroughHttp(FinancialHttpIntegrationTest.java:416)
+
+TESTE: shouldReadReceivableDetails()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<200> but was:<403>
+java.lang.AssertionError: Status expected:<200> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldReadReceivableDetails(FinancialHttpIntegrationTest.java:268)
+
+TESTE: shouldReplayReceivableCreationThroughHttp()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<200> but was:<403>
+java.lang.AssertionError: Status expected:<200> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldReplayReceivableCreationThroughHttp(FinancialHttpIntegrationTest.java:246)
+
+TESTE: shouldListRefundHistory()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<201> but was:<403>
+java.lang.AssertionError: Status expected:<201> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.registerPayment(FinancialHttpIntegrationTest.java:157)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldListRefundHistory(FinancialHttpIntegrationTest.java:731)
+
+TESTE: shouldRejectCrossTenantPayment()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<404> but was:<403>
+java.lang.AssertionError: Status expected:<404> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldRejectCrossTenantPayment(FinancialHttpIntegrationTest.java:896)
+
+TESTE: shouldFilterReceivablesByAppointmentAndStatus()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<200> but was:<403>
+java.lang.AssertionError: Status expected:<200> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldFilterReceivablesByAppointmentAndStatus(FinancialHttpIntegrationTest.java:326)
+
+TESTE: shouldRejectPaymentWithoutIdempotencyKey()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<400> but was:<403>
+java.lang.AssertionError: Status expected:<400> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldRejectPaymentWithoutIdempotencyKey(FinancialHttpIntegrationTest.java:491)
+
+TESTE: shouldRejectCrossTenantHistories()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<404> but was:<403>
+java.lang.AssertionError: Status expected:<404> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldRejectCrossTenantHistories(FinancialHttpIntegrationTest.java:873)
+
+TESTE: shouldRejectPaymentIdempotencyConflict()
+TIPO: java.lang.AssertionError
+MENSAGEM: java.lang.AssertionError: Status expected:<201> but was:<403>
+java.lang.AssertionError: Status expected:<201> but was:<403>
+at org.springframework.test.util.AssertionErrors.fail(AssertionErrors.java:62)
+at org.springframework.test.util.AssertionErrors.assertEquals(AssertionErrors.java:129)
+at com.spaflow.financial.integration.FinancialHttpIntegrationTest.shouldRejectPaymentIdempotencyConflict(FinancialHttpIntegrationTest.java:456)
+
+RESPOSTAS HTTP E EXCECOES RELEVANTES
+----------------------------------------
+HTTP Method = POST
+Request URI = /api/v1/public/public-booking-7737b36c-4fc5-4fef-90d0-876ce70fddb7/bookings
+Type = com.spaflow.booking.adapter.in.web.PublicBookingController
+Resolved Exception:
+Type = null
+Status = 201
+Error message = null
+Content type = application/json
+HTTP Method = POST
+Request URI = /api/v1/financial/receivables/e2b84e33-59cf-489d-9d5a-34b6ed5eefac/payments
+Type = null
+Resolved Exception:
+Type = null
+Status = 403
+Error message = null
+Content type = null
+HTTP Method = POST
+Request URI = /api/v1/public/public-booking-67ed2f43-10f6-4043-975b-a5208db9cce4/bookings
+Type = com.spaflow.booking.adapter.in.web.PublicBookingController
+Resolved Exception:
+Type = null
+Status = 201
+Error message = null
+Content type = application/json
+HTTP Method = POST
+Request URI = /api/v1/financial/receivables
+Type = null
+Resolved Exception:
+Type = null
+Status = 403
+Error message = null
+Content type = null
+HTTP Method = POST
+Request URI = /api/v1/public/public-booking-41caa713-5983-47a8-8ae4-1770475ae162/bookings
+Type = com.spaflow.booking.adapter.in.web.PublicBookingController
+Resolved Exception:
+Type = null
+Status = 201
+Error message = null
+Content type = application/json
+HTTP Method = POST
+Request URI = /api/v1/financial/receivables/f0c4515a-7f1b-4f67-bada-b9082d334c10/discounts
+Type = null
+Resolved Exception:
+Type = null
+Status = 403
+Error message = null
+Content type = null
+HTTP Method = POST
+Request URI = /api/v1/public/public-booking-4e4c3e15-0ca7-4af8-9e0a-1f51b9b22225/bookings
+Type = com.spaflow.booking.adapter.in.web.PublicBookingController
+Resolved Exception:
+Type = null
+Status = 201
+Error message = null
+Content type = application/json
+HTTP Method = POST
+Request URI = /api/v1/financial/receivables
+Type = null
+Resolved Exception:
+Type = null
+Status = 403
+Error message = null
+Content type = null
+HTTP Method = GET
+Request URI = /api/v1/financial/receivables
+Type = null
+Resolved Exception:
+Type = null
+Status = 403
+Error message = null
+Content type = null
+HTTP Method = POST
+Request URI = /api/v1/public/public-booking-87574961-7f34-43b9-8a3a-2086d2788743/bookings
+Type = com.spaflow.booking.adapter.in.web.PublicBookingController
+Resolved Exception:
+Type = null
+Status = 201
+Error message = null
+Content type = application/json
+HTTP Method = POST
+Request URI = /api/v1/financial/receivables/9515743b-062f-48c6-97e8-52a567f808ce/payments
+Type = null
+Resolved Exception:
+Type = null
+Status = 403
+Error message = null
+Content type = null
+HTTP Method = POST
+Request URI = /api/v1/public/public-booking-09b07577-0c38-4aea-8fc2-a6cca6846892/bookings
+Type = com.spaflow.booking.adapter.in.web.PublicBookingController
+Resolved Exception:
+Type = null
+Status = 201
+Error message = null
+Content type = application/json
+HTTP Method = POST
+Request URI = /api/v1/financial/receivables/d78155d3-be00-4a23-a48b-b3e11ea451f1/payments
+Type = null
+Resolved Exception:
+Type = null
+Status = 403
+Error message = null
+Content type = null
+HTTP Method = POST
+Request URI = /api/v1/public/public-booking-ca5eb615-56ff-4251-bb25-d116d77de619/bookings
+Type = com.spaflow.booking.adapter.in.web.PublicBookingController
+Resolved Exception:
+Type = null
+Status = 201
+Error message = null
+Content type = application/json
+HTTP Method = POST
+Request URI = /api/v1/financial/receivables/0a7063c5-5374-4bac-8da8-7c715a56ba28/payments
+Type = null
+Resolved Exception:
+Type = null
+Status = 403
+Error message = null
+Content type = null
+HTTP Method = POST
+Request URI = /api/v1/public/public-booking-f03c2d10-7d0d-4209-a864-7636142d93f5/bookings
+Type = com.spaflow.booking.adapter.in.web.PublicBookingController
+Resolved Exception:
+Type = null
+Status = 201
+Error message = null
+Content type = application/json
+HTTP Method = GET
+Request URI = /api/v1/financial/receivables/9183c7f6-3af7-4653-8cac-17fcdb3dc5f4
+Type = null
+Resolved Exception:
+Type = null
+Status = 403
+Error message = null
+Content type = null
+HTTP Method = POST
+Request URI = /api/v1/public/public-booking-b2d32c18-9b76-4868-819b-dc7ca809ed26/bookings
+Type = com.spaflow.booking.adapter.in.web.PublicBookingController
+Resolved Exception:
+Type = null
+Status = 201
+Error message = null
+Content type = application/json
+HTTP Method = GET
+Request URI = /api/v1/financial/receivables
+Type = null
+Resolved Exception:
+Type = null
+Status = 403
+Error message = null
+Content type = null
+HTTP Method = POST
+Request URI = /api/v1/public/public-booking-7fa9ce90-2b3f-4f16-9239-72d1fb48b6f0/bookings
+Type = com.spaflow.booking.adapter.in.web.PublicBookingController
+Resolved Exception:
+Type = null
+Status = 201
+Error message = null
+Content type = application/json
+HTTP Method = POST
+Request URI = /api/v1/financial/receivables/8ce3f53e-5962-4e5c-9271-c0988d115225/payments
+Type = null
+Resolved Exception:
+Type = null
+Status = 403
+Error message = null
+Content type = null
+HTTP Method = POST
+Request URI = /api/v1/public/public-booking-a1980d65-e11b-40f7-b0af-83b012aba33c/bookings
+Type = com.spaflow.booking.adapter.in.web.PublicBookingController
+Resolved Exception:
+Type = null
+Status = 201
+Error message = null
+Content type = application/json
+HTTP Method = POST
+Request URI = /api/v1/financial/receivables/b31d3c1d-4f50-46d1-8ae9-664edc5226a7/payments
+Type = null
+Resolved Exception:
+Type = null
+Status = 403
+Error message = null
+Content type = null
+HTTP Method = GET
+Request URI = /api/v1/financial/receivables
+Type = null
+Resolved Exception:
+Type = null
+Status = 403
+Error message = null
+Content type = null
+HTTP Method = POST
+Request URI = /api/v1/public/public-booking-921232a5-20aa-4210-802d-7bdde7627085/bookings
+Type = com.spaflow.booking.adapter.in.web.PublicBookingController
+Resolved Exception:
+Type = null
+Status = 201
+Error message = null
+Content type = application/json
+HTTP Method = POST
+Request URI = /api/v1/financial/receivables/b4953358-fe55-46bb-a8be-1984f853b04f/payments
+Type = null
+Resolved Exception:
+Type = null
+Status = 403
+Error message = null
+Content type = null
+HTTP Method = POST
+Request URI = /api/v1/public/public-booking-92380a1b-2fa2-4f1a-8d8a-754b1b254987/bookings
+Type = com.spaflow.booking.adapter.in.web.PublicBookingController
+Resolved Exception:
+Type = null
+Status = 201
+Error message = null
+Content type = application/json
+HTTP Method = POST
+Request URI = /api/v1/financial/receivables/26cef888-19e5-4181-a49d-1b6244220c6f/discounts
+Type = null
+Resolved Exception:
+Type = null
+Status = 403
+Error message = null
+Content type = null
+HTTP Method = POST
+Request URI = /api/v1/public/public-booking-4e797232-5e29-48e0-a908-6d47590510f7/bookings
+Type = com.spaflow.booking.adapter.in.web.PublicBookingController
+Resolved Exception:
+Type = null
+Status = 201
+Error message = null
+Content type = application/json
+HTTP Method = POST
+Request URI = /api/v1/financial/receivables/b72bc409-4d62-4278-835e-803186c411fa/discounts
+Type = null
+Resolved Exception:
+Type = null
+Status = 403
+Error message = null
+Content type = null
+HTTP Method = POST
+Request URI = /api/v1/public/public-booking-de4d65b6-be3c-4f7e-9ef9-5db94c8ef30b/bookings
+Type = com.spaflow.booking.adapter.in.web.PublicBookingController
+Resolved Exception:
+Type = null
+Status = 201
+Error message = null
+Content type = application/json
+HTTP Method = GET
+Request URI = /api/v1/financial/receivables
+Type = null
+Resolved Exception:
+Type = null
+Status = 403
+Error message = null
+Content type = null
+HTTP Method = POST
+Request URI = /api/v1/public/public-booking-57445ec8-028c-42f6-a8ef-0ff1456b5306/bookings
+Type = com.spaflow.booking.adapter.in.web.PublicBookingController
+Resolved Exception:
+Type = null
+Status = 201
+Error message = null
+Content type = application/json
+HTTP Method = POST
+Request URI = /api/v1/financial/receivables/e99fbec9-f562-476f-be5a-6c85b28edec9/payments
+Type = null
+Resolved Exception:
+Type = null
+Status = 403
+Error message = null
+Content type = null
+HTTP Method = POST
+Request URI = /api/v1/public/public-booking-c38db9da-2a9a-4619-ada8-0eca50f76710/bookings
+Type = com.spaflow.booking.adapter.in.web.PublicBookingController
+Resolved Exception:
+Type = null
+Status = 201
+Error message = null
+Content type = application/json
+HTTP Method = GET
+Request URI = /api/v1/financial/receivables/2b642a11-f9e6-48d7-93ae-81a229bae833
+Type = null
+Resolved Exception:
+Type = null
+Status = 403
+Error message = null
+Content type = null
+HTTP Method = POST
+Request URI = /api/v1/public/public-booking-679cfc1b-835c-4c43-9684-4320d0416c3b/bookings
+Type = com.spaflow.booking.adapter.in.web.PublicBookingController
+Resolved Exception:
+Type = null
+Status = 201
+Error message = null
+Content type = application/json
+HTTP Method = POST
+Request URI = /api/v1/financial/receivables
+Type = null
+Resolved Exception:
+
+========================================
+SUITE: com.spaflow.tenant.integration.TenantProvisioningIntegrationTest
+Tests: 10
+Failures: 3
+Errors: 0
+Skipped: 0
+========================================
+
+TESTE: shouldProvisionIndependentTenants()
+TIPO: org.opentest4j.AssertionFailedError
+MENSAGEM: org.opentest4j.AssertionFailedError: expected: <25> but was: <26>
+org.opentest4j.AssertionFailedError: expected: <25> but was: <26>
+at com.spaflow.tenant.integration.TenantProvisioningIntegrationTest.assertPermissionMatrix(TenantProvisioningIntegrationTest.java:670)
+at com.spaflow.tenant.integration.TenantProvisioningIntegrationTest.shouldProvisionIndependentTenants(TenantProvisioningIntegrationTest.java:520)
+
+TESTE: shouldProvisionExpectedPermissionMatrix()
+TIPO: org.opentest4j.AssertionFailedError
+MENSAGEM: org.opentest4j.AssertionFailedError: expected: <25> but was: <26>
+org.opentest4j.AssertionFailedError: expected: <25> but was: <26>
+at com.spaflow.tenant.integration.TenantProvisioningIntegrationTest.assertPermissionMatrix(TenantProvisioningIntegrationTest.java:670)
+at com.spaflow.tenant.integration.TenantProvisioningIntegrationTest.shouldProvisionExpectedPermissionMatrix(TenantProvisioningIntegrationTest.java:203)
+
+TESTE: shouldProvisionAccessRolesIdempotently()
+TIPO: org.opentest4j.AssertionFailedError
+MENSAGEM: org.opentest4j.AssertionFailedError: expected: <25> but was: <26>
+org.opentest4j.AssertionFailedError: expected: <25> but was: <26>
+at com.spaflow.tenant.integration.TenantProvisioningIntegrationTest.assertPermissionMatrix(TenantProvisioningIntegrationTest.java:670)
+at com.spaflow.tenant.integration.TenantProvisioningIntegrationTest.shouldProvisionAccessRolesIdempotently(TenantProvisioningIntegrationTest.java:475)
+
+RESPOSTAS HTTP E EXCECOES RELEVANTES
+----------------------------------------
+2026-12-07T07:33:10.294-03:00  WARN 12916 --- [spaflow-api] [    Test worker] org.hibernate.orm.jdbc.error             : HHH000247: ErrorCode: 0, SQLState: 23514
+

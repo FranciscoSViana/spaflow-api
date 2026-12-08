@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.spaflow.financial.domain.FinancialAccumulatedTotalsTest" tests="12" skipped="0" failures="0" errors="0" timestamp="2026-12-07T22:45:56.318Z" hostname="DESKTOP-2L07BBO" time="0.055">
+  <properties/>
+  <testcase name="shouldCalculateBalanceWithLargeHistoricalTotals()" classname="com.spaflow.financial.domain.FinancialAccumulatedTotalsTest" time="0.016"/>
+  <testcase name="shouldAddPaymentWithoutIndividualLimitOverflow()" classname="com.spaflow.financial.domain.FinancialAccumulatedTotalsTest" time="0.005"/>
+  <testcase name="shouldRejectNetPaidAboveContractedAmount()" classname="com.spaflow.financial.domain.FinancialAccumulatedTotalsTest" time="0.007"/>
+  <testcase name="shouldCalculateCollectibleAmountForActiveReceivable()" classname="com.spaflow.financial.domain.FinancialAccumulatedTotalsTest" time="0.001"/>
+  <testcase name="shouldRejectNullAccumulatedTotal()" classname="com.spaflow.financial.domain.FinancialAccumulatedTotalsTest" time="0.002"/>
+  <testcase name="shouldReconcileLargeHistoricalTotals()" classname="com.spaflow.financial.domain.FinancialAccumulatedTotalsTest" time="0.006"/>
+  <testcase name="shouldPreserveIndividualMoneyLimit()" classname="com.spaflow.financial.domain.FinancialAccumulatedTotalsTest" time="0.002"/>
+  <testcase name="shouldAcceptAccumulatedTotalAboveIndividualLimit()" classname="com.spaflow.financial.domain.FinancialAccumulatedTotalsTest" time="0.002"/>
+  <testcase name="shouldRejectNegativeAccumulatedTotal()" classname="com.spaflow.financial.domain.FinancialAccumulatedTotalsTest" time="0.001"/>
+  <testcase name="shouldPreserveHistoricalBalanceAfterCancellation()" classname="com.spaflow.financial.domain.FinancialAccumulatedTotalsTest" time="0.001"/>
+  <testcase name="shouldRejectRefundsAboveHistoricalPayments()" classname="com.spaflow.financial.domain.FinancialAccumulatedTotalsTest" time="0.002"/>
+  <testcase name="shouldRejectInvalidDecimalScale()" classname="com.spaflow.financial.domain.FinancialAccumulatedTotalsTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

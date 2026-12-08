@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.spaflow.financial.application.FinancialRequestFingerprintTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-07T22:45:56.090Z" hostname="DESKTOP-2L07BBO" time="0.159">
+  <properties/>
+  <testcase name="shouldDistinguishNullFromEmptyValue()" classname="com.spaflow.financial.application.FinancialRequestFingerprintTest" time="0.153"/>
+  <testcase name="shouldGenerateSha256Fingerprint()" classname="com.spaflow.financial.application.FinancialRequestFingerprintTest" time="0.001"/>
+  <testcase name="shouldAvoidFieldConcatenationAmbiguity()" classname="com.spaflow.financial.application.FinancialRequestFingerprintTest" time="0.001"/>
+  <testcase name="shouldGenerateDifferentFingerprintForDifferentAmount()" classname="com.spaflow.financial.application.FinancialRequestFingerprintTest" time="0.001"/>
+  <testcase name="shouldPreserveFieldOrder()" classname="com.spaflow.financial.application.FinancialRequestFingerprintTest" time="0.0"/>
+  <testcase name="shouldGenerateSameFingerprintForSameRequest()" classname="com.spaflow.financial.application.FinancialRequestFingerprintTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

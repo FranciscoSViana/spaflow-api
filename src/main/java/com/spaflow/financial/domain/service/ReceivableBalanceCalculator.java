@@ -1,6 +1,7 @@
 package com.spaflow.financial.domain.service;
 
 import com.spaflow.financial.domain.exception.FinancialDomainException;
+import com.spaflow.financial.domain.model.FinancialTotal;
 import com.spaflow.financial.domain.model.Money;
 import com.spaflow.financial.domain.model.ReceivableBalance;
 import com.spaflow.financial.domain.model.ReceivableStatus;
@@ -11,17 +12,28 @@ public final class ReceivableBalanceCalculator {
     }
 
     public static ReceivableBalance calculate(
-
             Money originalAmount,
-
             Money discountAmount,
-
             Money totalPaid,
-
             Money totalRefunded,
-
             boolean cancelled
+    ) {
 
+        return calculate(
+                originalAmount,
+                discountAmount,
+                FinancialTotal.of(totalPaid),
+                FinancialTotal.of(totalRefunded),
+                cancelled
+        );
+    }
+
+    public static ReceivableBalance calculate(
+            Money originalAmount,
+            Money discountAmount,
+            FinancialTotal totalPaid,
+            FinancialTotal totalRefunded,
+            boolean cancelled
     ) {
 
         if (originalAmount == null
@@ -51,15 +63,18 @@ public final class ReceivableBalanceCalculator {
         Money netAmount =
                 originalAmount.subtract(discountAmount);
 
-        Money netPaid =
+        FinancialTotal accumulatedNetPaid =
                 totalPaid.subtract(totalRefunded);
 
-        if (netPaid.isGreaterThan(netAmount)) {
+        if (accumulatedNetPaid.amount()
+                .compareTo(netAmount.amount()) > 0) {
 
             throw new FinancialDomainException(
                     "Valor recebido superior ao valor contratado."
             );
         }
+
+        Money netPaid = accumulatedNetPaid.toMoney();
 
         Money outstandingAmount =
                 netAmount.subtract(netPaid);

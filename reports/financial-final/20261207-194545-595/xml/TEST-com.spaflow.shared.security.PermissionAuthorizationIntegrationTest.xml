@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.spaflow.shared.security.PermissionAuthorizationIntegrationTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-07T22:47:46.616Z" hostname="DESKTOP-2L07BBO" time="4.69">
+  <properties/>
+  <testcase name="managerShouldNotReadBookingsFromAnotherTenant()" classname="com.spaflow.shared.security.PermissionAuthorizationIntegrationTest" time="0.054"/>
+  <testcase name="unknownPermissionShouldBeRejected()" classname="com.spaflow.shared.security.PermissionAuthorizationIntegrationTest" time="0.032"/>
+  <testcase name="inactiveMembershipShouldBeRejected()" classname="com.spaflow.shared.security.PermissionAuthorizationIntegrationTest" time="0.036"/>
+  <testcase name="jwtWithDifferentTenantShouldBeRejected()" classname="com.spaflow.shared.security.PermissionAuthorizationIntegrationTest" time="0.019"/>
+  <testcase name="individualDenyShouldOverrideRolePermission()" classname="com.spaflow.shared.security.PermissionAuthorizationIntegrationTest" time="0.024"/>
+  <testcase name="managerShouldReadBookingsFromOwnTenant()" classname="com.spaflow.shared.security.PermissionAuthorizationIntegrationTest" time="0.04"/>
+  <testcase name="staffShouldNotManageFinances()" classname="com.spaflow.shared.security.PermissionAuthorizationIntegrationTest" time="0.033"/>
+  <system-out><![CDATA[2026-12-07T19:47:46.618-03:00  INFO 12344 --- [spaflow-api] [    Test worker] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [com.spaflow.shared.security.PermissionAuthorizationIntegrationTest]: PermissionAuthorizationIntegrationTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-07T19:47:46.697-03:00  INFO 12344 --- [spaflow-api] [    Test worker] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration com.spaflow.SpaflowApiApplication for test class com.spaflow.shared.security.PermissionAuthorizationIntegrationTest
+2026-12-07T19:47:46.698-03:00  INFO 12344 --- [spaflow-api] [    Test worker] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [com.spaflow.shared.security.PermissionAuthorizationIntegrationTest]: PermissionAuthorizationIntegrationTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-12-07T19:47:46.701-03:00  INFO 12344 --- [spaflow-api] [    Test worker] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration com.spaflow.SpaflowApiApplication for test class com.spaflow.shared.security.PermissionAuthorizationIntegrationTest
+2026-12-07T19:47:46.702-03:00  INFO 12344 --- [spaflow-api] [    Test worker] tc.postgres:17                           : Creating container for image: postgres:17
+2026-12-07T19:47:46.878-03:00  INFO 12344 --- [spaflow-api] [    Test worker] tc.postgres:17                           : Container postgres:17 is starting: 210a7670dfb8b6b93804077208878518de0f8a89426f6c45acf06a74a329fe4c
+2026-12-07T19:47:48.810-03:00  INFO 12344 --- [spaflow-api] [    Test worker] tc.postgres:17                           : Container postgres:17 started in PT2.107938S
+2026-12-07T19:47:48.810-03:00  INFO 12344 --- [spaflow-api] [    Test worker] tc.postgres:17                           : Container is started (JDBC URL: jdbc:postgresql://localhost:59008/spaflow_rbac_test?loggerLevel=OFF)
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v4.1.2)
+
+2026-12-07T19:47:48.834-03:00  INFO 12344 --- [spaflow-api] [    Test worker] s.PermissionAuthorizationIntegrationTest : Starting PermissionAuthorizationIntegrationTest using Java 21.0.9 with PID 12344 (started by franc in C:\Workspaces\PROJETOS_PESSOAIS\spaflow\backend\spaflow-api)
+2026-12-07T19:47:48.834-03:00  INFO 12344 --- [spaflow-api] [    Test worker] s.PermissionAuthorizationIntegrationTest : The following 1 profile is active: "test"
+2026-12-07T19:47:49.069-03:00  INFO 12344 --- [spaflow-api] [    Test worker] .s.d.r.c.RepositoryConfigurationDelegate : Bootstrapping Spring Data JPA repositories in DEFAULT mode.
+2026-12-07T19:47:49.154-03:00  INFO 12344 --- [spaflow-api] [    Test worker] .s.d.r.c.RepositoryConfigurationDelegate : Finished Spring Data repository scanning in 84 ms. Found 12 JPA repository interfaces.
+2026-12-07T19:47:49.226-03:00  INFO 12344 --- [spaflow-api] [    Test worker] com.zaxxer.hikari.HikariDataSource       : SpaFlowHikariPool - Starting...
+2026-12-07T19:47:49.247-03:00  INFO 12344 --- [spaflow-api] [    Test worker] com.zaxxer.hikari.pool.HikariPool        : SpaFlowHikariPool - Added connection org.postgresql.jdbc.PgConnection@3090bd6
+2026-12-07T19:47:49.247-03:00  INFO 12344 --- [spaflow-api] [    Test worker] com.zaxxer.hikari.HikariDataSource       : SpaFlowHikariPool - Start completed.
+2026-12-07T19:47:49.249-03:00  INFO 12344 --- [spaflow-api] [    Test worker] org.flywaydb.core.FlywayExecutor         : Database: jdbc:postgresql://localhost:59008/spaflow_rbac_test?loggerLevel=OFF (PostgreSQL 17.12)
+2026-12-07T19:47:49.313-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.c.i.s.JdbcTableSchemaHistory         : Schema history table "public"."flyway_schema_history" does not exist yet
+2026-12-07T19:47:49.315-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbValidate     : Successfully validated 49 migrations (execution time 00:00.033s)
+2026-12-07T19:47:49.325-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.c.i.s.JdbcTableSchemaHistory         : Creating Schema History table "public"."flyway_schema_history" ...
+2026-12-07T19:47:49.352-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Current version of schema "public": << Empty Schema >>
+2026-12-07T19:47:49.355-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "001 - create tenant structure"
+2026-12-07T19:47:49.375-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "002 - create identity structure"
+2026-12-07T19:47:49.400-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "003 - add refresh session family"
+2026-12-07T19:47:49.414-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "004 - create refresh session families"
+2026-12-07T19:47:49.432-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "005 - create customers"
+2026-12-07T19:47:49.449-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "006 - create services"
+2026-12-07T19:47:49.467-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "007 - create professionals"
+2026-12-07T19:47:49.484-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "008 - availability schedule"
+2026-12-07T19:47:49.500-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "009 - create appointments"
+2026-12-07T19:47:49.547-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "010 - create appointment status history"
+2026-12-07T19:47:49.561-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "011 - create appointment reschedule history"
+2026-12-07T19:47:49.578-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "012 - create access control"
+2026-12-07T19:47:49.625-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "013 - booking expiration"
+2026-12-07T19:47:49.645-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "014 - booking idempotency"
+2026-12-07T19:47:49.658-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "015 - booking policy override permission"
+2026-12-07T19:47:49.670-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "016 - booking policy override audit"
+2026-12-07T19:47:49.684-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "017 - add public booking enabled"
+2026-12-07T19:47:49.699-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "018 - public catalog visibility"
+2026-12-07T19:47:49.717-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "019 - public customer verification"
+2026-12-07T19:47:49.738-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "020 - public customer verification channel"
+2026-12-07T19:47:49.756-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "021 - otp notification outbox"
+2026-12-07T19:47:49.774-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "022 - otp outbox processing control"
+2026-12-07T19:47:49.788-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "023 - create rate limit counters"
+2026-12-07T19:47:49.801-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "024 - create customer identity indexes"
+2026-12-07T19:47:49.815-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "025 - create public booking idempotency"
+2026-12-07T19:47:49.828-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "026 - create public booking access tokens"
+2026-12-07T19:47:49.844-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "027 - add public verification purpose"
+2026-12-07T19:47:49.867-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "028 - add booking status history actor"
+2026-12-07T19:47:49.891-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "029 - add booking reschedule history actor"
+2026-12-07T19:47:49.921-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "030 - create public booking reschedule idempotency"
+2026-12-07T19:47:49.942-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "031 - add booking schedule revision"
+2026-12-07T19:47:49.964-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "032 - add public reschedule result schedule revision"
+2026-12-07T19:47:49.982-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "033 - strengthen availability integrity"
+2026-12-07T19:47:49.984-03:00  WARN 12344 --- [spaflow-api] [    Test worker] o.f.c.i.s.DefaultSqlScriptExecutor       : DB: extension "btree_gist" already exists, skipping (SQL State: 42710 - Error Code: 0)
+2026-12-07T19:47:50.008-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "034 - add service booking buffers"
+2026-12-07T19:47:50.031-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "035 - preserve completed booking occupancy"
+2026-12-07T19:47:50.055-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "036 - align service and booking duration constraints"
+2026-12-07T19:47:50.080-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "037 - enforce refresh session integrity"
+2026-12-07T19:47:50.122-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "038 - create security audit outbox"
+2026-12-07T19:47:50.156-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "039 - enforce booking idempotency tenant integrity"
+2026-12-07T19:47:50.180-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "040 - backfill tenant settings"
+2026-12-07T19:47:50.201-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "041 - create financial receivables"
+2026-12-07T19:47:50.221-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "042 - create financial payments"
+2026-12-07T19:47:50.247-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "043 - create financial refunds"
+2026-12-07T19:47:50.276-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "044 - create financial discount audit"
+2026-12-07T19:47:50.302-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "045 - create financial operation permissions"
+2026-12-07T19:47:50.325-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "046 - create financial expenses"
+2026-12-07T19:47:50.358-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "047 - create financial expense payments"
+2026-12-07T19:47:50.377-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "048 - create financial expense reversals and history"
+2026-12-07T19:47:50.408-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "049 - create financial expense reversal permission"
+2026-12-07T19:47:50.419-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.f.core.internal.command.DbMigrate      : Successfully applied 49 migrations to schema "public", now at version v049 (execution time 00:00.527s)
+2026-12-07T19:47:50.483-03:00  INFO 12344 --- [spaflow-api] [    Test worker] org.hibernate.orm.jpa                    : HHH008540: Processing PersistenceUnitInfo [name: default]
+2026-12-07T19:47:50.499-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.s.o.j.p.SpringPersistenceUnitInfo      : No LoadTimeWeaver setup: ignoring JPA class transformer
+2026-12-07T19:47:50.506-03:00  INFO 12344 --- [spaflow-api] [    Test worker] org.hibernate.orm.connections.pooling    : HHH10001005: Database info:
+	Database JDBC URL [jdbc:postgresql://localhost:59008/spaflow_rbac_test?loggerLevel=OFF]
+	Database driver: PostgreSQL JDBC Driver
+	Database dialect: PostgreSQLDialect
+	Database version: 17.12
+	Default catalog/schema: spaflow_rbac_test/public
+	Autocommit mode: undefined/unknown
+	Isolation level: READ_COMMITTED [default READ_COMMITTED]
+	JDBC fetch size: none
+	Pool: DataSourceConnectionProvider
+	Minimum pool size: undefined/unknown
+	Maximum pool size: undefined/unknown
+2026-12-07T19:47:50.556-03:00  INFO 12344 --- [spaflow-api] [    Test worker] org.hibernate.orm.core                   : HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
+2026-12-07T19:47:50.570-03:00  INFO 12344 --- [spaflow-api] [    Test worker] j.LocalContainerEntityManagerFactoryBean : Initialized JPA EntityManagerFactory for persistence unit 'default'
+2026-12-07T19:47:51.053-03:00  INFO 12344 --- [spaflow-api] [    Test worker] o.s.b.a.e.web.EndpointLinksResolver      : Exposing 2 endpoints beneath base path '/actuator'
+2026-12-07T19:47:51.066-03:00  INFO 12344 --- [spaflow-api] [    Test worker] s.PermissionAuthorizationIntegrationTest : Started PermissionAuthorizationIntegrationTest in 2.252 seconds (process running for 118.846)
+2026-12-07T19:47:51.310-03:00  INFO 12344 --- [spaflow-api] [    Test worker] j.LocalContainerEntityManagerFactoryBean : Closing JPA EntityManagerFactory for persistence unit 'default'
+2026-12-07T19:47:51.310-03:00  INFO 12344 --- [spaflow-api] [    Test worker] com.zaxxer.hikari.HikariDataSource       : SpaFlowHikariPool - Shutdown initiated...
+2026-12-07T19:47:51.311-03:00  INFO 12344 --- [spaflow-api] [    Test worker] com.zaxxer.hikari.HikariDataSource       : SpaFlowHikariPool - Shutdown completed.
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

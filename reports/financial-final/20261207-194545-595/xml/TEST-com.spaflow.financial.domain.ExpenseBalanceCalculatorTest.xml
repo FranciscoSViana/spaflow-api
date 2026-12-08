@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.spaflow.financial.domain.ExpenseBalanceCalculatorTest" tests="18" skipped="0" failures="0" errors="0" timestamp="2026-12-07T22:45:56.283Z" hostname="DESKTOP-2L07BBO" time="0.034">
+  <properties/>
+  <testcase name="shouldReturnToApprovedAfterFullReversal()" classname="com.spaflow.financial.domain.ExpenseBalanceCalculatorTest" time="0.009"/>
+  <testcase name="shouldReopenPaidExpenseAfterPartialReversal()" classname="com.spaflow.financial.domain.ExpenseBalanceCalculatorTest" time="0.001"/>
+  <testcase name="shouldRejectPaymentForPendingApprovalExpense()" classname="com.spaflow.financial.domain.ExpenseBalanceCalculatorTest" time="0.001"/>
+  <testcase name="shouldCalculateFullPayment()" classname="com.spaflow.financial.domain.ExpenseBalanceCalculatorTest" time="0.001"/>
+  <testcase name="shouldRejectZeroExpenseAmount()" classname="com.spaflow.financial.domain.ExpenseBalanceCalculatorTest" time="0.001"/>
+  <testcase name="shouldPreserveCancelledExpenseWithFullyReversedPayments()" classname="com.spaflow.financial.domain.ExpenseBalanceCalculatorTest" time="0.001"/>
+  <testcase name="shouldRejectReversalAboveTotalPaid()" classname="com.spaflow.financial.domain.ExpenseBalanceCalculatorTest" time="0.001"/>
+  <testcase name="shouldSupportAccumulatedTotalsAboveMoneyLimit()" classname="com.spaflow.financial.domain.ExpenseBalanceCalculatorTest" time="0.001"/>
+  <testcase name="shouldRejectOverpayment()" classname="com.spaflow.financial.domain.ExpenseBalanceCalculatorTest" time="0.001"/>
+  <testcase name="shouldRejectPaymentHistoryForPendingApprovalExpense()" classname="com.spaflow.financial.domain.ExpenseBalanceCalculatorTest" time="0.001"/>
+  <testcase name="shouldCalculatePartialPayment()" classname="com.spaflow.financial.domain.ExpenseBalanceCalculatorTest" time="0.0"/>
+  <testcase name="shouldRejectCancelledExpenseWithNetPayments()" classname="com.spaflow.financial.domain.ExpenseBalanceCalculatorTest" time="0.001"/>
+  <testcase name="shouldPreserveCancelledExpenseWithoutPayments()" classname="com.spaflow.financial.domain.ExpenseBalanceCalculatorTest" time="0.001"/>
+  <testcase name="shouldRejectNullStatus()" classname="com.spaflow.financial.domain.ExpenseBalanceCalculatorTest" time="0.001"/>
+  <testcase name="shouldCalculateMultiplePaymentAndReversalCycles()" classname="com.spaflow.financial.domain.ExpenseBalanceCalculatorTest" time="0.001"/>
+  <testcase name="shouldCalculateApprovedExpense()" classname="com.spaflow.financial.domain.ExpenseBalanceCalculatorTest" time="0.0"/>
+  <testcase name="shouldCalculatePendingApprovalExpense()" classname="com.spaflow.financial.domain.ExpenseBalanceCalculatorTest" time="0.0"/>
+  <testcase name="shouldRejectInconsistentBalance()" classname="com.spaflow.financial.domain.ExpenseBalanceCalculatorTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
