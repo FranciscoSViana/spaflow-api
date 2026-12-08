@@ -11,7 +11,8 @@ import java.time.Instant;
 import java.util.Objects;
 
 @Repository
-public class JdbcNotificationEligibilityAdapter implements NotificationEligibilityPort {
+public class JdbcNotificationEligibilityAdapter
+        implements NotificationEligibilityPort {
 
     private static final String ELIGIBILITY_SQL = """
             WITH candidate AS (
@@ -21,7 +22,9 @@ public class JdbcNotificationEligibilityAdapter implements NotificationEligibili
                     n.channel,
                     n.reference_type,
                     n.reference_id,
-                    n.reference_revision
+                    n.reference_revision,
+                    n.scheduled_at,
+                    p.reminder_offset_minutes
                 FROM notification_outbox n
                 INNER JOIN tenants t
                     ON t.id = n.tenant_id
@@ -81,6 +84,12 @@ public class JdbcNotificationEligibilityAdapter implements NotificationEligibili
                             n.event_type = 'BOOKING_REMINDER'
                             AND a.status = 'CONFIRMED'
                             AND a.start_at > clock_timestamp()
+                            AND n.reminder_offset_minutes IS NOT NULL
+                            AND n.scheduled_at =
+                                a.start_at - make_interval(
+                                    mins => n.reminder_offset_minutes
+                                )
+                            AND n.scheduled_at <= clock_timestamp()
                         )
                     )
             

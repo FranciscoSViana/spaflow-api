@@ -1,10 +1,10 @@
 package com.spaflow.notification.application.port.in;
 
+import com.spaflow.notification.application.model.NotificationPage;
 import com.spaflow.notification.domain.model.NotificationChannel;
 import com.spaflow.notification.domain.model.NotificationEventType;
 import com.spaflow.notification.domain.model.NotificationTemplate;
 
-import java.util.List;
 import java.util.UUID;
 
 public interface NotificationTemplateUseCase {
@@ -28,7 +28,7 @@ public interface NotificationTemplateUseCase {
             UUID templateId
     );
 
-    List<NotificationTemplate> findVersions(
+    NotificationPage<NotificationTemplate> findVersions(
             UUID tenantId,
             NotificationEventType eventType,
             NotificationChannel channel,
@@ -57,8 +57,7 @@ public interface NotificationTemplateUseCase {
                     + "tenantId=" + tenantId
                     + ", eventType=" + eventType
                     + ", channel=" + channel
-                    + ", content=REDACTED"
-                    + "]";
+                    + ", content=REDACTED]";
         }
     }
 }

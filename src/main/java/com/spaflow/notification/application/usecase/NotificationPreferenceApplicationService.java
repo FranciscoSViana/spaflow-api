@@ -3,6 +3,7 @@ package com.spaflow.notification.application.usecase;
 import com.spaflow.notification.application.port.in.NotificationPreferenceUseCase;
 import com.spaflow.notification.application.port.out.NotificationPreferenceRepositoryPort;
 import com.spaflow.notification.application.port.out.NotificationTemplateLockPort;
+import com.spaflow.notification.application.service.BookingReminderMaintenanceService;
 import com.spaflow.notification.domain.exception.NotificationDomainException;
 import com.spaflow.notification.domain.model.NotificationPreference;
 import com.spaflow.shared.application.port.out.DatabaseTimePort;
@@ -17,8 +18,7 @@ import java.util.UUID;
 
 @Service
 @Transactional(isolation = Isolation.READ_COMMITTED)
-public class NotificationPreferenceApplicationService
-        implements NotificationPreferenceUseCase {
+public class NotificationPreferenceApplicationService implements NotificationPreferenceUseCase {
 
     private final NotificationPreferenceRepositoryPort repository;
 
@@ -26,15 +26,26 @@ public class NotificationPreferenceApplicationService
 
     private final DatabaseTimePort databaseTime;
 
+    private final BookingReminderMaintenanceService reminderMaintenance;
+
     public NotificationPreferenceApplicationService(
             NotificationPreferenceRepositoryPort repository,
             NotificationTemplateLockPort lock,
-            DatabaseTimePort databaseTime
+            DatabaseTimePort databaseTime,
+            BookingReminderMaintenanceService reminderMaintenance
     ) {
 
-        this.repository = repository;
-        this.lock = lock;
-        this.databaseTime = databaseTime;
+        this.repository =
+                Objects.requireNonNull(repository);
+
+        this.lock =
+                Objects.requireNonNull(lock);
+
+        this.databaseTime =
+                Objects.requireNonNull(databaseTime);
+
+        this.reminderMaintenance =
+                Objects.requireNonNull(reminderMaintenance);
     }
 
     @Override
@@ -82,6 +93,14 @@ public class NotificationPreferenceApplicationService
 
             repository.insert(created);
 
+            if (created.eventType().isReminder()) {
+
+                reminderMaintenance.preferenceChanged(
+                        null,
+                        created
+                );
+            }
+
             return created;
         }
 
@@ -123,6 +142,14 @@ public class NotificationPreferenceApplicationService
 
             throw new NotificationDomainException(
                     "Concurrent notification preference modification"
+            );
+        }
+
+        if (updated.eventType().isReminder()) {
+
+            reminderMaintenance.preferenceChanged(
+                    current,
+                    updated
             );
         }
 

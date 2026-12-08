@@ -3,21 +3,24 @@ package com.spaflow.financial.application.usecase;
 import com.spaflow.financial.application.exception.FinancialApplicationException;
 import com.spaflow.financial.application.port.in.FinancialUseCase;
 import com.spaflow.financial.application.port.out.*;
+import com.spaflow.financial.domain.event.FinancialPaymentReceivedEvent;
+import com.spaflow.financial.domain.event.FinancialPaymentRefundedEvent;
 import com.spaflow.financial.domain.model.*;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
 import static com.spaflow.financial.application.exception.FinancialApplicationException.Code.*;
 
 @Service
-public class FinancialApplicationService
-        implements FinancialUseCase {
+public class FinancialApplicationService implements FinancialUseCase {
 
     private static final String PAYMENT_OPERATION = "PAYMENT";
 
@@ -25,8 +28,7 @@ public class FinancialApplicationService
 
     private static final String DISCOUNT_OPERATION = "DISCOUNT";
 
-    private static final Set<String> ELIGIBLE_BOOKING_STATUSES =
-            Set.of("CONFIRMED", "COMPLETED");
+    private static final Set<String> ELIGIBLE_BOOKING_STATUSES = Set.of("CONFIRMED", "COMPLETED");
 
     private final FinancialBookingQueryPort bookings;
 
@@ -42,6 +44,8 @@ public class FinancialApplicationService
 
     private final FinancialIdempotencyService idempotency;
 
+    private final ApplicationEventPublisher eventPublisher;
+
     public FinancialApplicationService(
             FinancialBookingQueryPort bookings,
             FinancialReceivableRepositoryPort receivables,
@@ -49,7 +53,8 @@ public class FinancialApplicationService
             FinancialRefundRepositoryPort refunds,
             FinancialDiscountAuditRepositoryPort discounts,
             FinancialBalanceService balances,
-            FinancialIdempotencyService idempotency
+            FinancialIdempotencyService idempotency,
+            ApplicationEventPublisher eventPublisher
     ) {
 
         this.bookings = bookings;
@@ -59,6 +64,9 @@ public class FinancialApplicationService
         this.discounts = discounts;
         this.balances = balances;
         this.idempotency = idempotency;
+
+        this.eventPublisher =
+                Objects.requireNonNull(eventPublisher);
     }
 
     @Override
@@ -321,12 +329,6 @@ public class FinancialApplicationService
 
         var totals = loadConsistentTotals(receivable);
 
-        receivable.validatePayment(
-                command.amount(),
-                totals.totalPaid(),
-                totals.totalRefunded()
-        );
-
         Instant now = mutationTime(receivable);
 
         Instant receivedAt = requestedReceivedAt == null
@@ -360,6 +362,13 @@ public class FinancialApplicationService
         payments.insert(payment);
 
         updateReceivable(receivable, updated);
+
+        eventPublisher.publishEvent(
+                new FinancialPaymentReceivedEvent(
+                        command.tenantId(),
+                        payment.id()
+                )
+        );
 
         return new OperationResult<>(
                 payment,
@@ -501,6 +510,13 @@ public class FinancialApplicationService
         refunds.insert(refund);
 
         updateReceivable(receivable, updated);
+
+        eventPublisher.publishEvent(
+                new FinancialPaymentRefundedEvent(
+                        command.tenantId(),
+                        refund.id()
+                )
+        );
 
         return new OperationResult<>(
                 refund,

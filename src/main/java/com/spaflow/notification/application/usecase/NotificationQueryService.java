@@ -1,5 +1,6 @@
 package com.spaflow.notification.application.usecase;
 
+import com.spaflow.notification.application.model.NotificationPage;
 import com.spaflow.notification.application.port.in.NotificationQueryUseCase;
 import com.spaflow.notification.application.port.out.NotificationAttemptRepositoryPort;
 import com.spaflow.notification.application.port.out.NotificationOutboxRepositoryPort;
@@ -9,7 +10,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -18,12 +18,7 @@ import java.util.UUID;
         readOnly = true,
         isolation = Isolation.REPEATABLE_READ
 )
-public class NotificationQueryService
-        implements NotificationQueryUseCase {
-
-    private static final int MAX_PAGE_SIZE = 100;
-
-    private static final long MAX_OFFSET = 100_000;
+public class NotificationQueryService implements NotificationQueryUseCase {
 
     private final NotificationOutboxRepositoryPort outbox;
 
@@ -34,8 +29,11 @@ public class NotificationQueryService
             NotificationAttemptRepositoryPort attempts
     ) {
 
-        this.outbox = outbox;
-        this.attempts = attempts;
+        this.outbox =
+                Objects.requireNonNull(outbox);
+
+        this.attempts =
+                Objects.requireNonNull(attempts);
     }
 
     @Override
@@ -44,16 +42,23 @@ public class NotificationQueryService
             UUID notificationId
     ) {
 
-        return NotificationSummary.from(
-                requireNotification(
-                        tenantId,
-                        notificationId
+        Objects.requireNonNull(tenantId);
+        Objects.requireNonNull(notificationId);
+
+        return outbox.findById(
+                tenantId,
+                notificationId
+        ).map(
+                NotificationSummary::from
+        ).orElseThrow(
+                () -> new NotificationDomainException(
+                        "Notification not found"
                 )
         );
     }
 
     @Override
-    public List<NotificationSummary> findAll(
+    public NotificationPage<NotificationSummary> findAll(
             UUID tenantId,
             NotificationEventType eventType,
             NotificationChannel channel,
@@ -64,23 +69,34 @@ public class NotificationQueryService
 
         Objects.requireNonNull(tenantId);
 
-        long offset = offset(page, size);
+        int limit = NotificationPage.limit(
+                page,
+                size
+        );
 
-        return outbox.findAll(
-                        tenantId,
-                        eventType,
-                        channel,
-                        status,
-                        size,
-                        offset
-                )
-                .stream()
-                .map(NotificationSummary::from)
-                .toList();
+        long offset = NotificationPage.offset(
+                page,
+                size
+        );
+
+        var records = outbox.findAll(
+                tenantId,
+                eventType,
+                channel,
+                status,
+                limit,
+                offset
+        );
+
+        return NotificationPage.from(
+                records,
+                page,
+                size
+        ).map(NotificationSummary::from);
     }
 
     @Override
-    public List<NotificationSummary> findByReference(
+    public NotificationPage<NotificationSummary> findByReference(
             UUID tenantId,
             NotificationReferenceType referenceType,
             UUID referenceId,
@@ -92,84 +108,68 @@ public class NotificationQueryService
         Objects.requireNonNull(referenceType);
         Objects.requireNonNull(referenceId);
 
-        long offset = offset(page, size);
+        int limit = NotificationPage.limit(
+                page,
+                size
+        );
 
-        return outbox.findByReference(
-                        tenantId,
-                        referenceType,
-                        referenceId,
-                        size,
-                        offset
-                )
-                .stream()
-                .map(NotificationSummary::from)
-                .toList();
+        long offset = NotificationPage.offset(
+                page,
+                size
+        );
+
+        var records = outbox.findByReference(
+                tenantId,
+                referenceType,
+                referenceId,
+                limit,
+                offset
+        );
+
+        return NotificationPage.from(
+                records,
+                page,
+                size
+        ).map(NotificationSummary::from);
     }
 
     @Override
-    public List<NotificationAttempt> findAttempts(
+    public NotificationPage<NotificationAttempt> findAttempts(
             UUID tenantId,
             UUID notificationId,
             int page,
             int size
     ) {
 
-        long offset = offset(page, size);
-
-        requireNotification(
-                tenantId,
-                notificationId
-        );
-
-        return attempts.findByNotificationId(
-                tenantId,
-                notificationId,
-                size,
-                offset
-        );
-    }
-
-    private NotificationOutbox requireNotification(
-            UUID tenantId,
-            UUID notificationId
-    ) {
-
         Objects.requireNonNull(tenantId);
         Objects.requireNonNull(notificationId);
 
-        return outbox.findById(
+        int limit = NotificationPage.limit(
+                page,
+                size
+        );
+
+        long offset = NotificationPage.offset(
+                page,
+                size
+        );
+
+        get(
                 tenantId,
                 notificationId
-        ).orElseThrow(
-                () -> new NotificationDomainException(
-                        "Notification not found"
-                )
         );
-    }
 
-    private long offset(
-            int page,
-            int size
-    ) {
+        var records = attempts.findByNotificationId(
+                tenantId,
+                notificationId,
+                limit,
+                offset
+        );
 
-        if (page < 0
-                || size < 1
-                || size > MAX_PAGE_SIZE) {
-
-            throw new NotificationDomainException(
-                    "Invalid notification pagination"
-            );
-        }
-
-        long offset = (long) page * size;
-
-        if (offset > MAX_OFFSET) {
-
-            throw new NotificationDomainException(
-                    "Notification pagination exceeds limit"
-            );
-        }
-
-        return offset;
+        return NotificationPage.from(
+                records,
+                page,
+                size
+        );
     }
 }

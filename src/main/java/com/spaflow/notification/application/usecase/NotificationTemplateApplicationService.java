@@ -1,5 +1,6 @@
 package com.spaflow.notification.application.usecase;
 
+import com.spaflow.notification.application.model.NotificationPage;
 import com.spaflow.notification.application.port.in.NotificationTemplateUseCase;
 import com.spaflow.notification.application.port.out.NotificationTemplateLockPort;
 import com.spaflow.notification.application.port.out.NotificationTemplateRepositoryPort;
@@ -14,7 +15,6 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -38,9 +38,14 @@ public class NotificationTemplateApplicationService
             DatabaseTimePort databaseTime
     ) {
 
-        this.repository = repository;
-        this.lock = lock;
-        this.databaseTime = databaseTime;
+        this.repository =
+                Objects.requireNonNull(repository);
+
+        this.lock =
+                Objects.requireNonNull(lock);
+
+        this.databaseTime =
+                Objects.requireNonNull(databaseTime);
     }
 
     @Override
@@ -108,7 +113,10 @@ public class NotificationTemplateApplicationService
     ) {
 
         NotificationTemplate current =
-                lockAndReload(tenantId, templateId);
+                lockAndReload(
+                        tenantId,
+                        templateId
+                );
 
         if (current.active()) {
 
@@ -150,7 +158,10 @@ public class NotificationTemplateApplicationService
     ) {
 
         NotificationTemplate current =
-                lockAndReload(tenantId, templateId);
+                lockAndReload(
+                        tenantId,
+                        templateId
+                );
 
         if (!current.active()) {
 
@@ -158,7 +169,9 @@ public class NotificationTemplateApplicationService
         }
 
         NotificationTemplate updated =
-                current.deactivate(databaseTime.now());
+                current.deactivate(
+                        databaseTime.now()
+                );
 
         persistStatus(updated);
 
@@ -172,12 +185,15 @@ public class NotificationTemplateApplicationService
             UUID templateId
     ) {
 
-        return requireTemplate(tenantId, templateId);
+        return requireTemplate(
+                tenantId,
+                templateId
+        );
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<NotificationTemplate> findVersions(
+    public NotificationPage<NotificationTemplate> findVersions(
             UUID tenantId,
             NotificationEventType eventType,
             NotificationChannel channel,
@@ -189,28 +205,28 @@ public class NotificationTemplateApplicationService
         Objects.requireNonNull(eventType);
         Objects.requireNonNull(channel);
 
-        if (page < 0 || size < 1 || size > 100) {
+        int limit = NotificationPage.limit(
+                page,
+                size
+        );
 
-            throw new NotificationDomainException(
-                    "Invalid notification template pagination"
-            );
-        }
+        long offset = NotificationPage.offset(
+                page,
+                size
+        );
 
-        long offset = (long) page * size;
-
-        if (offset > 100_000) {
-
-            throw new NotificationDomainException(
-                    "Notification template pagination exceeds limit"
-            );
-        }
-
-        return repository.findVersions(
+        var records = repository.findVersions(
                 tenantId,
                 eventType,
                 channel,
-                size,
+                limit,
                 offset
+        );
+
+        return NotificationPage.from(
+                records,
+                page,
+                size
         );
     }
 
@@ -220,7 +236,10 @@ public class NotificationTemplateApplicationService
     ) {
 
         NotificationTemplate initial =
-                requireTemplate(tenantId, templateId);
+                requireTemplate(
+                        tenantId,
+                        templateId
+                );
 
         lock.lock(
                 tenantId,
@@ -228,7 +247,10 @@ public class NotificationTemplateApplicationService
                 initial.channel()
         );
 
-        return requireTemplate(tenantId, templateId);
+        return requireTemplate(
+                tenantId,
+                templateId
+        );
     }
 
     private NotificationTemplate requireTemplate(

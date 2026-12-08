@@ -5,6 +5,7 @@ import com.spaflow.booking.domain.event.BookingStatusChangedEvent;
 import com.spaflow.booking.domain.model.BookingStatus;
 import com.spaflow.notification.application.port.in.BookingNotificationUseCase;
 import org.springframework.context.event.EventListener;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +26,7 @@ public class BookingNotificationEventListener {
     }
 
     @EventListener
+    @Order(100)
     @Transactional(propagation = Propagation.MANDATORY)
     public void onBookingStatusChanged(
             BookingStatusChangedEvent event
@@ -32,11 +34,7 @@ public class BookingNotificationEventListener {
 
         Objects.requireNonNull(event);
 
-        BookingStatus previous = event.previousStatus();
-
-        BookingStatus current = event.newStatus();
-
-        switch (current) {
+        switch (event.newStatus()) {
 
             case PENDING_CONFIRMATION -> {
 
@@ -51,7 +49,7 @@ public class BookingNotificationEventListener {
 
             case CONFIRMED -> {
 
-                if (previous
+                if (event.previousStatus()
                         == BookingStatus.PENDING_CONFIRMATION) {
 
                     notifications.bookingConfirmed(
@@ -63,9 +61,9 @@ public class BookingNotificationEventListener {
 
             case CANCELLED -> {
 
-                if (previous
+                if (event.previousStatus()
                         == BookingStatus.PENDING_CONFIRMATION
-                        || previous
+                        || event.previousStatus()
                         == BookingStatus.CONFIRMED) {
 
                     notifications.bookingCancelled(
@@ -76,14 +74,13 @@ public class BookingNotificationEventListener {
             }
 
             default -> {
-
-                // Não há notificações operacionais
-                // configuradas para os demais status.
+                // No notification required.
             }
         }
     }
 
     @EventListener
+    @Order(100)
     @Transactional(propagation = Propagation.MANDATORY)
     public void onBookingRescheduled(
             BookingRescheduledEvent event

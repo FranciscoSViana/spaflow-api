@@ -1,8 +1,8 @@
 package com.spaflow.notification.application.port.in;
 
+import com.spaflow.notification.application.model.NotificationPage;
 import com.spaflow.notification.domain.model.*;
 
-import java.util.List;
 import java.util.UUID;
 
 public interface NotificationQueryUseCase {
@@ -12,7 +12,7 @@ public interface NotificationQueryUseCase {
             UUID notificationId
     );
 
-    List<NotificationSummary> findAll(
+    NotificationPage<NotificationSummary> findAll(
             UUID tenantId,
             NotificationEventType eventType,
             NotificationChannel channel,
@@ -21,7 +21,7 @@ public interface NotificationQueryUseCase {
             int size
     );
 
-    List<NotificationSummary> findByReference(
+    NotificationPage<NotificationSummary> findByReference(
             UUID tenantId,
             NotificationReferenceType referenceType,
             UUID referenceId,
@@ -29,7 +29,7 @@ public interface NotificationQueryUseCase {
             int size
     );
 
-    List<NotificationAttempt> findAttempts(
+    NotificationPage<NotificationAttempt> findAttempts(
             UUID tenantId,
             UUID notificationId,
             int page,
