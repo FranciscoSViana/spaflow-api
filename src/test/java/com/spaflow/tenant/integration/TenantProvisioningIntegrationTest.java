@@ -668,7 +668,7 @@ class TenantProvisioningIntegrationTest {
         );
 
         assertEquals(
-                26L,
+                31L,
                 countRolePermissions(
                         tenantId,
                         "TENANT_ADMIN"
@@ -692,12 +692,12 @@ class TenantProvisioningIntegrationTest {
         );
 
         assertEquals(
-                51L,
+                56L,
                 countPermissions(tenantId)
         );
 
-        // Administradores nao recebem automaticamente
-        // permissoes financeiras sensiveis.
+        // Administradores não recebem automaticamente
+        // permissões administrativas e financeiras sensíveis.
         assertEquals(
                 0L,
                 count(
@@ -711,14 +711,16 @@ class TenantProvisioningIntegrationTest {
                                   AND arp.permission_code IN (
                                       'tenant.roles.manage',
                                       'tenant.finance.payment.execute',
-                                      'tenant.finance.refund.execute'
+                                      'tenant.finance.refund.execute',
+                                      'tenant.finance.expense.reversal.execute'
                                   )
                                 """,
                         tenantId
-                )
+                ),
+                "TENANT_ADMIN must not receive sensitive permissions"
         );
 
-        // Administradores podem gerenciar descontos.
+        // Administradores podem gerir descontos.
         assertEquals(
                 1L,
                 count(
@@ -733,10 +735,87 @@ class TenantProvisioningIntegrationTest {
                                       'tenant.finance.discount.manage'
                                 """,
                         tenantId
-                )
+                ),
+                "TENANT_ADMIN must receive discount management permission"
+        );
+
+        // Administradores devem receber todas as permissões
+        // de notificação introduzidas pela V054.
+        assertEquals(
+                5L,
+                count(
+                        """
+                                SELECT COUNT(DISTINCT arp.permission_code)
+                                FROM access_role_permissions arp
+                                JOIN access_roles ar
+                                  ON ar.id = arp.role_id
+                                JOIN access_permissions ap
+                                  ON ap.code = arp.permission_code
+                                WHERE ar.tenant_id = ?
+                                  AND ar.code = 'TENANT_ADMIN'
+                                  AND ap.scope = 'TENANT'
+                                  AND arp.permission_code IN (
+                                      'tenant.notification.preferences.read',
+                                      'tenant.notification.preferences.manage',
+                                      'tenant.notification.templates.read',
+                                      'tenant.notification.templates.manage',
+                                      'tenant.notification.outbox.read'
+                                  )
+                                """,
+                        tenantId
+                ),
+                "TENANT_ADMIN must receive all notification permissions"
+        );
+
+        // Gerentes e colaboradores não recebem automaticamente
+        // permissões administrativas de notificação.
+        assertEquals(
+                0L,
+                count(
+                        """
+                                SELECT COUNT(*)
+                                FROM access_role_permissions arp
+                                JOIN access_roles ar
+                                  ON ar.id = arp.role_id
+                                WHERE ar.tenant_id = ?
+                                  AND ar.code IN (
+                                      'TENANT_MANAGER',
+                                      'TENANT_STAFF'
+                                  )
+                                  AND arp.permission_code
+                                      LIKE 'tenant.notification.%'
+                                """,
+                        tenantId
+                ),
+                "Manager and staff must not receive notification permissions"
+        );
+
+        // Papeis do estabelecimento não podem receber
+        // permissões de outros escopos.
+        assertEquals(
+                0L,
+                count(
+                        """
+                                SELECT COUNT(*)
+                                FROM access_role_permissions arp
+                                JOIN access_roles ar
+                                  ON ar.id = arp.role_id
+                                JOIN access_permissions ap
+                                  ON ap.code = arp.permission_code
+                                WHERE ar.tenant_id = ?
+                                  AND ar.code IN (
+                                      'TENANT_OWNER',
+                                      'TENANT_ADMIN',
+                                      'TENANT_MANAGER',
+                                      'TENANT_STAFF'
+                                  )
+                                  AND ap.scope <> 'TENANT'
+                                """,
+                        tenantId
+                ),
+                "Tenant roles must not receive non-tenant permissions"
         );
     }
-
 
     private long count(
             String sql,

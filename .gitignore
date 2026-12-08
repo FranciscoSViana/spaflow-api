@@ -37,4 +37,4 @@ out/
 .vscode/
 
 # SpaFlow - Automated regression reports
-/reports/regression/
+/reports/
