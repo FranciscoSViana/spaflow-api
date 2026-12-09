@@ -668,7 +668,7 @@ class TenantProvisioningIntegrationTest {
         );
 
         assertEquals(
-                31L,
+                36L,
                 countRolePermissions(
                         tenantId,
                         "TENANT_ADMIN"
@@ -692,12 +692,14 @@ class TenantProvisioningIntegrationTest {
         );
 
         assertEquals(
-                56L,
+                61L,
                 countPermissions(tenantId)
         );
 
-        // Administradores não recebem automaticamente
-        // permissões administrativas e financeiras sensíveis.
+        // ========================================================
+        // FINANCIAL AND SECURITY PERMISSIONS
+        // ========================================================
+
         assertEquals(
                 0L,
                 count(
@@ -720,7 +722,6 @@ class TenantProvisioningIntegrationTest {
                 "TENANT_ADMIN must not receive sensitive permissions"
         );
 
-        // Administradores podem gerir descontos.
         assertEquals(
                 1L,
                 count(
@@ -739,8 +740,10 @@ class TenantProvisioningIntegrationTest {
                 "TENANT_ADMIN must receive discount management permission"
         );
 
-        // Administradores devem receber todas as permissões
-        // de notificação introduzidas pela V054.
+        // ========================================================
+        // NOTIFICATION PERMISSIONS - V054
+        // ========================================================
+
         assertEquals(
                 5L,
                 count(
@@ -767,8 +770,6 @@ class TenantProvisioningIntegrationTest {
                 "TENANT_ADMIN must receive all notification permissions"
         );
 
-        // Gerentes e colaboradores não recebem automaticamente
-        // permissões administrativas de notificação.
         assertEquals(
                 0L,
                 count(
@@ -790,8 +791,107 @@ class TenantProvisioningIntegrationTest {
                 "Manager and staff must not receive notification permissions"
         );
 
-        // Papeis do estabelecimento não podem receber
-        // permissões de outros escopos.
+        // ========================================================
+        // DASHBOARD AND REPORT PERMISSIONS - V057
+        // ========================================================
+
+        assertEquals(
+                5L,
+                count(
+                        """
+                                SELECT COUNT(DISTINCT arp.permission_code)
+                                FROM access_role_permissions arp
+                                JOIN access_roles ar
+                                  ON ar.id = arp.role_id
+                                JOIN access_permissions ap
+                                  ON ap.code = arp.permission_code
+                                WHERE ar.tenant_id = ?
+                                  AND ar.code = 'TENANT_ADMIN'
+                                  AND ap.scope = 'TENANT'
+                                  AND arp.permission_code IN (
+                                      'tenant.dashboard.operational.read',
+                                      'tenant.dashboard.financial.read',
+                                      'tenant.dashboard.performance.read',
+                                      'tenant.reports.operational.read',
+                                      'tenant.reports.financial.read'
+                                  )
+                                """,
+                        tenantId
+                ),
+                "TENANT_ADMIN must receive all V057 permissions"
+        );
+
+        assertEquals(
+                0L,
+                count(
+                        """
+                                SELECT COUNT(*)
+                                FROM access_role_permissions arp
+                                JOIN access_roles ar
+                                  ON ar.id = arp.role_id
+                                WHERE ar.tenant_id = ?
+                                  AND ar.code IN (
+                                      'TENANT_MANAGER',
+                                      'TENANT_STAFF'
+                                  )
+                                  AND arp.permission_code IN (
+                                      'tenant.dashboard.operational.read',
+                                      'tenant.dashboard.financial.read',
+                                      'tenant.dashboard.performance.read',
+                                      'tenant.reports.operational.read',
+                                      'tenant.reports.financial.read'
+                                  )
+                                """,
+                        tenantId
+                ),
+                "Manager and staff must not receive V057 permissions"
+        );
+
+        // ========================================================
+        // PRESERVE EXISTING REPORT PERMISSIONS
+        // ========================================================
+
+        assertEquals(
+                1L,
+                count(
+                        """
+                                SELECT COUNT(*)
+                                FROM access_role_permissions arp
+                                JOIN access_roles ar
+                                  ON ar.id = arp.role_id
+                                JOIN access_permissions ap
+                                  ON ap.code = arp.permission_code
+                                WHERE ar.tenant_id = ?
+                                  AND ar.code = 'TENANT_MANAGER'
+                                  AND ap.scope = 'TENANT'
+                                  AND arp.permission_code = 'tenant.reports.read'
+                                """,
+                        tenantId
+                ),
+                "TENANT_MANAGER must preserve existing report permission"
+        );
+
+        assertEquals(
+                0L,
+                count(
+                        """
+                                SELECT COUNT(*)
+                                FROM access_role_permissions arp
+                                JOIN access_roles ar
+                                  ON ar.id = arp.role_id
+                                WHERE ar.tenant_id = ?
+                                  AND ar.code = 'TENANT_STAFF'
+                                  AND arp.permission_code = 'tenant.reports.read'
+                                """,
+                        tenantId
+                ),
+                "TENANT_STAFF must not receive default report permission"
+        );
+
+        // ========================================================
+        // TENANT PERMISSION SCOPE
+        // ========================================================
+
         assertEquals(
                 0L,
                 count(

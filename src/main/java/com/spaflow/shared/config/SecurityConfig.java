@@ -204,364 +204,393 @@ public class SecurityConfig {
 
                 .authorizeHttpRequests(auth -> auth
 
-                                // =====================================
-                                // CONTROLE DE ACESSO
-                                // =====================================
-
-                                .requestMatchers(
-                                        "/api/v1/access/**"
-                                ).authenticated()
-
-                                // =====================================
-                                // INFRAESTRUTURA
-                                // =====================================
-
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/actuator/health"
-                                ).permitAll()
-
-                                // =====================================
-                                // CLIENTES
-                                // =====================================
-
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/api/v1/customers",
-                                        "/api/v1/customers/*"
-                                ).authenticated()
-
-                                .requestMatchers(
-                                        HttpMethod.POST,
-                                        "/api/v1/customers"
-                                ).authenticated()
-
-                                .requestMatchers(
-                                        HttpMethod.PUT,
-                                        "/api/v1/customers/*"
-                                ).authenticated()
-
-                                // =====================================
-                                // CONFIGURAÇÕES DO TENANT
-                                // =====================================
-
-                                .requestMatchers(
-                                        "/api/v1/admin/tenants/*/settings",
-                                        "/api/v1/admin/tenants/*/booking-policy",
-                                        "/api/v1/admin/tenants/*/domains",
-                                        "/api/v1/admin/tenants/*/domains/**"
-                                ).authenticated()
-
-                                // =====================================
-                                // ADMINISTRAÇÃO DA PLATAFORMA
-                                // =====================================
-
-                                .requestMatchers(
-                                        "/api/v1/admin/tenants",
-                                        "/api/v1/admin/tenants/*"
-                                ).authenticated()
-
-                                .requestMatchers(
-                                        HttpMethod.POST,
-                                        "/api/v1/admin/tenants/*/access/provision"
-                                ).authenticated()
-
-                                // =====================================
-                                // CATÁLOGO DE SERVIÇOS
-                                // =====================================
-
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/api/v1/service-categories",
-                                        "/api/v1/services",
-                                        "/api/v1/services/*"
-                                ).authenticated()
-
-                                .requestMatchers(
-                                        HttpMethod.POST,
-                                        "/api/v1/service-categories",
-                                        "/api/v1/services"
-                                ).authenticated()
-
-                                .requestMatchers(
-                                        HttpMethod.PUT,
-                                        "/api/v1/services/*"
-                                ).authenticated()
-
-                                .requestMatchers(
-                                        HttpMethod.PATCH,
-                                        "/api/v1/services/*/status",
-                                        "/api/v1/services/*/visibility"
-                                ).authenticated()
-
-                                // =====================================
-                                // PROFISSIONAIS
-                                // =====================================
-
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/api/v1/professionals",
-                                        "/api/v1/professionals/*",
-                                        "/api/v1/professionals/*/services"
-                                ).authenticated()
-
-                                .requestMatchers(
-                                        HttpMethod.POST,
-                                        "/api/v1/professionals",
-                                        "/api/v1/professionals/*/services"
-                                ).authenticated()
-
-                                .requestMatchers(
-                                        HttpMethod.PUT,
-                                        "/api/v1/professionals/*"
-                                ).authenticated()
-
-                                .requestMatchers(
-                                        HttpMethod.PATCH,
-                                        "/api/v1/professionals/*/status",
-                                        "/api/v1/professionals/*/visibility"
-                                ).authenticated()
-
-                                .requestMatchers(
-                                        HttpMethod.DELETE,
-                                        "/api/v1/professionals/*/services/*"
-                                ).authenticated()
-
-                                // =====================================
-                                // DISPONIBILIDADE
-                                // =====================================
-
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/api/v1/availability/slots",
-                                        "/api/v1/availability/weekly-hours",
-                                        "/api/v1/availability/blocks"
-                                ).authenticated()
-
-                                .requestMatchers(
-                                        HttpMethod.POST,
-                                        "/api/v1/availability/weekly-hours",
-                                        "/api/v1/availability/blocks"
-                                ).authenticated()
-
-                                // =====================================
-                                // AGENDAMENTOS ADMINISTRATIVOS
-                                // =====================================
-
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/api/v1/bookings",
-                                        "/api/v1/bookings/*"
-                                ).authenticated()
-
-                                .requestMatchers(
-                                        HttpMethod.POST,
-                                        "/api/v1/bookings"
-                                ).authenticated()
-
-                                .requestMatchers(
-                                        HttpMethod.PATCH,
-                                        "/api/v1/bookings/*/confirm",
-                                        "/api/v1/bookings/*/cancel",
-                                        "/api/v1/bookings/*/complete",
-                                        "/api/v1/bookings/*/no-show",
-                                        "/api/v1/bookings/*/reschedule"
-                                ).authenticated()
-
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/api/v1/bookings/*/history"
-                                ).authenticated()
-
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/api/v1/bookings/*/reschedules"
-                                ).authenticated()
-
-                                // =====================================
-                                // FINANCEIRO - RECEBÍVEIS
-                                // =====================================
-
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/api/v1/financial/receivables",
-                                        "/api/v1/financial/receivables/*",
-                                        "/api/v1/financial/receivables/*/payments",
-                                        "/api/v1/financial/receivables/*/refunds",
-                                        "/api/v1/financial/receivables/*/discounts"
-                                ).authenticated()
-
-                                .requestMatchers(
-                                        HttpMethod.POST,
-                                        "/api/v1/financial/receivables",
-                                        "/api/v1/financial/receivables/*/discounts",
-                                        "/api/v1/financial/receivables/*/payments",
-                                        "/api/v1/financial/payments/*/refunds"
-                                ).authenticated()
-
-                                // =====================================
-                                // FINANCEIRO - CATEGORIAS DE DESPESAS
-                                // =====================================
-
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/api/v1/financial/expense-categories",
-                                        "/api/v1/financial/expense-categories/*"
-                                ).authenticated()
-
-                                .requestMatchers(
-                                        HttpMethod.POST,
-                                        "/api/v1/financial/expense-categories"
-                                ).authenticated()
-
-                                .requestMatchers(
-                                        HttpMethod.PUT,
-                                        "/api/v1/financial/expense-categories/*"
-                                ).authenticated()
-
-                                .requestMatchers(
-                                        HttpMethod.PATCH,
-                                        "/api/v1/financial/expense-categories/*/activate",
-                                        "/api/v1/financial/expense-categories/*/deactivate"
-                                ).authenticated()
-
-                                // =====================================
-                                // FINANCEIRO - DESPESAS
-                                // =====================================
-
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/api/v1/financial/expenses",
-                                        "/api/v1/financial/expenses/*",
-                                        "/api/v1/financial/expenses/*/payments",
-                                        "/api/v1/financial/expenses/*/history"
-                                ).authenticated()
-
-                                .requestMatchers(
-                                        HttpMethod.POST,
-                                        "/api/v1/financial/expenses",
-                                        "/api/v1/financial/expenses/*/approve",
-                                        "/api/v1/financial/expenses/*/cancel",
-                                        "/api/v1/financial/expenses/*/payments"
-                                ).authenticated()
-
-                                // =====================================
-                                // FINANCEIRO - REVERSÕES DE DESPESAS
-                                // =====================================
-
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/api/v1/financial/expense-payments/*/reversals"
-                                ).authenticated()
-
-                                .requestMatchers(
-                                        HttpMethod.POST,
-                                        "/api/v1/financial/expense-payments/*/reversals"
-                                ).authenticated()
-
-                                // =====================================
-                                // FINANCEIRO - FLUXO DE CAIXA
-                                // =====================================
-
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/api/v1/financial/cash-flow",
-                                        "/api/v1/financial/cash-flow/movements"
-                                ).authenticated()
-
-                                // =====================================
-                                // PORTAL PÚBLICO
-                                // =====================================
-
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/api/v1/public/*",
-                                        "/api/v1/public/*/services",
-                                        "/api/v1/public/*/professionals",
-                                        "/api/v1/public/*/availability"
-                                ).permitAll()
-
-                                .requestMatchers(
-                                        HttpMethod.POST,
-                                        "/api/v1/public/*/customer-verifications",
-                                        "/api/v1/public/*/customer-verifications/*/verify",
-                                        "/api/v1/public/*/customer-verifications/*/resend",
-                                        "/api/v1/public/*/bookings"
-                                ).permitAll()
-
-                                .requestMatchers(
-                                        HttpMethod.POST,
-                                        "/api/v1/public/*/bookings/*/access-verifications",
-                                        "/api/v1/public/*/bookings/*/access-verifications/*/verify",
-                                        "/api/v1/public/*/bookings/*/access-verifications/*/resend"
-                                ).permitAll()
-
-                                // =====================================
-                                // NOTIFICAÇÕES - CONSULTAS
-                                // =====================================
-
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/api/v1/notifications",
-                                        "/api/v1/notifications/*",
-                                        "/api/v1/notifications/*/attempts",
-                                        "/api/v1/notifications/references/*/*",
-                                        "/api/v1/notifications/preferences",
-                                        "/api/v1/notifications/preferences/*",
-                                        "/api/v1/notifications/templates",
-                                        "/api/v1/notifications/templates/*"
-                                ).authenticated()
-
-                                // =====================================
-                                // NOTIFICAÇÕES - PREFERÊNCIAS
-                                // =====================================
-
-                                .requestMatchers(
-                                        HttpMethod.PUT,
-                                        "/api/v1/notifications/preferences"
-                                ).authenticated()
-
-                                // =====================================
-                                // NOTIFICAÇÕES - TEMPLATES
-                                // =====================================
-
-                                .requestMatchers(
-                                        HttpMethod.POST,
-                                        "/api/v1/notifications/templates"
-                                ).authenticated()
-
-                                .requestMatchers(
-                                        HttpMethod.PATCH,
-                                        "/api/v1/notifications/templates/*/activate",
-                                        "/api/v1/notifications/templates/*/deactivate"
-                                ).authenticated()
-
-                                // =====================================
-                                // DOCUMENTAÇÃO
-                                // =====================================
-
-                                .requestMatchers(
-                                        HttpMethod.GET,
-                                        "/swagger-ui.html",
-                                        "/swagger-ui/**",
-                                        "/v3/api-docs",
-                                        "/v3/api-docs/**",
-                                        "/v3/api-docs.yaml"
-                                ).permitAll()
-
-                                // =====================================
-                                // TRATAMENTO DE ERROS
-                                // =====================================
-
-                                .dispatcherTypeMatchers(
-                                        DispatcherType.ERROR
-                                ).permitAll()
-
-                                // =====================================
-                                // POLÍTICA PADRÃO
-                                // =====================================
-
-                                .anyRequest().denyAll()
+                        // =====================================
+                        // CONTROLE DE ACESSO
+                        // =====================================
+
+                        .requestMatchers(
+                                "/api/v1/access/**"
+                        ).authenticated()
+
+                        // =====================================
+                        // INFRAESTRUTURA
+                        // =====================================
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/actuator/health"
+                        ).permitAll()
+
+                        // =====================================
+                        // CLIENTES
+                        // =====================================
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/customers",
+                                "/api/v1/customers/*"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/customers"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.PUT,
+                                "/api/v1/customers/*"
+                        ).authenticated()
+
+                        // =====================================
+                        // CONFIGURAÇÕES DO TENANT
+                        // =====================================
+
+                        .requestMatchers(
+                                "/api/v1/admin/tenants/*/settings",
+                                "/api/v1/admin/tenants/*/booking-policy",
+                                "/api/v1/admin/tenants/*/domains",
+                                "/api/v1/admin/tenants/*/domains/**"
+                        ).authenticated()
+
+                        // =====================================
+                        // ADMINISTRAÇÃO DA PLATAFORMA
+                        // =====================================
+
+                        .requestMatchers(
+                                "/api/v1/admin/tenants",
+                                "/api/v1/admin/tenants/*"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/admin/tenants/*/access/provision"
+                        ).authenticated()
+
+                        // =====================================
+                        // CATÁLOGO DE SERVIÇOS
+                        // =====================================
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/service-categories",
+                                "/api/v1/services",
+                                "/api/v1/services/*"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/service-categories",
+                                "/api/v1/services"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.PUT,
+                                "/api/v1/services/*"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.PATCH,
+                                "/api/v1/services/*/status",
+                                "/api/v1/services/*/visibility"
+                        ).authenticated()
+
+                        // =====================================
+                        // PROFISSIONAIS
+                        // =====================================
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/professionals",
+                                "/api/v1/professionals/*",
+                                "/api/v1/professionals/*/services"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/professionals",
+                                "/api/v1/professionals/*/services"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.PUT,
+                                "/api/v1/professionals/*"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.PATCH,
+                                "/api/v1/professionals/*/status",
+                                "/api/v1/professionals/*/visibility"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.DELETE,
+                                "/api/v1/professionals/*/services/*"
+                        ).authenticated()
+
+                        // =====================================
+                        // DISPONIBILIDADE
+                        // =====================================
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/availability/slots",
+                                "/api/v1/availability/weekly-hours",
+                                "/api/v1/availability/blocks"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/availability/weekly-hours",
+                                "/api/v1/availability/blocks"
+                        ).authenticated()
+
+                        // =====================================
+                        // AGENDAMENTOS ADMINISTRATIVOS
+                        // =====================================
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/bookings",
+                                "/api/v1/bookings/*"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/bookings"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.PATCH,
+                                "/api/v1/bookings/*/confirm",
+                                "/api/v1/bookings/*/cancel",
+                                "/api/v1/bookings/*/complete",
+                                "/api/v1/bookings/*/no-show",
+                                "/api/v1/bookings/*/reschedule"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/bookings/*/history"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/bookings/*/reschedules"
+                        ).authenticated()
+
+                        // =====================================
+                        // FINANCEIRO - RECEBÍVEIS
+                        // =====================================
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/financial/receivables",
+                                "/api/v1/financial/receivables/*",
+                                "/api/v1/financial/receivables/*/payments",
+                                "/api/v1/financial/receivables/*/refunds",
+                                "/api/v1/financial/receivables/*/discounts"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/financial/receivables",
+                                "/api/v1/financial/receivables/*/discounts",
+                                "/api/v1/financial/receivables/*/payments",
+                                "/api/v1/financial/payments/*/refunds"
+                        ).authenticated()
+
+                        // =====================================
+                        // FINANCEIRO - CATEGORIAS DE DESPESAS
+                        // =====================================
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/financial/expense-categories",
+                                "/api/v1/financial/expense-categories/*"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/financial/expense-categories"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.PUT,
+                                "/api/v1/financial/expense-categories/*"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.PATCH,
+                                "/api/v1/financial/expense-categories/*/activate",
+                                "/api/v1/financial/expense-categories/*/deactivate"
+                        ).authenticated()
+
+                        // =====================================
+                        // FINANCEIRO - DESPESAS
+                        // =====================================
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/financial/expenses",
+                                "/api/v1/financial/expenses/*",
+                                "/api/v1/financial/expenses/*/payments",
+                                "/api/v1/financial/expenses/*/history"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/financial/expenses",
+                                "/api/v1/financial/expenses/*/approve",
+                                "/api/v1/financial/expenses/*/cancel",
+                                "/api/v1/financial/expenses/*/payments"
+                        ).authenticated()
+
+                        // =====================================
+                        // FINANCEIRO - REVERSÕES DE DESPESAS
+                        // =====================================
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/financial/expense-payments/*/reversals"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/financial/expense-payments/*/reversals"
+                        ).authenticated()
+
+                        // =====================================
+                        // FINANCEIRO - FLUXO DE CAIXA
+                        // =====================================
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/financial/cash-flow",
+                                "/api/v1/financial/cash-flow/movements"
+                        ).authenticated()
+
+                        // =====================================
+                        // PORTAL PÚBLICO
+                        // =====================================
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/public/*",
+                                "/api/v1/public/*/services",
+                                "/api/v1/public/*/professionals",
+                                "/api/v1/public/*/availability"
+                        ).permitAll()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/public/*/customer-verifications",
+                                "/api/v1/public/*/customer-verifications/*/verify",
+                                "/api/v1/public/*/customer-verifications/*/resend",
+                                "/api/v1/public/*/bookings"
+                        ).permitAll()
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/public/*/bookings/*/access-verifications",
+                                "/api/v1/public/*/bookings/*/access-verifications/*/verify",
+                                "/api/v1/public/*/bookings/*/access-verifications/*/resend"
+                        ).permitAll()
+
+                        // =====================================
+                        // NOTIFICAÇÕES - CONSULTAS
+                        // =====================================
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/notifications",
+                                "/api/v1/notifications/*",
+                                "/api/v1/notifications/*/attempts",
+                                "/api/v1/notifications/references/*/*",
+                                "/api/v1/notifications/preferences",
+                                "/api/v1/notifications/preferences/*",
+                                "/api/v1/notifications/templates",
+                                "/api/v1/notifications/templates/*"
+                        ).authenticated()
+
+                        // =====================================
+                        // NOTIFICAÇÕES - PREFERÊNCIAS
+                        // =====================================
+
+                        .requestMatchers(
+                                HttpMethod.PUT,
+                                "/api/v1/notifications/preferences"
+                        ).authenticated()
+
+                        // =====================================
+                        // NOTIFICAÇÕES - TEMPLATES
+                        // =====================================
+
+                        .requestMatchers(
+                                HttpMethod.POST,
+                                "/api/v1/notifications/templates"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.PATCH,
+                                "/api/v1/notifications/templates/*/activate",
+                                "/api/v1/notifications/templates/*/deactivate"
+                        ).authenticated()
+
+                        // ==================================================
+                        // DASHBOARD OPERACIONAL
+                        // ==================================================
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/dashboard/operational",
+                                "/api/v1/dashboard/bookings/trend",
+                                "/api/v1/dashboard/occupancy",
+                                "/api/v1/dashboard/financial",
+                                "/api/v1/dashboard/financial/receivables",
+                                "/api/v1/dashboard/financial/trend",
+                                "/api/v1/dashboard/financial/payment-methods",
+                                "/api/v1/dashboard/financial/services",
+                                "/api/v1/dashboard/financial/professionals",
+                                "/api/v1/dashboard/services/performance",
+                                "/api/v1/dashboard/professionals/performance",
+                                "/api/v1/dashboard/customers/summary",
+                                "/api/v1/dashboard/bookings/demand"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/reports/bookings",
+                                "/api/v1/reports/bookings/export",
+                                "/api/v1/reports/financial",
+                                "/api/v1/reports/financial/export"
+                        ).authenticated()
+
+                        // =====================================
+                        // DOCUMENTAÇÃO
+                        // =====================================
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/swagger-ui.html",
+                                "/swagger-ui/**",
+                                "/v3/api-docs",
+                                "/v3/api-docs/**",
+                                "/v3/api-docs.yaml"
+                        ).permitAll()
+
+                        // =====================================
+                        // TRATAMENTO DE ERROS
+                        // =====================================
+
+                        .dispatcherTypeMatchers(
+                                DispatcherType.ERROR
+                        ).permitAll()
+
+                        // =====================================
+                        // POLÍTICA PADRÃO
+                        // =====================================
+
+                        .anyRequest().denyAll()
                 )
 
                 .oauth2ResourceServer(oauth2 ->

@@ -162,7 +162,7 @@ class FinancialHttpIntegrationTest
         );
 
         return UUID.fromString(
-                json.get("id").asText()
+                json.get("id").asString()
         );
     }
 
