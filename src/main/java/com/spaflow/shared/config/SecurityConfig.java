@@ -7,35 +7,38 @@ import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
-import org.springframework.web.cors.CorsConfiguration;
-import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
-import java.util.List;
 
 @Configuration
 public class SecurityConfig {
 
     private final JwtRoleConverter jwtRoleConverter;
 
+    private final HttpSecurityPolicy httpSecurityPolicy;
+
     private final PlatformAuthorizationService
             platformAuthorizationService;
 
     public SecurityConfig(
             JwtRoleConverter jwtRoleConverter,
-            PlatformAuthorizationService platformAuthorizationService
+            PlatformAuthorizationService platformAuthorizationService,
+            Environment environment
     ) {
         this.jwtRoleConverter = jwtRoleConverter;
         this.platformAuthorizationService =
                 platformAuthorizationService;
+
+        this.httpSecurityPolicy =
+                new HttpSecurityPolicy(environment);
     }
 
     @Bean
@@ -49,10 +52,17 @@ public class SecurityConfig {
 
                 .cors(Customizer.withDefaults())
 
+                .headers(headers ->
+                        SecurityHeadersPolicy.configure(
+                                headers,
+                                httpSecurityPolicy.isProduction()
+                        )
+                )
+
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(
-                                CookieCsrfTokenRepository
-                                        .withHttpOnlyFalse()
+                                httpSecurityPolicy
+                                        .csrfTokenRepository()
                         )
                         .csrfTokenRequestHandler(
                                 new SpaFlowCsrfTokenRequestHandler()
@@ -148,6 +158,13 @@ public class SecurityConfig {
 
                 .cors(Customizer.withDefaults())
 
+                .headers(headers ->
+                        SecurityHeadersPolicy.configure(
+                                headers,
+                                httpSecurityPolicy.isProduction()
+                        )
+                )
+
                 .csrf(csrf -> csrf.disable())
 
                 .formLogin(form -> form.disable())
@@ -186,6 +203,13 @@ public class SecurityConfig {
 
         http
                 .cors(Customizer.withDefaults())
+
+                .headers(headers ->
+                        SecurityHeadersPolicy.configure(
+                                headers,
+                                httpSecurityPolicy.isProduction()
+                        )
+                )
 
                 // API autenticada por Bearer ‘Token’.
                 // Os endpoints de autenticação que utilizam
@@ -335,6 +359,8 @@ public class SecurityConfig {
                                 HttpMethod.GET,
                                 "/api/v1/availability/slots",
                                 "/api/v1/availability/weekly-hours",
+                                "/api/v1/availability/weekly-hours/*",
+                        "/api/v1/availability/blocks/*",
                                 "/api/v1/availability/blocks"
                         ).authenticated()
 
@@ -342,6 +368,18 @@ public class SecurityConfig {
                                 HttpMethod.POST,
                                 "/api/v1/availability/weekly-hours",
                                 "/api/v1/availability/blocks"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.PUT,
+                                "/api/v1/availability/weekly-hours/*",
+                        "/api/v1/availability/blocks/*"
+                        ).authenticated()
+
+                        .requestMatchers(
+                                HttpMethod.DELETE,
+                                "/api/v1/availability/weekly-hours/*",
+                        "/api/v1/availability/blocks/*"
                         ).authenticated()
 
                         // =====================================
@@ -605,52 +643,9 @@ public class SecurityConfig {
     }
 
     @Bean
-    CorsConfigurationSource corsConfigurationSource() {
+    UrlBasedCorsConfigurationSource corsConfigurationSource() {
 
-        CorsConfiguration configuration =
-                new CorsConfiguration();
-
-        configuration.setAllowedOrigins(
-                List.of("http://localhost:4200")
-        );
-
-        configuration.setAllowedMethods(
-                List.of(
-                        "GET",
-                        "POST",
-                        "PUT",
-                        "PATCH",
-                        "DELETE",
-                        "OPTIONS"
-                )
-        );
-
-        configuration.setAllowedHeaders(
-                List.of(
-                        "Authorization",
-                        "Content-Type",
-                        "Idempotency-Key",
-                        "X-CSRF-TOKEN",
-                        "X-XSRF-TOKEN"
-                )
-        );
-
-        configuration.addExposedHeader("Retry-After");
-
-        configuration.addExposedHeader(
-                "Idempotency-Replayed"
-        );
-
-        configuration.setAllowCredentials(true);
-
-        UrlBasedCorsConfigurationSource source =
-                new UrlBasedCorsConfigurationSource();
-
-        source.registerCorsConfiguration(
-                "/api/**",
-                configuration
-        );
-
-        return source;
+        return httpSecurityPolicy
+                .corsConfigurationSource();
     }
 }

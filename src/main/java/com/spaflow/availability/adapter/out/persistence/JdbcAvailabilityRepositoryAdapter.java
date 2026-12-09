@@ -284,6 +284,7 @@ public class JdbcAvailabilityRepositoryAdapter implements AvailabilityRepository
                             reason
                         FROM availability_blocks
                         WHERE tenant_id = ?
+                          AND cancelled_at IS NULL
                           AND (
                               professional_id IS NULL
                               OR professional_id = CAST(? AS UUID)

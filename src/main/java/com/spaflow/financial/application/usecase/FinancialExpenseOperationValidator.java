@@ -4,6 +4,7 @@ import com.spaflow.financial.domain.exception.FinancialDomainException;
 import com.spaflow.financial.domain.model.Money;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 
 public final class FinancialExpenseOperationValidator {
@@ -109,6 +110,15 @@ public final class FinancialExpenseOperationValidator {
         return normalized;
     }
 
+    public static Instant normalizeInstant(
+            Instant instant
+    ) {
+
+        return instant == null
+                ? null
+                : instant.truncatedTo(ChronoUnit.MICROS);
+    }
+
     public static Instant resolveOccurredAt(
             Instant requested,
             Instant now
@@ -121,11 +131,13 @@ public final class FinancialExpenseOperationValidator {
             );
         }
 
-        Instant occurredAt = requested == null
-                ? now
-                : requested;
+        Instant normalizedNow = normalizeInstant(now);
 
-        if (occurredAt.isAfter(now)) {
+        Instant occurredAt = requested == null
+                ? normalizedNow
+                : normalizeInstant(requested);
+
+        if (occurredAt.isAfter(normalizedNow)) {
 
             throw new FinancialDomainException(
                     "Operation date cannot be in the future"
@@ -147,7 +159,15 @@ public final class FinancialExpenseOperationValidator {
             );
         }
 
-        if (reversedAt.isBefore(paidAt)) {
+        Instant normalizedPaidAt =
+                normalizeInstant(paidAt);
+
+        Instant normalizedReversedAt =
+                normalizeInstant(reversedAt);
+
+        if (normalizedReversedAt.isBefore(
+                normalizedPaidAt
+        )) {
 
             throw new FinancialDomainException(
                     "Reversal cannot precede payment"

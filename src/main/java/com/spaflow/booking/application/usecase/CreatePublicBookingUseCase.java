@@ -1,5 +1,7 @@
 package com.spaflow.booking.application.usecase;
 
+import com.spaflow.shared.domain.exception.PublicCatalogUnavailableException;
+
 import com.spaflow.booking.application.model.BookingPolicyOverride;
 import com.spaflow.booking.application.port.out.PublicBookingIdempotencyPort;
 import com.spaflow.booking.domain.exception.BookingConflictException;
@@ -290,8 +292,8 @@ public class CreatePublicBookingUseCase {
 
         if (!serviceAvailable) {
 
-            throw new IllegalArgumentException(
-                    "Serviço indisponível para agendamento público."
+            throw new PublicCatalogUnavailableException(
+                    PublicCatalogUnavailableException.Reason.SERVICE_NOT_PUBLICLY_AVAILABLE
             );
         }
 
@@ -308,8 +310,8 @@ public class CreatePublicBookingUseCase {
 
         if (!professionalAvailable) {
 
-            throw new IllegalArgumentException(
-                    "Profissional indisponível para agendamento público."
+            throw new PublicCatalogUnavailableException(
+                    PublicCatalogUnavailableException.Reason.PROFESSIONAL_NOT_PUBLICLY_AVAILABLE
             );
         }
     }

@@ -21,26 +21,66 @@ public final class CsvCellEncoder {
                 .replace('\t', ' ')
                 .replace("\u0000", "");
 
-        String inspected = normalized.stripLeading();
+        if (startsWithFormula(normalized)) {
 
-        if (!inspected.isEmpty()) {
-
-            char first = inspected.charAt(0);
-
-            if (first == '='
-                    || first == '+'
-                    || first == '-'
-                    || first == '@'
-                    || first == '\uFF1D'
-                    || first == '\uFF0B'
-                    || first == '\uFF0D'
-                    || first == '\uFF20') {
-
-                normalized = "'" + normalized;
-            }
+            normalized = "'" + normalized;
         }
 
         return quote(normalized);
+    }
+
+    private static boolean startsWithFormula(
+            String value
+    ) {
+
+        int offset = 0;
+
+        while (offset < value.length()) {
+
+            int codePoint = value.codePointAt(offset);
+
+            if (isIgnorablePrefix(codePoint)) {
+
+                offset += Character.charCount(codePoint);
+
+                continue;
+            }
+
+            return isFormulaPrefix(codePoint);
+        }
+
+        return false;
+    }
+
+    private static boolean isIgnorablePrefix(
+            int codePoint
+    ) {
+
+        return Character.isWhitespace(codePoint)
+                || Character.isSpaceChar(codePoint)
+                || Character.isISOControl(codePoint)
+                || Character.getType(codePoint)
+                == Character.FORMAT;
+    }
+
+    private static boolean isFormulaPrefix(
+            int codePoint
+    ) {
+
+        return switch (codePoint) {
+
+            case '=',
+                 '+',
+                 '-',
+                 '@',
+                 '\uFF1D',
+                 '\uFF0B',
+                 '\uFF0D',
+                 '\uFF20',
+                 '\u2212' -> true;
+
+            default -> false;
+        };
     }
 
     public static String decimal(BigDecimal value) {

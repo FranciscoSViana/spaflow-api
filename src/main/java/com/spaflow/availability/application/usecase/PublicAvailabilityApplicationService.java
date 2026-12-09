@@ -1,5 +1,7 @@
 package com.spaflow.availability.application.usecase;
 
+import com.spaflow.shared.domain.exception.PublicCatalogUnavailableException;
+
 import com.spaflow.availability.domain.model.AvailableSlot;
 import com.spaflow.booking.application.port.out.BookingPolicyRepositoryPort;
 import com.spaflow.booking.application.port.out.BookingRepositoryPort;
@@ -74,8 +76,8 @@ public class PublicAvailabilityApplicationService {
                 );
 
         if (!published) {
-            throw new IllegalArgumentException(
-                    "Serviço ou profissional indisponível."
+            throw new PublicCatalogUnavailableException(
+                    PublicCatalogUnavailableException.Reason.SERVICE_OR_PROFESSIONAL_UNAVAILABLE
             );
         }
 
@@ -88,9 +90,9 @@ public class PublicAvailabilityApplicationService {
                         serviceId
                 )
                 .orElseThrow(() ->
-                        new IllegalArgumentException(
-                                "Serviço indisponível."
-                        )
+                        new PublicCatalogUnavailableException(
+                    PublicCatalogUnavailableException.Reason.SERVICE_UNAVAILABLE
+            )
                 );
 
         BookingPolicy policy = policyRepository

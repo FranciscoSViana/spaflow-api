@@ -1,5 +1,7 @@
 package com.spaflow.shared.adapter.in.web;
 
+import com.spaflow.shared.domain.exception.PublicCatalogUnavailableException;
+
 import com.spaflow.availability.domain.exception.TimeBlockBookingConflictException;
 import com.spaflow.booking.domain.exception.BookingConflictException;
 import com.spaflow.booking.domain.exception.BookingNotFoundException;
@@ -20,6 +22,7 @@ import com.spaflow.tenant.application.exception.TenantDomainAlreadyExistsExcepti
 import com.spaflow.tenant.application.exception.TenantNotFoundException;
 import com.spaflow.tenant.application.exception.TenantSettingsNotFoundException;
 import com.spaflow.tenant.domain.exception.TenantDomainException;
+import org.springframework.context.support.DefaultMessageSourceResolvable;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.*;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -71,7 +74,7 @@ public class GlobalExceptionHandler {
                 .getFieldErrors()
                 .stream()
                 .findFirst()
-                .map(error -> error.getDefaultMessage())
+                .map(DefaultMessageSourceResolvable::getDefaultMessage)
                 .orElse("Dados da requisição inválidos.");
 
         return problem(HttpStatus.BAD_REQUEST, message);
@@ -170,13 +173,23 @@ public class GlobalExceptionHandler {
         );
     }
 
+    @ExceptionHandler(PublicCatalogUnavailableException.class)
+    public ResponseEntity<ProblemDetail> handlePublicCatalogUnavailable(
+            PublicCatalogUnavailableException exception
+    ) {
+        return problem(
+                HttpStatus.BAD_REQUEST,
+                exception.reason().publicMessage()
+        );
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ProblemDetail> handleInvalidArgument(
             IllegalArgumentException exception
     ) {
         return problem(
                 HttpStatus.BAD_REQUEST,
-                exception.getMessage()
+                "Argumentos da requisição inválidos."
         );
     }
 
@@ -243,7 +256,19 @@ public class GlobalExceptionHandler {
             ResponseStatusException exception
     ) {
 
-        ProblemDetail body = exception.getBody();
+        ProblemDetail body;
+
+        if (exception.getStatusCode().is5xxServerError()) {
+
+            body = ProblemDetail.forStatusAndDetail(
+                    exception.getStatusCode(),
+                    "Não foi possível concluir a operação."
+            );
+
+        } else {
+
+            body = exception.getBody();
+        }
 
         return ResponseEntity
                 .status(exception.getStatusCode())
@@ -256,7 +281,6 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ProblemDetail> handleUnreadableMessage(
             HttpMessageNotReadableException exception
     ) {
-
         return problem(
                 HttpStatus.BAD_REQUEST,
                 "Corpo da requisição inválido."
@@ -267,7 +291,6 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ProblemDetail> handleTypeMismatch(
             MethodArgumentTypeMismatchException exception
     ) {
-
         return problem(
                 HttpStatus.BAD_REQUEST,
                 "Parâmetro da requisição inválido."
@@ -365,6 +388,7 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity
                 .status(HttpStatus.CONFLICT)
+                .cacheControl(CacheControl.noStore())
                 .body(problem);
     }
 

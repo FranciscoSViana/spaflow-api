@@ -114,17 +114,22 @@ public class FinancialExceptionHandler {
             RuntimeException exception
     ) {
 
-        String detail = exception.getMessage();
+        String detail;
 
-        if (status == HttpStatus.INTERNAL_SERVER_ERROR) {
+        if (status.is5xxServerError()) {
 
             LOGGER.error(
-                    "Inconsistência financeira detectada.",
-                    exception
+                    "Inconsistência financeira detected. code={}, exceptionType={}",
+                    code,
+                    exception.getClass().getSimpleName()
             );
 
             detail =
                     "Não foi possível processar a operação financeira.";
+
+        } else {
+
+            detail = exception.getMessage();
         }
 
         return problem(

@@ -1,0 +1,105 @@
+spring:
+  config:
+    activate:
+      on-profile: prod
+
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+
+  jpa:
+    open-in-view: false
+    show-sql: false
+
+    hibernate:
+      ddl-auto: validate
+
+    properties:
+      hibernate:
+        format_sql: false
+
+  flyway:
+    enabled: true
+    clean-disabled: true
+    validate-on-migrate: true
+    baseline-on-migrate: false
+    out-of-order: false
+
+server:
+  port: ${PORT:8080}
+  forward-headers-strategy: none
+
+  error:
+    include-message: never
+    include-binding-errors: never
+    include-stacktrace: never
+    include-exception: false
+
+  servlet:
+    session:
+      cookie:
+        secure: true
+        http-only: true
+        same-site: strict
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+    jmx:
+      exposure:
+        exclude: "*"
+
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+
+springdoc:
+  api-docs:
+    enabled: false
+
+  swagger-ui:
+    enabled: false
+
+spaflow:
+  booking:
+    expiration:
+      enabled: true
+
+  public-booking:
+    verification:
+      hmac-secret-base64: ${SPAFLOW_OTP_HMAC_SECRET_BASE64}
+      outbox-key-base64: ${SPAFLOW_OTP_OUTBOX_KEY_BASE64}
+
+  security:
+    audit:
+      outbox:
+        scheduler-enabled: true
+
+    jwt:
+      issuer: ${JWT_ISSUER}
+      audience: ${JWT_AUDIENCE:spaflow-api}
+      key-id: ${JWT_KEY_ID}
+      private-key-base64: ${JWT_PRIVATE_KEY_BASE64}
+      public-key-base64: ${JWT_PUBLIC_KEY_BASE64}
+
+    rate-limit:
+      hmac-secret-base64: ${SPAFLOW_RATE_LIMIT_HMAC_SECRET_BASE64}
+
+      cleanup:
+        enabled: true
+
+logging:
+  level:
+    root: INFO
+    com.spaflow: INFO
+    org.springframework.security: WARN
+    org.springframework.security.web.csrf: WARN
+    org.springframework.security.web.FilterChainProxy: WARN
+    org.hibernate.SQL: WARN
+    org.hibernate.orm.jdbc.bind: WARN
+    org.springframework.web: WARN

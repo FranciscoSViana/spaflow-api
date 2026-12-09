@@ -1,5 +1,14 @@
+buildscript {
+    configurations.classpath {
+        resolutionStrategy {
+            force 'org.apache.commons:commons-lang3:3.18.0'
+        }
+    }
+}
+
 plugins {
     id 'java'
+    id 'jacoco'
     id 'org.springframework.boot' version '4.1.2'
     id 'io.spring.dependency-management' version '1.1.7'
 }
@@ -39,13 +48,13 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 
-    // Documentação OpenAPI 3 + Swagger UI
+    // OpenAPI e Swagger
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.0'
 
     // OAuth2 Resource Server e JWT
     implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-resource-server'
 
-    // Criptografia - atualização de segurança
+    // Criptografia
     implementation 'org.bouncycastle:bcprov-jdk18on:1.87'
 
     // PostgreSQL e Flyway
@@ -54,8 +63,6 @@ dependencies {
 
     // Comunicação por e-mail
     implementation 'org.springframework.boot:spring-boot-starter-mail'
-
-    // Implementação SMTP - Eclipse Angus
     implementation 'org.eclipse.angus:angus-mail'
 
     // Testes Spring Boot
@@ -72,31 +79,90 @@ dependencies {
     testImplementation 'org.testcontainers:postgresql'
     testImplementation 'org.postgresql:postgresql'
 
+    // Correções de segurança das dependências transitivas
+    constraints {
+
+        testImplementation('org.apache.commons:commons-compress:1.27.1') {
+            because 'GHSA-4265-ccf5-phj5 e GHSA-4g9r-vxhx-9pgx'
+        }
+
+        testImplementation('org.apache.commons:commons-lang3:3.18.0') {
+            because 'CVE-2025-48924'
+        }
+    }
+
     // JUnit Platform
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
-// Todos os testes em src/test/java
+// Cobertura de testes
+jacoco {
+    toolVersion = '0.8.13'
+}
+
+// Geração de secrets exclusivos para testes.
+def generateTestSecret = {
+
+    byte[] secret = new byte[32]
+
+    try {
+
+        new java.security.SecureRandom()
+                .nextBytes(secret)
+
+        return java.util.Base64.getEncoder()
+                .encodeToString(secret)
+
+    } finally {
+
+        java.util.Arrays.fill(secret, (byte) 0)
+    }
+}
+
 tasks.named('test') {
+
     useJUnitPlatform()
 
     systemProperty 'spring.profiles.active', 'test'
+
+    finalizedBy tasks.named('jacocoTestReport')
 }
 
 tasks.withType(Test).configureEach {
 
     doFirst {
 
-        byte[] rateLimitSecret = new byte[32]
+        // OTP HMAC
+        environment(
+                'SPAFLOW_OTP_HMAC_SECRET_BASE64',
+                generateTestSecret()
+        )
 
-        new java.security.SecureRandom()
-                .nextBytes(rateLimitSecret)
+        // Criptografia AES do outbox de OTP
+        environment(
+                'SPAFLOW_OTP_OUTBOX_KEY_BASE64',
+                generateTestSecret()
+        )
 
+        // Rate Limit HMAC
         systemProperty(
                 'spaflow.security.rate-limit.hmac-secret-base64',
-                java.util.Base64.getEncoder()
-                        .encodeToString(rateLimitSecret)
+                generateTestSecret()
         )
+    }
+}
+
+tasks.named('jacocoTestReport') {
+
+    dependsOn tasks.named('test')
+
+    reports {
+
+        xml.required = true
+
+        html.required = true
+
+        csv.required = true
     }
 }
 

@@ -16,25 +16,31 @@ import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
 
-import java.security.KeyFactory;
-import java.security.interfaces.RSAPrivateKey;
-import java.security.interfaces.RSAPublicKey;
-import java.security.spec.PKCS8EncodedKeySpec;
-import java.security.spec.X509EncodedKeySpec;
-import java.util.Base64;
-
-@Configuration
+@Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(JwtProperties.class)
 public class JwtKeyConfiguration {
 
     @Bean
-    JwtEncoder jwtEncoder(JwtProperties properties) {
+    JwtRsaKeyValidator.ValidatedKeys jwtValidatedKeys(
+            JwtProperties properties
+    ) {
+
+        return JwtRsaKeyValidator.validate(
+                properties.privateKeyBase64(),
+                properties.publicKeyBase64()
+        );
+    }
+
+    @Bean
+    JwtEncoder jwtEncoder(
+            JwtProperties properties,
+            JwtRsaKeyValidator.ValidatedKeys keys
+    ) {
+
         RSAKey rsaKey = new RSAKey.Builder(
-                parsePublicKey(properties.publicKeyBase64())
+                keys.publicKey()
         )
-                .privateKey(
-                        parsePrivateKey(properties.privateKeyBase64())
-                )
+                .privateKey(keys.privateKey())
                 .keyID(properties.keyId())
                 .algorithm(JWSAlgorithm.RS256)
                 .build();
@@ -46,40 +52,47 @@ public class JwtKeyConfiguration {
         );
     }
 
-
     @Bean
-    JwtDecoder jwtDecoder(JwtProperties properties) {
+    JwtDecoder jwtDecoder(
+            JwtProperties properties,
+            JwtRsaKeyValidator.ValidatedKeys keys
+    ) {
 
-        NimbusJwtDecoder decoder = NimbusJwtDecoder
-                .withPublicKey(
-                        parsePublicKey(properties.publicKeyBase64())
-                )
-                .signatureAlgorithm(SignatureAlgorithm.RS256)
-                .build();
+        NimbusJwtDecoder decoder =
+                NimbusJwtDecoder
+                        .withPublicKey(keys.publicKey())
+                        .signatureAlgorithm(
+                                SignatureAlgorithm.RS256
+                        )
+                        .build();
 
         OAuth2TokenValidator<Jwt> issuerValidator =
                 JwtValidators.createDefaultWithIssuer(
                         properties.issuer()
                 );
 
-        OAuth2TokenValidator<Jwt> audienceValidator = jwt -> {
+        OAuth2TokenValidator<Jwt> audienceValidator =
+                jwt -> {
 
-            var audience = jwt.getAudience();
+                    var audience = jwt.getAudience();
 
-            if (audience != null
-                    && audience.contains(properties.audience())) {
+                    if (audience != null
+                            && audience.contains(
+                            properties.audience()
+                    )) {
 
-                return OAuth2TokenValidatorResult.success();
-            }
+                        return OAuth2TokenValidatorResult
+                                .success();
+                    }
 
-            return OAuth2TokenValidatorResult.failure(
-                    new OAuth2Error(
-                            "invalid_token",
-                            "Audience inválida.",
-                            null
-                    )
-            );
-        };
+                    return OAuth2TokenValidatorResult.failure(
+                            new OAuth2Error(
+                                    "invalid_token",
+                                    "Audience inválida.",
+                                    null
+                            )
+                    );
+                };
 
         OAuth2TokenValidator<Jwt> claimsValidator =
                 new SpaFlowJwtClaimsValidator();
@@ -93,38 +106,5 @@ public class JwtKeyConfiguration {
         );
 
         return decoder;
-    }
-
-
-    private RSAPublicKey parsePublicKey(String encoded) {
-        try {
-            byte[] bytes = Base64.getDecoder().decode(encoded);
-
-            return (RSAPublicKey) KeyFactory.getInstance("RSA")
-                    .generatePublic(
-                            new X509EncodedKeySpec(bytes)
-                    );
-        } catch (Exception exception) {
-            throw new IllegalStateException(
-                    "Chave pública JWT inválida.",
-                    exception
-            );
-        }
-    }
-
-    private RSAPrivateKey parsePrivateKey(String encoded) {
-        try {
-            byte[] bytes = Base64.getDecoder().decode(encoded);
-
-            return (RSAPrivateKey) KeyFactory.getInstance("RSA")
-                    .generatePrivate(
-                            new PKCS8EncodedKeySpec(bytes)
-                    );
-        } catch (Exception exception) {
-            throw new IllegalStateException(
-                    "Chave privada JWT inválida.",
-                    exception
-            );
-        }
     }
 }

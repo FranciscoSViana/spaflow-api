@@ -53,6 +53,7 @@ public class JdbcOccupancyDashboardQueryAdapter
                 b.ends_at
             FROM availability_blocks b
             WHERE b.tenant_id = :tenantId
+              AND b.cancelled_at IS NULL
               AND b.starts_at < :toExclusive
               AND b.ends_at > :fromInclusive
               AND (

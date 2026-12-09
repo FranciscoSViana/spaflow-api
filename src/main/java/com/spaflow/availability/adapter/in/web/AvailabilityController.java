@@ -38,6 +38,13 @@ public class AvailabilityController {
     ) {
     }
 
+    public record UpdateHoursRequest(
+            @NotNull DayOfWeek dayOfWeek,
+            @NotNull LocalTime start,
+            @NotNull LocalTime end
+    ) {
+    }
+
     public record BlockRequest(
             UUID professionalId,
             @NotNull Instant start,
@@ -76,14 +83,81 @@ public class AvailabilityController {
     public List<WeeklyHours> hours(
             @AuthenticationPrincipal Jwt jwt,
             @RequestParam(required = false) UUID professionalId,
-            @RequestParam DayOfWeek dayOfWeek
+            @RequestParam(required = false) DayOfWeek dayOfWeek
     ) {
 
+        UUID tenantId = tenantId(jwt);
+
+        if (dayOfWeek == null) {
+            return service.hours(
+                    tenantId,
+                    professionalId
+            );
+        }
+
         return service.hours(
-                tenantId(jwt),
+                tenantId,
                 professionalId,
                 dayOfWeek
         );
+    }
+
+    @GetMapping("/weekly-hours/{hoursId}")
+    @PreAuthorize(
+            "@tenantPermissionGuard.can(" +
+                    "authentication, 'tenant.availability.read')"
+    )
+    public ResponseEntity<WeeklyHours> findHours(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID hoursId
+    ) {
+
+        WeeklyHours hours = service.findHours(
+                tenantId(jwt),
+                hoursId
+        );
+
+        return ResponseEntity.ok(hours);
+    }
+
+    @PutMapping("/weekly-hours/{hoursId}")
+    @PreAuthorize(
+            "@tenantPermissionGuard.can(" +
+                    "authentication, 'tenant.availability.manage')"
+    )
+    public ResponseEntity<WeeklyHours> updateHours(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID hoursId,
+            @Valid @RequestBody UpdateHoursRequest request
+    ) {
+
+        WeeklyHours updated = service.updateHours(
+                tenantId(jwt),
+                hoursId,
+                request.dayOfWeek(),
+                request.start(),
+                request.end()
+        );
+
+        return ResponseEntity.ok(updated);
+    }
+
+    @DeleteMapping("/weekly-hours/{hoursId}")
+    @PreAuthorize(
+            "@tenantPermissionGuard.can(" +
+                    "authentication, 'tenant.availability.manage')"
+    )
+    public ResponseEntity<Void> deleteHours(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable UUID hoursId
+    ) {
+
+        service.deleteHours(
+                tenantId(jwt),
+                hoursId
+        );
+
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/blocks")

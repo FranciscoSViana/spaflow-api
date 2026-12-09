@@ -5,7 +5,7 @@ spring:
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/spaflow_db}
     username: ${DB_USERNAME:spaflow_app}
-    password: ${DB_PASSWORD:spa@01}
+    password: ${DB_PASSWORD}
 
     hikari:
       pool-name: SpaFlowHikariPool
@@ -49,13 +49,13 @@ spaflow:
     management:
       access-token-ttl: ${SPAFLOW_BOOKING_ACCESS_TOKEN_TTL:PT30M}
     verification:
-      hmac-secret-base64: ${SPAFLOW_OTP_HMAC_SECRET_BASE64:jrQtNaDD+3ujR8XIdWVYvOpK5jBCdUalgi8KDJJ5WC4=}
+      hmac-secret-base64: ${SPAFLOW_OTP_HMAC_SECRET_BASE64}
       otp-ttl: PT5M
       token-ttl: PT10M
       resend-cooldown: PT60S
       max-attempts: 5
       max-resends: 3
-      outbox-key-base64: ${SPAFLOW_OTP_OUTBOX_KEY_BASE64:ZMYSbtiwok89K5aJ1VjL2KsKbb6PvxGRzVBbV4d6zMw=}
+      outbox-key-base64: ${SPAFLOW_OTP_OUTBOX_KEY_BASE64}
       outbox-key-version: v1
       outbox:
         enabled: ${OTP_OUTBOX_ENABLED:false}

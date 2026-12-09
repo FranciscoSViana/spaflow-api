@@ -1,0 +1,69 @@
+plugins {
+    id 'base'
+    id 'org.cyclonedx.bom' version '3.6.1'
+    id 'org.owasp.dependencycheck' version '13.0.0'
+}
+
+group = 'com.spaflow.security'
+version = '1.0.0'
+
+repositories {
+    mavenCentral()
+}
+
+def auditInputDirectory = providers.gradleProperty(
+        'auditInputDirectory'
+)
+
+def auditOutputDirectory = providers.gradleProperty(
+        'auditOutputDirectory'
+)
+
+def nvdApiKey = providers.environmentVariable(
+        'NVD_API_KEY'
+)
+
+def auditDataDirectory = new File(
+        System.getProperty('user.home'),
+        '.spaflow/security/dependency-check'
+)
+
+dependencyCheck {
+
+    formats = ['HTML', 'JSON', 'XML']
+
+    autoUpdate = true
+
+    failOnError = true
+
+    // Modo de levantamento inicial.
+    // O Security Gate definitivo sera configurado
+    // depois da classificacao das vulnerabilidades.
+    failBuildOnCVSS = 11.0
+
+    // Inclui os artefatos exportados pelo projeto principal.
+    scanConfigurations = []
+
+    scanSet = [
+            file(auditInputDirectory.getOrElse(
+                    'build/audit-input'
+            ))
+    ]
+
+    outputDirectory = auditOutputDirectory.getOrElse(
+            'build/reports/dependency-check'
+    )
+
+    data {
+        directory = auditDataDirectory.absolutePath
+    }
+
+    nvd {
+        if (nvdApiKey.isPresent()) {
+            apiKey = nvdApiKey.get()
+        }
+
+        validForHours = 4
+        maxRetryCount = 10
+    }
+}
