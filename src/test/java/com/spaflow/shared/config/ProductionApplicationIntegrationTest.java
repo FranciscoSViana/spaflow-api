@@ -209,17 +209,6 @@ class ProductionApplicationIntegrationTest {
         );
     }
 
-    @Test
-    void shouldConfigureExactlyThreeSecurityChains() {
-
-        assertEquals(
-                3,
-                springSecurityFilterChain
-                        .getFilterChains()
-                        .size()
-        );
-    }
-
     // ==========================================
     // 2. POSTGRESQL E FLYWAY
     // ==========================================
@@ -952,6 +941,17 @@ class ProductionApplicationIntegrationTest {
                                 .secure(true)
                 )
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void shouldConfigureExactlyFourSecurityChains() {
+
+        assertEquals(
+                4,
+                springSecurityFilterChain
+                        .getFilterChains()
+                        .size()
+        );
     }
 
     // ==========================================

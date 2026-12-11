@@ -1,6 +1,7 @@
 package com.spaflow.access.adapter.in.web;
 
 import com.spaflow.access.application.AccessManagementService;
+import com.spaflow.shared.support.TestAuthentication;
 import com.spaflow.shared.support.TestJwtKeys;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,10 +24,14 @@ import java.util.UUID;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.security.test.web.servlet.request
+        .SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request
+        .SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request
+        .MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result
+        .MockMvcResultMatchers.status;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -41,10 +46,24 @@ class AccessManagementControllerSecurityTest {
             new PostgreSQLContainer<>("postgres:17");
 
     @DynamicPropertySource
-    static void databaseProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", postgres::getJdbcUrl);
-        registry.add("spring.datasource.username", postgres::getUsername);
-        registry.add("spring.datasource.password", postgres::getPassword);
+    static void databaseProperties(
+            DynamicPropertyRegistry registry
+    ) {
+
+        registry.add(
+                "spring.datasource.url",
+                postgres::getJdbcUrl
+        );
+
+        registry.add(
+                "spring.datasource.username",
+                postgres::getUsername
+        );
+
+        registry.add(
+                "spring.datasource.password",
+                postgres::getPassword
+        );
 
         TestJwtKeys.register(registry);
     }
@@ -59,22 +78,39 @@ class AccessManagementControllerSecurityTest {
     private AccessManagementService accessManagement;
 
     private final UUID tenantId = UUID.randomUUID();
+
     private final UUID userId = UUID.randomUUID();
+
+    private final UUID administratorId = UUID.randomUUID();
+
     private final UUID roleId = UUID.randomUUID();
 
     private String assignUrl() {
+
         return "/api/v1/access/tenants/" + tenantId
                 + "/users/" + userId + "/roles";
     }
 
     private String assignBody() {
+
         return """
                 {"roleId":"%s"}
                 """.formatted(roleId);
     }
 
+    private org.springframework.test.web.servlet.request
+            .RequestPostProcessor administrator() {
+
+        return TestAuthentication.tenant(
+                administratorId,
+                tenantId,
+                "TENANT_OWNER"
+        );
+    }
+
     @Test
     void shouldRejectRequestWithoutJwt() throws Exception {
+
         mockMvc.perform(post(assignUrl())
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -85,12 +121,11 @@ class AccessManagementControllerSecurityTest {
     }
 
     @Test
-    void shouldAcceptBearerRequestWithoutCsrf() throws Exception {
+    void shouldAcceptBearerRequestWithoutCsrf()
+            throws Exception {
 
         mockMvc.perform(post(assignUrl())
-                        .with(jwt().jwt(jwt -> jwt
-                                .subject(userId.toString())
-                                .claim("tenant_id", tenantId.toString())))
+                        .with(administrator())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(assignBody()))
                 .andExpect(status().isNoContent());
@@ -109,9 +144,7 @@ class AccessManagementControllerSecurityTest {
 
         mockMvc.perform(post(assignUrl())
                         .with(csrf())
-                        .with(jwt().jwt(jwt -> jwt
-                                .subject(userId.toString())
-                                .claim("tenant_id", tenantId.toString())))
+                        .with(administrator())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(assignBody()))
                 .andExpect(status().isNoContent());
@@ -125,7 +158,7 @@ class AccessManagementControllerSecurityTest {
     }
 
     @Test
-    void shouldRejectRequestWhenServiceDeniesAccess()
+    void shouldReturnForbiddenWhenServiceDeniesAccess()
             throws Exception {
 
         doThrow(new AccessDeniedException("Acesso negado"))
@@ -139,19 +172,26 @@ class AccessManagementControllerSecurityTest {
 
         mockMvc.perform(post(assignUrl())
                         .with(csrf())
-                        .with(jwt().jwt(jwt -> jwt
-                                .subject(userId.toString())
-                                .claim("tenant_id", tenantId.toString())))
+                        .with(administrator())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(assignBody()))
                 .andExpect(status().isForbidden());
+
+        verify(accessManagement).assignTenantRole(
+                any(),
+                eq(tenantId),
+                eq(userId),
+                eq(roleId)
+        );
     }
 
     @Test
-    void shouldRejectInvalidRequestBody() throws Exception {
+    void shouldRejectInvalidRequestBody()
+            throws Exception {
+
         mockMvc.perform(post(assignUrl())
                         .with(csrf())
-                        .with(jwt())
+                        .with(administrator())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isBadRequest());
@@ -165,9 +205,7 @@ class AccessManagementControllerSecurityTest {
 
         mockMvc.perform(post(assignUrl())
                         .with(csrf().useInvalidToken())
-                        .with(jwt().jwt(jwt -> jwt
-                                .subject(userId.toString())
-                                .claim("tenant_id", tenantId.toString())))
+                        .with(administrator())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(assignBody()))
                 .andExpect(status().isNoContent());
@@ -188,6 +226,74 @@ class AccessManagementControllerSecurityTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(assignBody()))
                 .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(accessManagement);
+    }
+
+    @Test
+    void shouldRejectCustomerAuthentication()
+            throws Exception {
+
+        mockMvc.perform(post(assignUrl())
+                        .with(TestAuthentication.customer(userId))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(assignBody()))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(accessManagement);
+    }
+
+    @Test
+    void shouldRejectJwtWithoutRole()
+            throws Exception {
+
+        mockMvc.perform(post(assignUrl())
+                        .with(jwt().jwt(token -> token
+                                .subject(administratorId.toString())
+                                .claim("context", "TENANT")
+                                .claim(
+                                        "tenant_id",
+                                        tenantId.toString()
+                                )))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(assignBody()))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(accessManagement);
+    }
+
+    @Test
+    void shouldRejectTenantJwtWithoutTenant()
+            throws Exception {
+
+        mockMvc.perform(post(assignUrl())
+                        .with(jwt().jwt(token -> token
+                                .subject(administratorId.toString())
+                                .claim("context", "TENANT")
+                                .claim("role", "TENANT_OWNER")))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(assignBody()))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(accessManagement);
+    }
+
+    @Test
+    void shouldRejectIncompatibleAuthenticationContext()
+            throws Exception {
+
+        mockMvc.perform(post(assignUrl())
+                        .with(jwt().jwt(token -> token
+                                .subject(administratorId.toString())
+                                .claim("context", "CUSTOMER")
+                                .claim("role", "TENANT_OWNER")
+                                .claim(
+                                        "tenant_id",
+                                        tenantId.toString()
+                                )))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(assignBody()))
+                .andExpect(status().isForbidden());
 
         verifyNoInteractions(accessManagement);
     }

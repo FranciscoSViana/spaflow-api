@@ -201,11 +201,11 @@ class PermissionAuthorizationIntegrationTest {
 
         jdbc.update(
                 """
-                UPDATE tenant_memberships
-                SET status = 'SUSPENDED'
-                WHERE tenant_id = ?
-                  AND user_id = ?
-                """,
+                        UPDATE tenant_memberships
+                        SET status = 'SUSPENDED'
+                        WHERE tenant_id = ?
+                          AND user_id = ?
+                        """,
                 tenantA,
                 managerId
         );
@@ -354,16 +354,19 @@ class PermissionAuthorizationIntegrationTest {
             UUID userId,
             UUID tenantId
     ) {
+
         Instant now = Instant.now();
 
         Jwt jwt = new Jwt(
                 "integration-test-token",
                 now,
                 now.plusSeconds(3600),
-                java.util.Map.of("alg", "none"),
+                java.util.Map.of("alg", "RS256"),
                 java.util.Map.of(
                         "sub", userId.toString(),
-                        "tenant_id", tenantId.toString()
+                        "tenant_id", tenantId.toString(),
+                        "context", "TENANT",
+                        "role", "TENANT_STAFF"
                 )
         );
 

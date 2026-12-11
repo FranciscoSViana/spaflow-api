@@ -9,6 +9,7 @@ import com.spaflow.booking.domain.model.BookingStatus;
 import com.spaflow.booking.support.PostgresConcurrencyTestSupport;
 import com.spaflow.shared.support.MutableClock;
 import com.spaflow.shared.support.MutableClockTestConfiguration;
+import com.spaflow.shared.support.TestAuthentication;
 import com.spaflow.shared.support.TestJwtKeys;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +28,7 @@ import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -50,7 +52,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.*;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -2543,9 +2544,14 @@ class BookingPolicyOverrideHttpIntegrationTest {
         return objectMapper.writeValueAsString(data);
     }
 
-    private org.springframework.test.web.servlet.request.RequestPostProcessor identity(Fixture f) {
-        return jwt().jwt(token -> token.subject(f.user().toString())
-                .claim("tenant_id", f.tenant().toString()));
+    private RequestPostProcessor identity(
+            Fixture f
+    ) {
+        return TestAuthentication.tenant(
+                f.user(),
+                f.tenant(),
+                "TENANT_STAFF"
+        );
     }
 
     private void assertCounts(Fixture f, int bookings, int history, int idempotency) {

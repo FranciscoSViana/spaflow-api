@@ -31,7 +31,9 @@ public class TenantAuthorizationService {
 
     @Transactional(readOnly = true)
     public boolean canAccess(Authentication authentication) {
-        return currentMembership(authentication).isPresent();
+
+        return currentMembership(authentication)
+                .isPresent();
     }
 
     @Transactional(readOnly = true)
@@ -39,8 +41,11 @@ public class TenantAuthorizationService {
             Authentication authentication,
             UUID requestedTenantId
     ) {
+
         return currentMembership(authentication)
-                .filter(m -> m.tenantId().equals(requestedTenantId))
+                .filter(m ->
+                        m.tenantId().equals(requestedTenantId)
+                )
                 .isPresent();
     }
 
@@ -49,21 +54,33 @@ public class TenantAuthorizationService {
             Authentication authentication,
             UUID requestedTenantId
     ) {
+
         return currentMembership(authentication)
-                .filter(m -> m.tenantId().equals(requestedTenantId))
-                .filter(m -> m.role().canManageSettings())
+                .filter(m ->
+                        m.tenantId().equals(requestedTenantId)
+                )
+                .filter(m ->
+                        m.role().canManageSettings()
+                )
                 .isPresent();
     }
 
     private Optional<TenantMembership> currentMembership(
             Authentication authentication
     ) {
-        if (!(authentication instanceof JwtAuthenticationToken token)
-                || !authentication.isAuthenticated()) {
+
+        if (!AuthenticationContextResolver
+                .isTenant(authentication)) {
+
+            return Optional.empty();
+        }
+
+        if (!(authentication instanceof JwtAuthenticationToken token)) {
             return Optional.empty();
         }
 
         try {
+
             UUID userId = UUID.fromString(
                     token.getToken().getSubject()
             );
@@ -94,10 +111,15 @@ public class TenantAuthorizationService {
             }
 
             return memberships
-                    .findByTenantIdAndUserId(tenantId, userId)
+                    .findByTenantIdAndUserId(
+                            tenantId,
+                            userId
+                    )
                     .filter(m -> m.canAccess(tenantId));
 
-        } catch (IllegalArgumentException exception) {
+        } catch (IllegalArgumentException
+                 | NullPointerException exception) {
+
             return Optional.empty();
         }
     }

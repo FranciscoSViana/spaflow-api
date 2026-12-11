@@ -24,42 +24,41 @@ public class PlatformAuthorizationService {
     }
 
     @Transactional(readOnly = true)
-    public boolean isAdministrator(Authentication authentication) {
+    public boolean isAdministrator(
+            Authentication authentication
+    ) {
 
-        if (!(authentication instanceof JwtAuthenticationToken token)
-                || !authentication.isAuthenticated()) {
+        if (!AuthenticationContextResolver
+                .isPlatform(authentication)) {
             return false;
         }
+
+        if (!(authentication instanceof JwtAuthenticationToken token)) {
+            return false;
+        }
+
+        UUID userId;
 
         try {
-            UUID userId = UUID.fromString(
+            userId = UUID.fromString(
                     token.getToken().getSubject()
             );
-
-            boolean active = users.findById(userId)
-                    .map(user -> user.canAuthenticate())
-                    .orElse(false);
-
-            if (!active) {
-                return false;
-            }
-
-            Boolean administrator = jdbcTemplate.queryForObject(
-                    """
-                            SELECT EXISTS (
-                                SELECT 1
-                                FROM platform_administrators
-                                WHERE user_id = ?
-                            )
-                            """,
-                    Boolean.class,
-                    userId
-            );
-
-            return Boolean.TRUE.equals(administrator);
-
-        } catch (IllegalArgumentException exception) {
+        } catch (IllegalArgumentException
+                 | NullPointerException exception) {
             return false;
         }
+
+        boolean active = users.findById(userId)
+                .map(user ->
+                        user.canAuthenticate()
+                                && user.emailVerifiedAt() != null
+                )
+                .orElse(false);
+
+        return active
+                && PlatformOwnerAuthorization.isOwner(
+                authentication,
+                jdbcTemplate
+        );
     }
 }

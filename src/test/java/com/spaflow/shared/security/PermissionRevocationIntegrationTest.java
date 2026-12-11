@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.test.annotation.DirtiesContext;
@@ -131,7 +132,7 @@ class PermissionRevocationIntegrationTest {
         prepareTenantStaff();
 
         var authentication =
-                authentication(userId, tenantA);
+                authentication(userId, tenantA, "TENANT_STAFF");
 
         assertAllowed(
                 authentication,
@@ -156,7 +157,7 @@ class PermissionRevocationIntegrationTest {
         prepareTenantStaff();
 
         var authentication =
-                authentication(userId, tenantA);
+                authentication(userId, tenantA, "TENANT_STAFF");
 
         assertAllowed(
                 authentication,
@@ -181,7 +182,7 @@ class PermissionRevocationIntegrationTest {
         prepareTenantStaff();
 
         var authentication =
-                authentication(userId, tenantA);
+                authentication(userId, tenantA, "TENANT_STAFF");
 
         assertAllowed(
                 authentication,
@@ -209,7 +210,7 @@ class PermissionRevocationIntegrationTest {
         prepareTenantStaff();
 
         var authentication =
-                authentication(userId, tenantA);
+                authentication(userId, tenantA, "TENANT_STAFF");
 
         assertAllowed(
                 authentication,
@@ -246,7 +247,7 @@ class PermissionRevocationIntegrationTest {
         prepareTenantStaff();
 
         var authentication =
-                authentication(userId, tenantA);
+                authentication(userId, tenantA, "TENANT_STAFF");
 
         assertAllowed(
                 authentication,
@@ -293,7 +294,7 @@ class PermissionRevocationIntegrationTest {
         );
 
         var authentication =
-                authentication(userId, tenantA);
+                authentication(userId, tenantA, "TENANT_STAFF");
 
         assertAllowed(
                 authentication,
@@ -341,7 +342,7 @@ class PermissionRevocationIntegrationTest {
         preparePlatformOwner();
 
         var authentication =
-                authentication(userId, null);
+                authentication(userId, null, "PLATFORM_OWNER");
 
         assertAllowed(
                 authentication,
@@ -368,7 +369,7 @@ class PermissionRevocationIntegrationTest {
         preparePlatformOwner();
 
         var authentication =
-                authentication(userId, null);
+                authentication(userId, null, "PLATFORM_OWNER");
 
         assertAllowed(
                 authentication,
@@ -405,7 +406,7 @@ class PermissionRevocationIntegrationTest {
         preparePlatformOwner();
 
         var authentication =
-                authentication(userId, null);
+                authentication(userId, null, "PLATFORM_OWNER");
 
         assertAllowed(
                 authentication,
@@ -430,7 +431,7 @@ class PermissionRevocationIntegrationTest {
         preparePlatformOwner();
 
         var authentication =
-                authentication(userId, null);
+                authentication(userId, null, "PLATFORM_OWNER");
 
         assertAllowed(
                 authentication,
@@ -464,7 +465,7 @@ class PermissionRevocationIntegrationTest {
         preparePlatformOwner();
 
         var authentication =
-                authentication(userId, null);
+                authentication(userId, null, "PLATFORM_OWNER");
 
         assertAllowed(
                 authentication,
@@ -495,7 +496,7 @@ class PermissionRevocationIntegrationTest {
         preparePlatformOwner();
 
         var authentication =
-                authentication(userId, null);
+                authentication(userId, null, "PLATFORM_OWNER");
 
         assertDenied(
                 authentication,
@@ -520,7 +521,7 @@ class PermissionRevocationIntegrationTest {
         prepareSupport(true);
 
         var authentication =
-                authentication(userId, null);
+                authentication(userId, null, "PLATFORM_SUPPORT");
 
         assertAllowed(
                 authentication,
@@ -535,7 +536,7 @@ class PermissionRevocationIntegrationTest {
         prepareSupport(false);
 
         var authentication =
-                authentication(userId, null);
+                authentication(userId, null, "PLATFORM_SUPPORT");
 
         assertDenied(
                 authentication,
@@ -563,7 +564,7 @@ class PermissionRevocationIntegrationTest {
         });
 
         var authentication =
-                authentication(userId, null);
+                authentication(userId, null, "PLATFORM_SUPPORT");
 
         assertDenied(
                 authentication,
@@ -578,7 +579,7 @@ class PermissionRevocationIntegrationTest {
         UUID grantId = prepareSupport(true);
 
         var authentication =
-                authentication(userId, null);
+                authentication(userId, null, "PLATFORM_SUPPORT");
 
         assertAllowed(
                 authentication,
@@ -618,7 +619,7 @@ class PermissionRevocationIntegrationTest {
         UUID grantId = prepareSupport(true);
 
         var authentication =
-                authentication(userId, null);
+                authentication(userId, null, "PLATFORM_SUPPORT");
 
         assertAllowed(
                 authentication,
@@ -658,7 +659,7 @@ class PermissionRevocationIntegrationTest {
         prepareSupport(true);
 
         var authentication =
-                authentication(userId, null);
+                authentication(userId, null, "PLATFORM_SUPPORT");
 
         assertAllowed(
                 authentication,
@@ -692,7 +693,7 @@ class PermissionRevocationIntegrationTest {
         );
 
         var authentication =
-                authentication(userId, null);
+                authentication(userId, null, "PLATFORM_SUPPORT");
 
         assertAllowed(
                 authentication,
@@ -713,7 +714,7 @@ class PermissionRevocationIntegrationTest {
         prepareSupport(true);
 
         var authentication =
-                authentication(userId, null);
+                authentication(userId, null, "PLATFORM_SUPPORT");
 
         assertAllowed(
                 authentication,
@@ -752,7 +753,7 @@ class PermissionRevocationIntegrationTest {
         prepareSupport(true);
 
         var authentication =
-                authentication(userId, null);
+                authentication(userId, null, "PLATFORM_SUPPORT");
 
         assertAllowed(
                 authentication,
@@ -780,7 +781,7 @@ class PermissionRevocationIntegrationTest {
         prepareSupport(true);
 
         var authentication =
-                authentication(userId, null);
+                authentication(userId, null, "PLATFORM_SUPPORT");
 
         assertAllowed(
                 authentication,
@@ -1166,24 +1167,22 @@ class PermissionRevocationIntegrationTest {
 
     private JwtAuthenticationToken authentication(
             UUID targetUser,
-            UUID targetTenant
+            UUID targetTenant,
+            String role
     ) {
 
         Instant now = Instant.now();
 
         Map<String, Object> claims = new HashMap<>();
 
-        claims.put(
-                "sub",
-                targetUser.toString()
-        );
+        claims.put("sub", targetUser.toString());
+        claims.put("role", role);
 
         if (targetTenant != null) {
-
-            claims.put(
-                    "tenant_id",
-                    targetTenant.toString()
-            );
+            claims.put("context", "TENANT");
+            claims.put("tenant_id", targetTenant.toString());
+        } else {
+            claims.put("context", "PLATFORM");
         }
 
         Jwt jwt = new Jwt(
@@ -1196,7 +1195,9 @@ class PermissionRevocationIntegrationTest {
 
         return new JwtAuthenticationToken(
                 jwt,
-                List.of()
+                List.of(
+                        new SimpleGrantedAuthority("ROLE_" + role)
+                )
         );
     }
 }

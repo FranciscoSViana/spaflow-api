@@ -38,6 +38,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -59,8 +60,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class SecurityAuditHttpIntegrationTest {
 
     private static final String AUTH = "/api/v1/auth";
+
     private static final String REFRESH_COOKIE = "spaflow_refresh";
-    private static final String IP = "192.0.2.10";
+
+    private static final AtomicInteger FIXTURE_IP_SEQUENCE = new AtomicInteger(0);
 
     @Container
     static PostgreSQLContainer<?> postgres =
@@ -319,7 +322,7 @@ class SecurityAuditHttpIntegrationTest {
                 0
         );
 
-        // O token substituto também deve ser rejeitado.
+        // O ‘token’ substituto também deve ser rejeitado.
 
         refresh(fixture, replacement, 401);
 
@@ -645,8 +648,8 @@ class SecurityAuditHttpIntegrationTest {
     // ==========================================
 
     // ==========================================
-// AUD11 - LOGOUT RESILIENTE À FALHA DE AUDITORIA
-// ==========================================
+    // AUD11 - LOGOUT RESILIENTE À FALHA DE AUDITORIA
+    // ==========================================
 
     @Test
     void shouldRevokeSessionEvenWhenFinalAuditPersistenceFails() throws Exception {
@@ -678,7 +681,7 @@ class SecurityAuditHttpIntegrationTest {
                     unrevokedSessions(familyId)
             );
 
-            // Os eventos precisam estar duravelmente
+            // Os eventos precisam de estar duravelmente
             // registrados antes do processamento.
 
             assertLogoutOutbox(
@@ -721,7 +724,7 @@ class SecurityAuditHttpIntegrationTest {
                     unrevokedSessions(familyId)
             );
 
-            // O refresh token revogado deve ser rejeitado.
+            // O refresh ‘token’ revogado deve ser rejeitado.
 
             refresh(fixture, cookie, 401);
 
@@ -783,10 +786,16 @@ class SecurityAuditHttpIntegrationTest {
 
         assertEquals(fixture.userId(), event.get("user_id"));
         assertEquals(fixture.tenantId(), event.get("tenant_id"));
-        assertEquals(IP, event.get("ip"));
+        assertEquals(fixture.ip(), event.get("ip"));
         assertEquals(fixture.userAgent(), event.get("user_agent"));
         assertEquals("SUCCESS", event.get("outcome"));
         assertNotNull(event.get("created_at"));
+
+        assertNotEquals(
+                "198.51.100.99",
+                event.get("ip"),
+                "O header X-Forwarded-For não deve substituir o IP confiável."
+        );
 
         String serializedAudit = jdbc.queryForObject(
                 """
@@ -1263,7 +1272,7 @@ class SecurityAuditHttpIntegrationTest {
                 )
                 .with(request -> {
 
-                    request.setRemoteAddr(IP);
+                    request.setRemoteAddr(fixture.ip());
 
                     return request;
                 });
@@ -1419,7 +1428,8 @@ class SecurityAuditHttpIntegrationTest {
                 user.id(),
                 user.email(),
                 password,
-                "SpaFlow-Audit-Test/" + UUID.randomUUID()
+                "SpaFlow-Audit-Test/" + UUID.randomUUID(),
+                nextFixtureIp()
         );
     }
 
@@ -1836,7 +1846,8 @@ class SecurityAuditHttpIntegrationTest {
             UUID userId,
             String email,
             String password,
-            String userAgent
+            String userAgent,
+            String ip
     ) {
 
         @Override
@@ -1845,7 +1856,30 @@ class SecurityAuditHttpIntegrationTest {
             return "Fixture[" +
                     "tenantId=" + tenantId +
                     ", userId=" + userId +
+                    ", ip=" + ip +
                     ", credentials=REDACTED]";
         }
+    }
+
+    private static String nextFixtureIp() {
+
+        int sequence = FIXTURE_IP_SEQUENCE.incrementAndGet();
+
+        if (sequence > 131070) {
+            throw new IllegalStateException(
+                    "Intervalo de IPs das fixtures esgotado."
+            );
+        }
+
+        int secondOctet = 18 + ((sequence >>> 16) & 1);
+        int thirdOctet = (sequence >>> 8) & 255;
+        int fourthOctet = sequence & 255;
+
+        return "198."
+                + secondOctet
+                + "."
+                + thirdOctet
+                + "."
+                + fourthOctet;
     }
 }

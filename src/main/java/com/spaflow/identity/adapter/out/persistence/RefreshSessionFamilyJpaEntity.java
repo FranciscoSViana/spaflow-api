@@ -1,9 +1,11 @@
 package com.spaflow.identity.adapter.out.persistence;
 
+import com.spaflow.identity.domain.model.AuthenticationContext;
 import com.spaflow.identity.domain.model.RefreshSessionFamily;
 import jakarta.persistence.*;
 
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 @Entity
@@ -28,12 +30,24 @@ public class RefreshSessionFamilyJpaEntity {
     @Column(name = "revocation_reason", length = 30)
     private String revocationReason;
 
+    @Enumerated(EnumType.STRING)
+    @Column(
+            name = "authentication_context",
+            nullable = false,
+            length = 16,
+            updatable = false
+    )
+    private AuthenticationContext authenticationContext;
+
     protected RefreshSessionFamilyJpaEntity() {
     }
 
     public static RefreshSessionFamilyJpaEntity fromDomain(
             RefreshSessionFamily family
     ) {
+
+        Objects.requireNonNull(family);
+
         RefreshSessionFamilyJpaEntity entity =
                 new RefreshSessionFamilyJpaEntity();
 
@@ -44,17 +58,22 @@ public class RefreshSessionFamilyJpaEntity {
         entity.revokedAt = family.revokedAt();
         entity.revocationReason = family.revocationReason();
 
+        entity.authenticationContext =
+                family.authenticationContext();
+
         return entity;
     }
 
     public RefreshSessionFamily toDomain() {
+
         return new RefreshSessionFamily(
                 id,
                 userId,
                 tenantId,
                 createdAt,
                 revokedAt,
-                revocationReason
+                revocationReason,
+                authenticationContext
         );
     }
 }

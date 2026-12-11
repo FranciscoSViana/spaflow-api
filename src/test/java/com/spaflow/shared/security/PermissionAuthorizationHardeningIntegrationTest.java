@@ -855,9 +855,33 @@ class PermissionAuthorizationHardeningIntegrationTest {
 
         Instant now = Instant.now();
 
+        String role = "TENANT_STAFF";
+
+        if (userId.toString().equals(subject)
+                && tenantA.toString().equals(tenantClaim)) {
+
+            List<String> roles = jdbc.queryForList(
+                    """
+                            SELECT role
+                            FROM tenant_memberships
+                            WHERE tenant_id = ?
+                              AND user_id = ?
+                            """,
+                    String.class,
+                    tenantA,
+                    userId
+            );
+
+            if (roles.size() == 1) {
+                role = roles.getFirst();
+            }
+        }
+
         Map<String, Object> claims = new HashMap<>();
 
         claims.put("sub", subject);
+        claims.put("context", "TENANT");
+        claims.put("role", role);
 
         if (tenantClaim != null) {
             claims.put("tenant_id", tenantClaim);
@@ -867,7 +891,7 @@ class PermissionAuthorizationHardeningIntegrationTest {
                 "integration-test-token",
                 now,
                 now.plusSeconds(3600),
-                Map.of("alg", "none"),
+                Map.of("alg", "RS256"),
                 claims
         );
 

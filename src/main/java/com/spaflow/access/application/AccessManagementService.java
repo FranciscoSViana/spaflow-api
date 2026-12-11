@@ -1,6 +1,8 @@
 package com.spaflow.access.application;
 
+import com.spaflow.shared.security.AuthenticationContextResolver;
 import com.spaflow.shared.security.PermissionAuthorizationService;
+import com.spaflow.shared.security.PlatformOwnerAuthorization;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -29,6 +31,7 @@ public class AccessManagementService {
 
         if (!(authentication instanceof JwtAuthenticationToken token)
                 || !token.isAuthenticated()) {
+
             throw new AccessDeniedException(
                     "Autenticação exigida"
             );
@@ -39,34 +42,20 @@ public class AccessManagementService {
                     token.getToken().getSubject()
             );
         } catch (RuntimeException exception) {
+
             throw new AccessDeniedException(
                     "Identidade inválida"
             );
         }
     }
 
-    private boolean platformOwner(UUID userId) {
+    private boolean platformOwner(
+            Authentication authentication
+    ) {
 
-        return Boolean.TRUE.equals(
-                jdbc.queryForObject(
-                        """
-                                SELECT EXISTS (
-                                    SELECT 1
-                                    FROM platform_access_memberships m
-                                    JOIN access_roles r
-                                      ON r.id = m.role_id
-                                     AND r.tenant_id IS NULL
-                                    JOIN users u
-                                      ON u.id = m.user_id
-                                    WHERE m.user_id = ?
-                                      AND m.status = 'ACTIVE'
-                                      AND r.code = 'PLATFORM_OWNER'
-                                      AND u.status = 'ACTIVE'
-                                )
-                                """,
-                        Boolean.class,
-                        userId
-                )
+        return PlatformOwnerAuthorization.isOwner(
+                authentication,
+                jdbc
         );
     }
 
@@ -75,15 +64,54 @@ public class AccessManagementService {
             UUID tenantId
     ) {
 
+        if (tenantId == null) {
+            throw new AccessDeniedException(
+                    "Estabelecimento obrigatório"
+            );
+        }
+
         UUID userId = actor(authentication);
 
-        if (platformOwner(userId)
-                && authorization.can(
-                authentication,
-                "tenant.roles.manage",
-                tenantId
+        if (AuthenticationContextResolver.isPlatform(
+                authentication
         )) {
-            return;
+
+            if (platformOwner(authentication)
+                    && authorization.can(
+                    authentication,
+                    "tenant.roles.manage",
+                    tenantId
+            )) {
+                return;
+            }
+
+            throw new AccessDeniedException(
+                    "Acesso global não autorizado"
+            );
+        }
+
+        if (!AuthenticationContextResolver.isTenant(
+                authentication
+        )) {
+
+            throw new AccessDeniedException(
+                    "Contexto administrativo exigido"
+            );
+        }
+
+        JwtAuthenticationToken token =
+                (JwtAuthenticationToken) authentication;
+
+        String tokenTenantId =
+                token.getToken().getClaimAsString(
+                        "tenant_id"
+                );
+
+        if (!tenantId.toString().equals(tokenTenantId)) {
+
+            throw new AccessDeniedException(
+                    "Estabelecimento não autorizado"
+            );
         }
 
         boolean owner = Boolean.TRUE.equals(
@@ -115,6 +143,7 @@ public class AccessManagementService {
                 "tenant.roles.manage",
                 tenantId
         )) {
+
             throw new AccessDeniedException(
                     "Somente o proprietário pode alterar acessos"
             );
@@ -139,6 +168,7 @@ public class AccessManagementService {
                 || name == null
                 || name.isBlank()
                 || name.length() > 120) {
+
             throw new IllegalArgumentException(
                     "Código ou nome inválido"
             );
@@ -185,52 +215,36 @@ public class AccessManagementService {
 
         requireTenantOwner(authentication, tenantId);
 
-        boolean editable = Boolean.TRUE.equals(
-                jdbc.queryForObject(
-                        """
-                                SELECT EXISTS (
-                                    SELECT 1
-                                    FROM access_roles
-                                    WHERE id = ?
-                                      AND tenant_id = ?
-                                      AND protected_role = false
-                                      AND system_role = false
-                                )
-                                """,
-                        Boolean.class,
-                        roleId,
-                        tenantId
-                )
-        );
-
-        if (!editable) {
-            throw new AccessDeniedException(
-                    "Papel protegido ou não personalizável"
-            );
-        }
-
         boolean valid = Boolean.TRUE.equals(
                 jdbc.queryForObject(
                         """
                                 SELECT EXISTS (
                                     SELECT 1
-                                    FROM access_permissions
-                                    WHERE code = ?
-                                      AND scope = 'TENANT'
+                                    FROM access_roles r
+                                    JOIN access_permissions p
+                                      ON p.code = ?
+                                     AND p.scope = 'TENANT'
+                                    WHERE r.id = ?
+                                      AND r.tenant_id = ?
+                                      AND r.protected_role = false
                                 )
                                 """,
                         Boolean.class,
-                        permission
+                        permission,
+                        roleId,
+                        tenantId
                 )
         );
 
         if (!valid) {
-            throw new IllegalArgumentException(
-                    "Permissão inválida para tenant"
+
+            throw new AccessDeniedException(
+                    "Papel ou permissão inválida"
             );
         }
 
         if (enabled) {
+
             jdbc.update(
                     """
                             INSERT INTO access_role_permissions (
@@ -243,7 +257,9 @@ public class AccessManagementService {
                     roleId,
                     permission
             );
+
         } else {
+
             jdbc.update(
                     """
                             DELETE FROM access_role_permissions
@@ -274,6 +290,7 @@ public class AccessManagementService {
             UUID userId,
             UUID roleId
     ) {
+
         requireTenantOwner(authentication, tenantId);
 
         UUID actorId = actor(authentication);
@@ -296,6 +313,7 @@ public class AccessManagementService {
         );
 
         if (!member) {
+
             throw new AccessDeniedException(
                     "Usuário não pertence ao estabelecimento"
             );
@@ -316,12 +334,14 @@ public class AccessManagementService {
         );
 
         if (roleCode == null) {
+
             throw new AccessDeniedException(
                     "Papel não pertence ao estabelecimento"
             );
         }
 
         if ("TENANT_OWNER".equals(roleCode)) {
+
             throw new AccessDeniedException(
                     "O papel TENANT_OWNER não pode ser atribuído por esta operação"
             );
@@ -359,6 +379,7 @@ public class AccessManagementService {
             UUID userId,
             UUID roleId
     ) {
+
         requireTenantOwner(authentication, tenantId);
 
         int deleted = jdbc.update(
@@ -379,6 +400,7 @@ public class AccessManagementService {
         );
 
         if (deleted > 0) {
+
             audit(
                     actor(authentication),
                     userId,
@@ -403,6 +425,7 @@ public class AccessManagementService {
 
         if (!"ALLOW".equals(effect)
                 && !"DENY".equals(effect)) {
+
             throw new IllegalArgumentException(
                     "Efeito inválido"
             );
@@ -431,6 +454,7 @@ public class AccessManagementService {
         );
 
         if (!valid) {
+
             throw new AccessDeniedException(
                     "Permissão ou usuário inválido"
             );
@@ -483,7 +507,8 @@ public class AccessManagementService {
 
         UUID currentUser = actor(authentication);
 
-        if (!platformOwner(currentUser)) {
+        if (!platformOwner(authentication)) {
+
             throw new AccessDeniedException(
                     "Somente proprietário global"
             );
@@ -506,6 +531,7 @@ public class AccessManagementService {
         );
 
         if (!valid || currentUser.equals(userId)) {
+
             throw new AccessDeniedException(
                     "Atribuição não permitida"
             );

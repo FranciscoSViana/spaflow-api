@@ -3,7 +3,6 @@ package com.spaflow.identity.integration;
 import com.spaflow.shared.support.TestJwtKeys;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -12,7 +11,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -35,12 +33,17 @@ class RefreshSessionIntegrityIntegrationTest {
     @Container
     static final PostgreSQLContainer<?> postgres =
             new PostgreSQLContainer<>("postgres:17")
-                    .withDatabaseName("spaflow_session_integrity")
+                    .withDatabaseName(
+                            "spaflow_session_integrity"
+                    )
                     .withUsername("spaflow_test")
                     .withPassword("spaflow_test");
 
     @DynamicPropertySource
-    static void configureDatabase(DynamicPropertyRegistry registry) {
+    static void configureDatabase(
+            DynamicPropertyRegistry registry
+    ) {
+
         registry.add(
                 "spring.datasource.url",
                 postgres::getJdbcUrl
@@ -91,9 +94,7 @@ class RefreshSessionIntegrityIntegrationTest {
         createUser(userB);
     }
 
-    // ========================================================
-    // DB01 - Migration
-    // ========================================================
+    // DB01 - Migration original.
 
     @Test
     void shouldHaveMigrationV037Installed() {
@@ -108,9 +109,7 @@ class RefreshSessionIntegrityIntegrationTest {
         assertEquals(1, count);
     }
 
-    // ========================================================
-    // DB02 - Tenant scope válido
-    // ========================================================
+    // DB02 - Escopo tenant válido.
 
     @Test
     void shouldAcceptMatchingTenantSession() {
@@ -123,18 +122,13 @@ class RefreshSessionIntegrityIntegrationTest {
                 tenantA
         );
 
-        UUID scope = jdbc.queryForObject("""
-                SELECT tenant_scope_id
-                FROM refresh_sessions
-                WHERE id = ?
-                """, UUID.class, session);
-
-        assertEquals(tenantA, scope);
+        assertEquals(
+                tenantA,
+                findSessionScope(session)
+        );
     }
 
-    // ========================================================
-    // DB03 - Escopo global válido
-    // ========================================================
+    // DB03 - Escopo global válido.
 
     @Test
     void shouldAcceptMatchingGlobalSession() {
@@ -147,18 +141,13 @@ class RefreshSessionIntegrityIntegrationTest {
                 null
         );
 
-        UUID scope = jdbc.queryForObject("""
-                SELECT tenant_scope_id
-                FROM refresh_sessions
-                WHERE id = ?
-                """, UUID.class, session);
-
-        assertEquals(GLOBAL_SCOPE, scope);
+        assertEquals(
+                GLOBAL_SCOPE,
+                findSessionScope(session)
+        );
     }
 
-    // ========================================================
-    // DB04 - Usuário divergente
-    // ========================================================
+    // DB04 - Usuário divergente.
 
     @Test
     void shouldRejectDifferentUser() {
@@ -176,9 +165,7 @@ class RefreshSessionIntegrityIntegrationTest {
         );
     }
 
-    // ========================================================
-    // DB05 - Tenant divergente
-    // ========================================================
+    // DB05 - Tenant divergente.
 
     @Test
     void shouldRejectDifferentTenant() {
@@ -196,9 +183,7 @@ class RefreshSessionIntegrityIntegrationTest {
         );
     }
 
-    // ========================================================
-    // DB06 - Sessão global em família de tenant
-    // ========================================================
+    // DB06 - Sessão global em família tenant.
 
     @Test
     void shouldRejectGlobalSessionInTenantFamily() {
@@ -216,9 +201,7 @@ class RefreshSessionIntegrityIntegrationTest {
         );
     }
 
-    // ========================================================
-    // DB07 - Sessão de tenant em família global
-    // ========================================================
+    // DB07 - Sessão tenant em família global.
 
     @Test
     void shouldRejectTenantSessionInGlobalFamily() {
@@ -236,9 +219,7 @@ class RefreshSessionIntegrityIntegrationTest {
         );
     }
 
-    // ========================================================
-    // DB08 - Usuário divergente em escopo global
-    // ========================================================
+    // DB08 - Usuário divergente em escopo global.
 
     @Test
     void shouldRejectDifferentUserInGlobalScope() {
@@ -256,9 +237,7 @@ class RefreshSessionIntegrityIntegrationTest {
         );
     }
 
-    // ========================================================
-    // DB09 - Sucessor válido
-    // ========================================================
+    // DB09 - Sucessor válido.
 
     @Test
     void shouldAcceptSuccessorInSameFamily() {
@@ -287,12 +266,13 @@ class RefreshSessionIntegrityIntegrationTest {
                 WHERE id = ?
                 """, UUID.class, previous);
 
-        assertEquals(successor, persistedSuccessor);
+        assertEquals(
+                successor,
+                persistedSuccessor
+        );
     }
 
-    // ========================================================
-    // DB10 - Sucessor de outra família
-    // ========================================================
+    // DB10 - Sucessor de outra família.
 
     @Test
     void shouldRejectSuccessorFromAnotherFamily() {
@@ -321,9 +301,7 @@ class RefreshSessionIntegrityIntegrationTest {
         assertSessionNotReplaced(previous);
     }
 
-    // ========================================================
-    // DB11 - Autorreferência
-    // ========================================================
+    // DB11 - Autorreferência.
 
     @Test
     void shouldRejectSelfReplacement() {
@@ -345,9 +323,7 @@ class RefreshSessionIntegrityIntegrationTest {
         assertSessionNotReplaced(session);
     }
 
-    // ========================================================
-    // DB12 - Substituição sem revogação
-    // ========================================================
+    // DB12 - Substituição sem revogação.
 
     @Test
     void shouldRejectReplacementWithoutRevocation() {
@@ -370,18 +346,19 @@ class RefreshSessionIntegrityIntegrationTest {
                 "23514",
                 "ck_refresh_session_replaced_revoked",
                 () -> jdbc.update("""
-                        UPDATE refresh_sessions
-                        SET replaced_by_session_id = ?
-                        WHERE id = ?
-                        """, successor, previous)
+                                UPDATE refresh_sessions
+                                SET replaced_by_session_id = ?
+                                WHERE id = ?
+                                """,
+                        successor,
+                        previous
+                )
         );
 
         assertSessionNotReplaced(previous);
     }
 
-    // ========================================================
-    // DB13 - Sucessor compartilhado
-    // ========================================================
+    // DB13 - Sucessor compartilhado.
 
     @Test
     void shouldRejectSharedSuccessor() {
@@ -419,9 +396,7 @@ class RefreshSessionIntegrityIntegrationTest {
         assertSessionNotReplaced(previousB);
     }
 
-    // ========================================================
-    // DB14 - Hash inválido
-    // ========================================================
+    // DB14 - Hash inválido.
 
     @Test
     void shouldRejectNonHexadecimalHash() {
@@ -440,9 +415,7 @@ class RefreshSessionIntegrityIntegrationTest {
         );
     }
 
-    // ========================================================
-    // DB15 - Hash curto
-    // ========================================================
+    // DB15 - Hash curto.
 
     @Test
     void shouldRejectShortHash() {
@@ -461,9 +434,7 @@ class RefreshSessionIntegrityIntegrationTest {
         );
     }
 
-    // ========================================================
-    // DB16 - Revogação anterior à criação
-    // ========================================================
+    // DB16 - Revogação anterior à criação.
 
     @Test
     void shouldRejectRevocationBeforeCreation() {
@@ -488,9 +459,7 @@ class RefreshSessionIntegrityIntegrationTest {
         );
     }
 
-    // ========================================================
-    // DB17 - UUID reservado
-    // ========================================================
+    // DB17 - UUID reservado.
 
     @Test
     void shouldRejectReservedTenantIdentifier() {
@@ -502,22 +471,156 @@ class RefreshSessionIntegrityIntegrationTest {
         );
     }
 
-    // ========================================================
-    // Fixtures
-    // ========================================================
+    // DB18 - Migration dos contextos.
+
+    @Test
+    void shouldHaveMigrationV060Installed() {
+
+        Integer count = jdbc.queryForObject("""
+                SELECT COUNT(*)
+                FROM flyway_schema_history
+                WHERE version = '060'
+                  AND success = true
+                """, Integer.class);
+
+        assertEquals(1, count);
+    }
+
+    // DB19 - Sessão CUSTOMER global válida.
+
+    @Test
+    void shouldAcceptMatchingCustomerSession() {
+
+        UUID family = createFamily(
+                userA,
+                null,
+                "CUSTOMER"
+        );
+
+        UUID session = createSession(
+                family,
+                userA,
+                null
+        );
+
+        assertEquals(
+                "CUSTOMER",
+                findFamilyContext(family)
+        );
+
+        assertEquals(
+                GLOBAL_SCOPE,
+                findSessionScope(session)
+        );
+    }
+
+    // DB20 - Contexto TENANT exige tenant.
+
+    @Test
+    void shouldRejectTenantContextWithoutTenant() {
+
+        assertViolation(
+                "23514",
+                "ck_refresh_family_context_tenant",
+                () -> createFamily(
+                        userA,
+                        null,
+                        "TENANT"
+                )
+        );
+    }
+
+    // DB21 - Contexto PLATFORM não aceita tenant.
+
+    @Test
+    void shouldRejectPlatformContextWithTenant() {
+
+        assertViolation(
+                "23514",
+                "ck_refresh_family_context_tenant",
+                () -> createFamily(
+                        userA,
+                        tenantA,
+                        "PLATFORM"
+                )
+        );
+    }
+
+    // DB22 - Contexto CUSTOMER não aceita tenant.
+
+    @Test
+    void shouldRejectCustomerContextWithTenant() {
+
+        assertViolation(
+                "23514",
+                "ck_refresh_family_context_tenant",
+                () -> createFamily(
+                        userA,
+                        tenantA,
+                        "CUSTOMER"
+                )
+        );
+    }
+
+    // DB23 - Isolamento entre famílias globais.
+
+    @Test
+    void shouldRejectCustomerSuccessorInPlatformFamily() {
+
+        UUID platformFamily = createFamily(
+                userA,
+                null,
+                "PLATFORM"
+        );
+
+        UUID customerFamily = createFamily(
+                userA,
+                null,
+                "CUSTOMER"
+        );
+
+        UUID platformSession = createSession(
+                platformFamily,
+                userA,
+                null
+        );
+
+        UUID customerSession = createSession(
+                customerFamily,
+                userA,
+                null
+        );
+
+        assertViolation(
+                "23503",
+                "fk_refresh_session_successor_identity",
+                () -> replaceSession(
+                        platformSession,
+                        customerSession
+                )
+        );
+
+        assertSessionNotReplaced(platformSession);
+    }
+
+    // Fixtures.
 
     private void createTenant(UUID id) {
 
         jdbc.update("""
-                INSERT INTO tenants (
-                    id,
-                    name,
-                    slug,
-                    status,
-                    timezone
-                )
-                VALUES (?, ?, ?, 'ACTIVE', 'America/Sao_Paulo')
-                """,
+                        INSERT INTO tenants (
+                            id,
+                            name,
+                            slug,
+                            status,
+                            timezone
+                        )
+                        VALUES (
+                            ?, ?, ?,
+                            'ACTIVE',
+                            'America/Sao_Paulo'
+                        )
+                        """,
                 id,
                 "Integrity Test",
                 "integrity-" + id
@@ -527,15 +630,15 @@ class RefreshSessionIntegrityIntegrationTest {
     private void createUser(UUID id) {
 
         jdbc.update("""
-                INSERT INTO users (
-                    id,
-                    email,
-                    password_hash,
-                    full_name,
-                    status
-                )
-                VALUES (?, ?, ?, ?, 'ACTIVE')
-                """,
+                        INSERT INTO users (
+                            id,
+                            email,
+                            password_hash,
+                            full_name,
+                            status
+                        )
+                        VALUES (?, ?, ?, ?, 'ACTIVE')
+                        """,
                 id,
                 id + "@example.test",
                 "test-only-password-hash",
@@ -548,19 +651,38 @@ class RefreshSessionIntegrityIntegrationTest {
             UUID tenantId
     ) {
 
+        String context = tenantId == null
+                ? "PLATFORM"
+                : "TENANT";
+
+        return createFamily(
+                userId,
+                tenantId,
+                context
+        );
+    }
+
+    private UUID createFamily(
+            UUID userId,
+            UUID tenantId,
+            String context
+    ) {
+
         UUID id = UUID.randomUUID();
 
         jdbc.update("""
-                INSERT INTO refresh_session_families (
-                    id,
-                    user_id,
-                    tenant_id
-                )
-                VALUES (?, ?, ?)
-                """,
+                        INSERT INTO refresh_session_families (
+                            id,
+                            user_id,
+                            tenant_id,
+                            authentication_context
+                        )
+                        VALUES (?, ?, ?, ?)
+                        """,
                 id,
                 userId,
-                tenantId
+                tenantId,
+                context
         );
 
         return id;
@@ -590,21 +712,21 @@ class RefreshSessionIntegrityIntegrationTest {
         UUID id = UUID.randomUUID();
 
         jdbc.update("""
-                INSERT INTO refresh_sessions (
-                    id,
-                    family_id,
-                    user_id,
-                    tenant_id,
-                    token_hash,
-                    created_at,
-                    expires_at
-                )
-                VALUES (
-                    ?, ?, ?, ?, ?,
-                    CURRENT_TIMESTAMP,
-                    CURRENT_TIMESTAMP + INTERVAL '1 hour'
-                )
-                """,
+                        INSERT INTO refresh_sessions (
+                            id,
+                            family_id,
+                            user_id,
+                            tenant_id,
+                            token_hash,
+                            created_at,
+                            expires_at
+                        )
+                        VALUES (
+                            ?, ?, ?, ?, ?,
+                            CURRENT_TIMESTAMP,
+                            CURRENT_TIMESTAMP + INTERVAL '1 hour'
+                        )
+                        """,
                 id,
                 familyId,
                 userId,
@@ -613,6 +735,24 @@ class RefreshSessionIntegrityIntegrationTest {
         );
 
         return id;
+    }
+
+    private UUID findSessionScope(UUID sessionId) {
+
+        return jdbc.queryForObject("""
+                SELECT tenant_scope_id
+                FROM refresh_sessions
+                WHERE id = ?
+                """, UUID.class, sessionId);
+    }
+
+    private String findFamilyContext(UUID familyId) {
+
+        return jdbc.queryForObject("""
+                SELECT authentication_context
+                FROM refresh_session_families
+                WHERE id = ?
+                """, String.class, familyId);
     }
 
     private String randomHash() {
@@ -629,11 +769,14 @@ class RefreshSessionIntegrityIntegrationTest {
     ) {
 
         int updated = jdbc.update("""
-                UPDATE refresh_sessions
-                SET revoked_at = CURRENT_TIMESTAMP,
-                    replaced_by_session_id = ?
-                WHERE id = ?
-                """, successor, previous);
+                        UPDATE refresh_sessions
+                        SET revoked_at = CURRENT_TIMESTAMP,
+                            replaced_by_session_id = ?
+                        WHERE id = ?
+                        """,
+                successor,
+                previous
+        );
 
         assertEquals(1, updated);
     }
@@ -647,12 +790,11 @@ class RefreshSessionIntegrityIntegrationTest {
                 WHERE id = ?
                 """, Boolean.class, id);
 
-        assertEquals(Boolean.TRUE, unchanged);
+        assertEquals(
+                Boolean.TRUE,
+                unchanged
+        );
     }
-
-    // ========================================================
-    // Validação das violações do PostgreSQL
-    // ========================================================
 
     private void assertViolation(
             String expectedSqlState,
@@ -678,6 +820,7 @@ class RefreshSessionIntegrityIntegrationTest {
                 if (expectedSqlState.equals(
                         candidate.getSQLState()
                 )) {
+
                     sqlException = candidate;
                     break;
                 }

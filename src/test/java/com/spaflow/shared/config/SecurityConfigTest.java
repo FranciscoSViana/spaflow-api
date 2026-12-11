@@ -12,10 +12,12 @@ import com.spaflow.customer.application.usecase.PublicCustomerVerificationServic
 import com.spaflow.customer.domain.model.VerificationChannel;
 import com.spaflow.identity.adapter.in.web.AuthController;
 import com.spaflow.identity.adapter.in.web.CsrfController;
-import com.spaflow.identity.application.port.in.IssueLoginSessionUseCase;
 import com.spaflow.identity.application.port.in.RevokeRefreshSessionUseCase;
 import com.spaflow.identity.application.port.in.RotateRefreshTokenUseCase;
+import com.spaflow.identity.application.port.in.TenantLoginUseCase;
 import com.spaflow.shared.adapter.in.web.ClientIpResolver;
+import com.spaflow.shared.application.usecase.RateLimitService;
+import com.spaflow.shared.security.AdministrativeAuthorizationManager;
 import com.spaflow.shared.security.JwtRoleConverter;
 import com.spaflow.shared.security.PlatformAuthorizationService;
 import jakarta.servlet.http.Cookie;
@@ -83,17 +85,28 @@ class SecurityConfigTest {
     void setUp() {
 
         context = new AnnotationConfigWebApplicationContext();
-        context.setServletContext(new MockServletContext());
 
-        context.register(TestSecurityConfiguration.class);
+        context.setServletContext(
+                new MockServletContext()
+        );
+
+        context.register(
+                TestSecurityConfiguration.class
+        );
 
         context.refresh();
 
-        IssueLoginSessionUseCase loginUseCase = mock(IssueLoginSessionUseCase.class);
+        TenantLoginUseCase loginUseCase =
+                mock(TenantLoginUseCase.class);
 
-        RotateRefreshTokenUseCase rotateUseCase = mock(RotateRefreshTokenUseCase.class);
+        RotateRefreshTokenUseCase rotateUseCase =
+                mock(RotateRefreshTokenUseCase.class);
 
-        RevokeRefreshSessionUseCase revokeUseCase = mock(RevokeRefreshSessionUseCase.class);
+        RevokeRefreshSessionUseCase revokeUseCase =
+                mock(RevokeRefreshSessionUseCase.class);
+
+        RateLimitService rateLimitService =
+                mock(RateLimitService.class);
 
         Clock clock = Clock.fixed(
                 Instant.parse("2026-12-04T15:00:00Z"),
@@ -106,7 +119,8 @@ class SecurityConfigTest {
                         rotateUseCase,
                         revokeUseCase,
                         clock,
-                        new ClientIpResolver()
+                        new ClientIpResolver(),
+                        rateLimitService
                 );
 
         FilterChainProxy springSecurityFilterChain =
@@ -115,25 +129,35 @@ class SecurityConfigTest {
                         FilterChainProxy.class
                 );
 
-        verificationService = mock(PublicCustomerVerificationService.class);
+        verificationService =
+                mock(PublicCustomerVerificationService.class);
 
         PublicCustomerVerificationController verificationController =
-                new PublicCustomerVerificationController(verificationService);
+                new PublicCustomerVerificationController(
+                        verificationService
+                );
 
-        publicBookingUseCase = mock(CreatePublicBookingUseCase.class);
+        publicBookingUseCase =
+                mock(CreatePublicBookingUseCase.class);
 
         PublicBookingController publicBookingController =
                 new PublicBookingController(
                         publicBookingUseCase
                 );
 
-        getPublicBookingUseCase = mock(GetPublicBookingUseCase.class);
+        getPublicBookingUseCase =
+                mock(GetPublicBookingUseCase.class);
 
-        cancelPublicBookingUseCase = mock(CancelPublicBookingUseCase.class);
+        cancelPublicBookingUseCase =
+                mock(CancelPublicBookingUseCase.class);
 
-        reschedulePublicBookingUseCase = mock(ReschedulePublicBookingUseCase.class);
+        reschedulePublicBookingUseCase =
+                mock(ReschedulePublicBookingUseCase.class);
 
-        rescheduleAvailabilityUseCase = mock(FindPublicBookingRescheduleAvailabilityUseCase.class);
+        rescheduleAvailabilityUseCase =
+                mock(
+                        FindPublicBookingRescheduleAvailabilityUseCase.class
+                );
 
         PublicBookingManagementController managementController =
                 new PublicBookingManagementController(
@@ -977,6 +1001,113 @@ class SecurityConfigTest {
         );
     }
 
+    @Test
+    void shouldRejectTenantSelectionWithoutCsrf()
+            throws Exception {
+
+        mockMvc.perform(
+                        post("/api/v1/auth/select-tenant")
+                                .contentType(
+                                        MediaType.APPLICATION_JSON
+                                )
+                                .content(
+                                        """
+                                                {
+                                                    "selectionToken": "%s",
+                                                    "tenantId": "%s"
+                                                }
+                                                """.formatted(
+                                                "A".repeat(43),
+                                                UUID.randomUUID()
+                                        )
+                                )
+                )
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void shouldRejectTenantSelectionWithInvalidCsrf()
+            throws Exception {
+
+        mockMvc.perform(
+                        post("/api/v1/auth/select-tenant")
+                                .with(csrf().useInvalidToken())
+                                .contentType(
+                                        MediaType.APPLICATION_JSON
+                                )
+                                .content(
+                                        """
+                                                {
+                                                    "selectionToken": "%s",
+                                                    "tenantId": "%s"
+                                                }
+                                                """.formatted(
+                                                "A".repeat(43),
+                                                UUID.randomUUID()
+                                        )
+                                )
+                )
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void shouldAllowTenantSelectionWithValidCsrf()
+            throws Exception {
+
+        MockHttpServletResponse csrfResponse =
+                mockMvc.perform(
+                                get("/api/v1/auth/csrf")
+                        )
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse();
+
+        ObjectMapper objectMapper =
+                new ObjectMapper();
+
+        JsonNode csrfBody =
+                objectMapper.readTree(
+                        csrfResponse.getContentAsString()
+                );
+
+        String headerName =
+                csrfBody.get("headerName").stringValue();
+
+        String csrfToken =
+                csrfBody.get("token").stringValue();
+
+        Cookie csrfCookie =
+                csrfResponse.getCookie("XSRF-TOKEN");
+
+        org.junit.jupiter.api.Assertions.assertNotNull(
+                csrfCookie
+        );
+
+        // O HTTP 400 comprova que a requisição passou
+        // pela segurança e chegou ao processamento do body.
+        mockMvc.perform(
+                        post("/api/v1/auth/select-tenant")
+                                .cookie(csrfCookie)
+                                .header(headerName, csrfToken)
+                                .contentType(
+                                        MediaType.APPLICATION_JSON
+                                )
+                                .content("{")
+                )
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void shouldRejectUnknownAuthenticationPostRoute()
+            throws Exception {
+
+        mockMvc.perform(
+                        post("/api/v1/auth/unknown")
+                                .with(csrf())
+                )
+                .andExpect(status().isForbidden());
+    }
+
     @Configuration
     @EnableWebSecurity
     @Import(SecurityConfig.class)
@@ -995,6 +1126,11 @@ class SecurityConfigTest {
         @Bean
         PlatformAuthorizationService platformAuthorizationService() {
             return mock(PlatformAuthorizationService.class);
+        }
+
+        @Bean
+        AdministrativeAuthorizationManager administrativeAuthorizationManager() {
+            return new AdministrativeAuthorizationManager();
         }
     }
 }

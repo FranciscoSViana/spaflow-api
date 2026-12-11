@@ -4,10 +4,7 @@ import com.spaflow.shared.domain.ratelimit.RateLimitPolicy;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
-import java.util.TreeSet;
+import java.util.*;
 
 @ConfigurationProperties(prefix = "spaflow.security.rate-limit")
 public record RateLimitProperties(
@@ -17,7 +14,6 @@ public record RateLimitProperties(
 
     private static final Set<String> REQUIRED_POLICIES =
             Set.of(
-                    // Verificação para criação de agendamento
                     "OTP_START_IP",
                     "OTP_VERIFY_IP",
                     "OTP_RESEND_IP",
@@ -26,10 +22,8 @@ public record RateLimitProperties(
                     "OTP_VERIFY_CHALLENGE",
                     "OTP_RESEND_CHALLENGE",
 
-                    // Criação pública de agendamento
                     "PUBLIC_BOOKING_CREATE_IP",
 
-                    // Recuperação de acesso ao agendamento
                     "BOOKING_ACCESS_CANCEL_IP",
                     "BOOKING_ACCESS_CANCEL_BOOKING",
                     "BOOKING_ACCESS_READ_IP",
@@ -45,13 +39,141 @@ public record RateLimitProperties(
                     "BOOKING_ACCESS_RESCHEDULE_BOOKING"
             );
 
+    private static final Map<String, Rule> DEFAULT_POLICIES =
+            Map.ofEntries(
+
+                    // Autenticação TENANT.
+
+                    Map.entry(
+                            "TENANT_LOGIN_IP",
+                            minutes(10, 1)
+                    ),
+                    Map.entry(
+                            "TENANT_REFRESH_IP",
+                            minutes(60, 1)
+                    ),
+                    Map.entry(
+                            "TENANT_LOGOUT_IP",
+                            minutes(30, 1)
+                    ),
+                    Map.entry(
+                            "TENANT_LOGIN_IDENTITY",
+                            minutes(10, 15)
+                    ),
+
+                    // Autenticação PLATFORM.
+
+                    Map.entry(
+                            "PLATFORM_LOGIN_IP",
+                            minutes(10, 1)
+                    ),
+                    Map.entry(
+                            "PLATFORM_REFRESH_IP",
+                            minutes(60, 1)
+                    ),
+                    Map.entry(
+                            "PLATFORM_LOGOUT_IP",
+                            minutes(30, 1)
+                    ),
+                    Map.entry(
+                            "PLATFORM_LOGIN_IDENTITY",
+                            minutes(10, 15)
+                    ),
+
+                    // Autenticação CUSTOMER por IP.
+
+                    Map.entry(
+                            "CUSTOMER_REGISTER_IP",
+                            minutes(5, 15)
+                    ),
+                    Map.entry(
+                            "CUSTOMER_LOGIN_IP",
+                            minutes(10, 1)
+                    ),
+                    Map.entry(
+                            "CUSTOMER_VERIFY_EMAIL_IP",
+                            minutes(10, 1)
+                    ),
+                    Map.entry(
+                            "CUSTOMER_RESEND_VERIFICATION_IP",
+                            minutes(5, 15)
+                    ),
+                    Map.entry(
+                            "CUSTOMER_FORGOT_PASSWORD_IP",
+                            minutes(5, 15)
+                    ),
+                    Map.entry(
+                            "CUSTOMER_RESET_PASSWORD_IP",
+                            minutes(10, 15)
+                    ),
+                    Map.entry(
+                            "CUSTOMER_REFRESH_IP",
+                            minutes(60, 1)
+                    ),
+                    Map.entry(
+                            "CUSTOMER_LOGOUT_IP",
+                            minutes(30, 1)
+                    ),
+
+                    // Autenticação CUSTOMER por identidade.
+
+                    Map.entry(
+                            "CUSTOMER_REGISTER_IDENTITY",
+                            minutes(3, 30)
+                    ),
+                    Map.entry(
+                            "CUSTOMER_LOGIN_IDENTITY",
+                            minutes(10, 15)
+                    ),
+                    Map.entry(
+                            "CUSTOMER_RESEND_VERIFICATION_IDENTITY",
+                            minutes(3, 30)
+                    ),
+                    Map.entry(
+                            "CUSTOMER_FORGOT_PASSWORD_IDENTITY",
+                            minutes(3, 30)
+                    ),
+
+                    // Relacionamentos CUSTOMER.
+
+                    Map.entry(
+                            "CUSTOMER_LINK_REQUEST",
+                            minutes(5, 15)
+                    ),
+                    Map.entry(
+                            "CUSTOMER_LINK_CONFIRM",
+                            minutes(10, 15)
+                    ),
+                    Map.entry(
+                            "CUSTOMER_LINK_CANCEL",
+                            minutes(10, 15)
+                    ),
+                    Map.entry(
+                            "CUSTOMER_LINK_REVIEW",
+                            minutes(60, 1)
+                    ),
+
+                    // Agendamento autenticado CUSTOMER.
+
+                    Map.entry(
+                            "CUSTOMER_BOOKING_CREATE",
+                            minutes(10, 15)
+                    )
+            );
+
     public RateLimitProperties {
 
         Objects.requireNonNull(policies);
 
-        policies = Map.copyOf(policies);
+        Map<String, Rule> effectivePolicies =
+                new HashMap<>(DEFAULT_POLICIES);
 
-        var missingPolicies = new TreeSet<>(REQUIRED_POLICIES);
+        effectivePolicies.putAll(policies);
+
+        policies = Map.copyOf(effectivePolicies);
+
+        var missingPolicies =
+                new TreeSet<>(REQUIRED_POLICIES);
 
         missingPolicies.removeAll(policies.keySet());
 
@@ -83,6 +205,7 @@ public record RateLimitProperties(
         Rule rule = policies.get(name);
 
         if (rule == null) {
+
             throw new IllegalArgumentException(
                     "Política de rate limiting não configurada."
             );
@@ -92,6 +215,17 @@ public record RateLimitProperties(
                 name,
                 rule.limit(),
                 rule.window()
+        );
+    }
+
+    private static Rule minutes(
+            int limit,
+            long minutes
+    ) {
+
+        return new Rule(
+                limit,
+                Duration.ofMinutes(minutes)
         );
     }
 

@@ -33,6 +33,19 @@ public class PermissionAuthorizationService {
             String permission,
             UUID tenantId
     ) {
+
+        boolean platformContext =
+                AuthenticationContextResolver
+                        .isPlatform(authentication);
+
+        boolean tenantContext =
+                AuthenticationContextResolver
+                        .isTenant(authentication);
+
+        if (!platformContext && !tenantContext) {
+            return false;
+        }
+
         UUID userId = authenticatedUser(authentication);
 
         if (userId == null
@@ -41,7 +54,6 @@ public class PermissionAuthorizationService {
             return false;
         }
 
-        // Usuário precisa continuar ativo no banco.
         boolean activeUser = users.findById(userId)
                 .map(user -> user.canAuthenticate())
                 .orElse(false);
@@ -50,7 +62,6 @@ public class PermissionAuthorizationService {
             return false;
         }
 
-        // A permissão precisa existir no catálogo.
         String scope = jdbc.query(
                 """
                         SELECT scope
@@ -67,35 +78,33 @@ public class PermissionAuthorizationService {
             return false;
         }
 
-        // Permissões globais.
         if ("PLATFORM".equals(scope)) {
 
-            if (tenantId != null) {
+            if (!platformContext || tenantId != null) {
                 return false;
             }
 
-            String role = activePlatformRole(userId);
-
-            if ("PLATFORM_OWNER".equals(role)) {
-                return true;
-            }
-
-            if (role == null
-                    || isDenied(userId, null, permission)) {
-                return false;
-            }
-
-            return isAllowed(userId, null, permission)
-                    || platformRoleGrants(userId, permission);
+            return canAccessPlatform(
+                    userId,
+                    permission
+            );
         }
 
-        // Permissões de estabelecimentos.
-        if (!"TENANT".equals(scope) || tenantId == null) {
+        if (!"TENANT".equals(scope)
+                || tenantId == null) {
             return false;
         }
 
-        // O estabelecimento precisa estar operacional.
-        boolean operationalTenant = tenants.findById(tenantId)
+        if (tenantContext
+                && !matchesTenant(
+                authentication,
+                tenantId
+        )) {
+            return false;
+        }
+
+        boolean operationalTenant = tenants
+                .findById(tenantId)
                 .map(tenant -> tenant.canOperate())
                 .orElse(false);
 
@@ -103,97 +112,158 @@ public class PermissionAuthorizationService {
             return false;
         }
 
-        String platformRole = activePlatformRole(userId);
+        if (platformContext) {
+            return canAccessTenantAsPlatform(
+                    userId,
+                    tenantId,
+                    permission
+            );
+        }
 
-        // Proprietário da plataforma:
-        // acesso administrativo a qualquer spa operacional.
+        return canAccessTenantAsMember(
+                userId,
+                tenantId,
+                permission
+        );
+    }
+
+    private boolean canAccessPlatform(
+            UUID userId,
+            String permission
+    ) {
+
+        String role = activePlatformRole(userId);
+
+        if ("PLATFORM_OWNER".equals(role)) {
+            return true;
+        }
+
+        if (role == null
+                || isDenied(userId, null, permission)) {
+            return false;
+        }
+
+        return isAllowed(
+                userId,
+                null,
+                permission
+        ) || platformRoleGrants(
+                userId,
+                permission
+        );
+    }
+
+    private boolean canAccessTenantAsPlatform(
+            UUID userId,
+            UUID tenantId,
+            String permission
+    ) {
+
+        String platformRole =
+                activePlatformRole(userId);
+
         if ("PLATFORM_OWNER".equals(platformRole)) {
             return true;
         }
 
-        // Associação normal exige que o JWT corresponda
-        // ao estabelecimento solicitado.
-        boolean jwtTenantMatches =
-                authentication instanceof JwtAuthenticationToken token
-                        && tenantId.toString().equals(
-                        token.getToken()
-                                .getClaimAsString("tenant_id")
-                );
-
-        boolean activeMembership =
-                jwtTenantMatches
-                        && exists(
-                        """
-                                SELECT EXISTS (
-                                    SELECT 1
-                                    FROM tenant_memberships
-                                    WHERE tenant_id = ?
-                                      AND user_id = ?
-                                      AND status = 'ACTIVE'
-                                )
-                                """,
-                        tenantId,
-                        userId
-                );
-
-        // Suporte global pode receber acesso temporário.
-        boolean assisted =
-                platformRole != null
-                        && exists(
-                        """
-                                SELECT EXISTS (
-                                    SELECT 1
-                                    FROM access_support_grants
-                                    WHERE tenant_id = ?
-                                      AND user_id = ?
-                                      AND revoked_at IS NULL
-                                      AND expires_at > now()
-                                )
-                                """,
-                        tenantId,
-                        userId
-                );
-
-        if (!activeMembership && !assisted) {
+        if (platformRole == null) {
             return false;
         }
 
-        // Proprietário do estabelecimento:
-        // controle administrativo completo do próprio spa.
-        boolean tenantOwner =
-                activeMembership
-                        && exists(
-                        """
-                                SELECT EXISTS (
-                                    SELECT 1
-                                    FROM tenant_memberships
-                                    WHERE tenant_id = ?
-                                      AND user_id = ?
-                                      AND status = 'ACTIVE'
-                                      AND role = 'TENANT_OWNER'
-                                )
-                                """,
-                        tenantId,
-                        userId
-                );
+        boolean assisted = exists(
+                """
+                        SELECT EXISTS (
+                            SELECT 1
+                            FROM access_support_grants
+                            WHERE tenant_id = ?
+                              AND user_id = ?
+                              AND revoked_at IS NULL
+                              AND expires_at > now()
+                        )
+                        """,
+                tenantId,
+                userId
+        );
+
+        if (!assisted) {
+            return false;
+        }
+
+        if (isDenied(
+                userId,
+                tenantId,
+                permission
+        )) {
+            return false;
+        }
+
+        return isAllowed(
+                userId,
+                tenantId,
+                permission
+        );
+    }
+
+    private boolean canAccessTenantAsMember(
+            UUID userId,
+            UUID tenantId,
+            String permission
+    ) {
+
+        boolean activeMembership = exists(
+                """
+                        SELECT EXISTS (
+                            SELECT 1
+                            FROM tenant_memberships
+                            WHERE tenant_id = ?
+                              AND user_id = ?
+                              AND status = 'ACTIVE'
+                        )
+                        """,
+                tenantId,
+                userId
+        );
+
+        if (!activeMembership) {
+            return false;
+        }
+
+        boolean tenantOwner = exists(
+                """
+                        SELECT EXISTS (
+                            SELECT 1
+                            FROM tenant_memberships
+                            WHERE tenant_id = ?
+                              AND user_id = ?
+                              AND status = 'ACTIVE'
+                              AND role = 'TENANT_OWNER'
+                        )
+                        """,
+                tenantId,
+                userId
+        );
 
         if (tenantOwner) {
             return true;
         }
 
-        // Negação individual prevalece.
-        if (isDenied(userId, tenantId, permission)) {
+        if (isDenied(
+                userId,
+                tenantId,
+                permission
+        )) {
             return false;
         }
 
-        // Concessão individual.
-        if (isAllowed(userId, tenantId, permission)) {
+        if (isAllowed(
+                userId,
+                tenantId,
+                permission
+        )) {
             return true;
         }
 
-        // Permissões herdadas dos cargos.
-        return activeMembership
-                && exists(
+        return exists(
                 """
                         SELECT EXISTS (
                             SELECT 1
@@ -214,10 +284,28 @@ public class PermissionAuthorizationService {
         );
     }
 
+    private boolean matchesTenant(
+            Authentication authentication,
+            UUID tenantId
+    ) {
+
+        if (!(authentication
+                instanceof JwtAuthenticationToken token)) {
+            return false;
+        }
+
+        return tenantId.toString().equals(
+                token.getToken()
+                        .getClaimAsString("tenant_id")
+        );
+    }
+
     private UUID authenticatedUser(
             Authentication authentication
     ) {
-        if (!(authentication instanceof JwtAuthenticationToken token)
+
+        if (!(authentication
+                instanceof JwtAuthenticationToken token)
                 || !token.isAuthenticated()) {
             return null;
         }
@@ -232,7 +320,9 @@ public class PermissionAuthorizationService {
         }
     }
 
-    private String activePlatformRole(UUID userId) {
+    private String activePlatformRole(
+            UUID userId
+    ) {
 
         return jdbc.query(
                 """
@@ -255,6 +345,7 @@ public class PermissionAuthorizationService {
             UUID userId,
             String permission
     ) {
+
         return exists(
                 """
                         SELECT EXISTS (
@@ -280,6 +371,7 @@ public class PermissionAuthorizationService {
             UUID tenantId,
             String permission
     ) {
+
         return override(
                 userId,
                 tenantId,
@@ -293,6 +385,7 @@ public class PermissionAuthorizationService {
             UUID tenantId,
             String permission
     ) {
+
         return override(
                 userId,
                 tenantId,
@@ -307,6 +400,7 @@ public class PermissionAuthorizationService {
             String permission,
             String effect
     ) {
+
         return exists(
                 """
                         SELECT EXISTS (
@@ -329,6 +423,7 @@ public class PermissionAuthorizationService {
             String sql,
             Object... arguments
     ) {
+
         return Boolean.TRUE.equals(
                 jdbc.queryForObject(
                         sql,

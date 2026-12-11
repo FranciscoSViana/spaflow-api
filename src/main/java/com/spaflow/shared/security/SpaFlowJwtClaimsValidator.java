@@ -79,7 +79,9 @@ public final class SpaFlowJwtClaimsValidator
 
         boolean platformRole = PLATFORM_ROLES.contains(role);
 
-        if (!tenantRole && !platformRole) {
+        boolean customerRole = "CUSTOMER".equals(role);
+
+        if (!tenantRole && !platformRole && !customerRole) {
 
             return invalid("Papel não reconhecido.");
         }
@@ -101,6 +103,26 @@ public final class SpaFlowJwtClaimsValidator
             return invalid(
                     "Contexto do estabelecimento inválido."
             );
+        }
+
+        if (customerRole) {
+
+            if (!"CUSTOMER".equals(
+                    jwt.getClaims().get("context")
+            )) {
+
+                return invalid(
+                        "Contexto do cliente inválido."
+                );
+            }
+
+            if (jwt.getClaims().containsKey("tenant_id")) {
+
+                return invalid(
+                        "Cliente global não pode possuir "
+                                + "tenant no token."
+                );
+            }
         }
 
         return OAuth2TokenValidatorResult.success();

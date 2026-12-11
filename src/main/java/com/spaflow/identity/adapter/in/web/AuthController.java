@@ -1,10 +1,9 @@
 package com.spaflow.identity.adapter.in.web;
 
-import com.spaflow.identity.adapter.in.web.dto.LoginRequest;
-import com.spaflow.identity.adapter.in.web.dto.LoginResponse;
-import com.spaflow.identity.adapter.in.web.dto.RefreshResponse;
+import com.spaflow.identity.adapter.in.web.dto.*;
 import com.spaflow.identity.application.port.in.*;
 import com.spaflow.shared.adapter.in.web.ClientIpResolver;
+import com.spaflow.shared.application.usecase.RateLimitService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -23,68 +22,96 @@ import java.time.Instant;
 @RequestMapping("/api/v1/auth")
 @Tag(
         name = "Autenticação",
-        description = "Login, renovação e encerramento de sessões."
+        description = "Login, seleção de spa, renovação e encerramento de sessões."
 )
 public class AuthController {
 
-    private static final String REFRESH_COOKIE_NAME = "spaflow_refresh";
+    private static final String REFRESH_COOKIE_NAME =
+            "spaflow_refresh";
 
-    private static final String REFRESH_COOKIE_PATH = "/api/v1/auth";
+    private static final String REFRESH_COOKIE_PATH =
+            "/api/v1/auth";
 
-    private final IssueLoginSessionUseCase issueLoginSessionUseCase;
+    private final TenantLoginUseCase tenantLoginUseCase;
+
     private final RotateRefreshTokenUseCase rotateRefreshTokenUseCase;
+
     private final RevokeRefreshSessionUseCase revokeRefreshSessionUseCase;
+
     private final Clock clock;
+
     private final ClientIpResolver clientIpResolver;
 
+    private final RateLimitService rateLimitService;
+
     public AuthController(
-            IssueLoginSessionUseCase issueLoginSessionUseCase,
+            TenantLoginUseCase tenantLoginUseCase,
             RotateRefreshTokenUseCase rotateRefreshTokenUseCase,
             RevokeRefreshSessionUseCase revokeRefreshSessionUseCase,
-            Clock clock, ClientIpResolver clientIpResolver
+            Clock clock,
+            ClientIpResolver clientIpResolver,
+            RateLimitService rateLimitService
     ) {
-        this.issueLoginSessionUseCase = issueLoginSessionUseCase;
+
+        this.tenantLoginUseCase = tenantLoginUseCase;
         this.rotateRefreshTokenUseCase = rotateRefreshTokenUseCase;
         this.revokeRefreshSessionUseCase = revokeRefreshSessionUseCase;
         this.clock = clock;
         this.clientIpResolver = clientIpResolver;
+        this.rateLimitService = rateLimitService;
     }
 
     @PostMapping("/login")
-    @Operation(summary = "Autenticar usuário")
-    public ResponseEntity<LoginResponse> login(
+    @Operation(summary = "Autenticar administrador de spa")
+    public ResponseEntity<?> login(
             @Valid @RequestBody LoginRequest request,
             HttpServletRequest servletRequest
     ) {
 
-        LoginCommand command = new LoginCommand(
-                request.email(),
-                request.password(),
-                request.tenantId()
+        TenantLoginResult result =
+                tenantLoginUseCase.login(
+                        request.email(),
+                        request.password(),
+                        request.tenantId(),
+                        createSecurityContext(servletRequest)
+                );
+
+        return switch (result) {
+
+            case TenantLoginResult.Authenticated authenticated -> authenticatedResponse(
+                    authenticated.session()
+            );
+
+            case TenantLoginResult.SelectionRequired selection -> ResponseEntity.ok()
+                    .cacheControl(CacheControl.noStore())
+                    .body(
+                            TenantSelectionResponse.from(
+                                    selection
+                            )
+                    );
+        };
+    }
+
+    @PostMapping("/select-tenant")
+    @Operation(summary = "Selecionar estabelecimento autorizado")
+    public ResponseEntity<LoginResponse> selectTenant(
+            @Valid @RequestBody SelectTenantRequest request,
+            HttpServletRequest servletRequest
+    ) {
+
+        rateLimitService.enforce(
+                "TENANT_LOGIN_IP",
+                clientIpResolver.resolve(servletRequest)
         );
 
-        SecurityRequestContext context =
-                createSecurityContext(servletRequest);
-
         IssuedLoginSession session =
-                issueLoginSessionUseCase.issue(
-                        command,
-                        context
+                tenantLoginUseCase.selectTenant(
+                        request.selectionToken(),
+                        request.tenantId(),
+                        createSecurityContext(servletRequest)
                 );
 
-        ResponseCookie refreshCookie =
-                createRefreshCookie(
-                        session.refreshToken(),
-                        session.refreshExpiresAt()
-                );
-
-        return ResponseEntity.ok()
-                .cacheControl(CacheControl.noStore())
-                .header(
-                        HttpHeaders.SET_COOKIE,
-                        refreshCookie.toString()
-                )
-                .body(LoginResponse.from(session));
+        return authenticatedResponse(session);
     }
 
     @PostMapping("/refresh")
@@ -97,13 +124,10 @@ public class AuthController {
             HttpServletRequest servletRequest
     ) {
 
-        SecurityRequestContext context =
-                createSecurityContext(servletRequest);
-
         RotatedRefreshToken rotated =
                 rotateRefreshTokenUseCase.rotate(
                         rawRefreshToken,
-                        context
+                        createSecurityContext(servletRequest)
                 );
 
         ResponseCookie refreshCookie =
@@ -136,12 +160,9 @@ public class AuthController {
             HttpServletRequest servletRequest
     ) {
 
-        SecurityRequestContext context =
-                createSecurityContext(servletRequest);
-
         revokeRefreshSessionUseCase.revoke(
                 rawRefreshToken,
-                context
+                createSecurityContext(servletRequest)
         );
 
         ResponseCookie expiredCookie =
@@ -156,6 +177,25 @@ public class AuthController {
                 .build();
     }
 
+    private ResponseEntity<LoginResponse> authenticatedResponse(
+            IssuedLoginSession session
+    ) {
+
+        ResponseCookie refreshCookie =
+                createRefreshCookie(
+                        session.refreshToken(),
+                        session.refreshExpiresAt()
+                );
+
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .header(
+                        HttpHeaders.SET_COOKIE,
+                        refreshCookie.toString()
+                )
+                .body(LoginResponse.from(session));
+    }
+
     private ResponseCookie createRefreshCookie(
             String refreshToken,
             Instant expiresAt
@@ -168,9 +208,14 @@ public class AuthController {
 
         Duration maxAge = remaining.isNegative()
                 ? Duration.ZERO
-                : Duration.ofSeconds(remaining.getSeconds());
+                : Duration.ofSeconds(
+                remaining.getSeconds()
+        );
 
-        return buildCookie(refreshToken, maxAge);
+        return buildCookie(
+                refreshToken,
+                maxAge
+        );
     }
 
     private ResponseCookie buildCookie(

@@ -4,6 +4,7 @@ import com.spaflow.availability.application.usecase.AvailabilityApplicationServi
 import com.spaflow.availability.application.usecase.TimeBlockManagementService;
 import com.spaflow.availability.domain.model.TimeBlock;
 import com.spaflow.booking.support.PublicBookingIntegrationTestSupport;
+import com.spaflow.shared.support.TestAuthentication;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -432,19 +433,11 @@ class TimeBlockManagementHttpIntegrationTest
             UUID userId,
             String role
     ) {
-
-        return jwt()
-                .jwt(token -> token
-                        .subject(userId.toString())
-                        .claim(
-                                "tenant_id",
-                                tenantId.toString()
-                        ))
-                .authorities(
-                        new SimpleGrantedAuthority(
-                                "ROLE_" + role
-                        )
-                );
+        return TestAuthentication.tenant(
+                userId,
+                tenantId,
+                role
+        );
     }
 
     private UUID createUser(

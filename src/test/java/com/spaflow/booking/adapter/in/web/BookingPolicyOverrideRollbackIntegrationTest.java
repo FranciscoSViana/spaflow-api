@@ -1,6 +1,7 @@
 package com.spaflow.booking.adapter.in.web;
 
 import com.spaflow.booking.application.port.out.BookingPolicyOverrideAuditPort;
+import com.spaflow.shared.support.TestAuthentication;
 import com.spaflow.support.TestSecurityProperties;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,6 +17,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -35,7 +37,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.reset;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
@@ -489,9 +490,14 @@ class BookingPolicyOverrideRollbackIntegrationTest {
         return objectMapper.writeValueAsString(data);
     }
 
-    private org.springframework.test.web.servlet.request.RequestPostProcessor identity(BookingPolicyOverrideHttpIntegrationTest.Fixture f) {
-        return jwt().jwt(token -> token.subject(f.user().toString())
-                .claim("tenant_id", f.tenant().toString()));
+    private RequestPostProcessor identity(
+            BookingPolicyOverrideHttpIntegrationTest.Fixture f
+    ) {
+        return TestAuthentication.tenant(
+                f.user(),
+                f.tenant(),
+                "TENANT_STAFF"
+        );
     }
 
     private void assertCounts(BookingPolicyOverrideHttpIntegrationTest.Fixture f, int bookings, int history, int idempotency) {

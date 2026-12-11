@@ -22,7 +22,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @SpringBootTest
 @Testcontainers
@@ -263,13 +264,13 @@ class AccessManagementServiceIntegrationTest {
 
         Integer auditCount = jdbc.queryForObject(
                 """
-                SELECT COUNT(*)
-                FROM access_audit_events
-                WHERE actor_user_id = ?
-                  AND target_user_id = ?
-                  AND tenant_id = ?
-                  AND action = 'ROLE_ASSIGNED'
-                """,
+                        SELECT COUNT(*)
+                        FROM access_audit_events
+                        WHERE actor_user_id = ?
+                          AND target_user_id = ?
+                          AND tenant_id = ?
+                          AND action = 'ROLE_ASSIGNED'
+                        """,
                 Integer.class,
                 ownerA,
                 staffA,
@@ -282,11 +283,11 @@ class AccessManagementServiceIntegrationTest {
     private void createTenant(UUID id) {
         jdbc.update(
                 """
-                INSERT INTO tenants (
-                    id, name, slug, status, timezone
-                )
-                VALUES (?, ?, ?, 'ACTIVE', 'America/Sao_Paulo')
-                """,
+                        INSERT INTO tenants (
+                            id, name, slug, status, timezone
+                        )
+                        VALUES (?, ?, ?, 'ACTIVE', 'America/Sao_Paulo')
+                        """,
                 id,
                 "Spa Teste " + id,
                 "spa-" + id
@@ -296,16 +297,16 @@ class AccessManagementServiceIntegrationTest {
     private void createUser(UUID id) {
         jdbc.update(
                 """
-                INSERT INTO users (
-                    id,
-                    email,
-                    password_hash,
-                    full_name,
-                    status,
-                    email_verified_at
-                )
-                VALUES (?, ?, ?, ?, 'ACTIVE', now())
-                """,
+                        INSERT INTO users (
+                            id,
+                            email,
+                            password_hash,
+                            full_name,
+                            status,
+                            email_verified_at
+                        )
+                        VALUES (?, ?, ?, ?, 'ACTIVE', now())
+                        """,
                 id,
                 "user-" + id + "@spaflow.test",
                 "hash-ficticio-apenas-para-teste",
@@ -320,11 +321,11 @@ class AccessManagementServiceIntegrationTest {
     ) {
         jdbc.update(
                 """
-                INSERT INTO tenant_memberships (
-                    tenant_id, user_id, role, status
-                )
-                VALUES (?, ?, ?, 'ACTIVE')
-                """,
+                        INSERT INTO tenant_memberships (
+                            tenant_id, user_id, role, status
+                        )
+                        VALUES (?, ?, ?, 'ACTIVE')
+                        """,
                 tenantId,
                 userId,
                 role
@@ -338,12 +339,12 @@ class AccessManagementServiceIntegrationTest {
     ) {
         jdbc.update(
                 """
-                INSERT INTO access_roles (
-                    id, tenant_id, code,
-                    display_name, system_role, protected_role
-                )
-                VALUES (?, ?, ?, ?, TRUE, TRUE)
-                """,
+                        INSERT INTO access_roles (
+                            id, tenant_id, code,
+                            display_name, system_role, protected_role
+                        )
+                        VALUES (?, ?, ?, ?, TRUE, TRUE)
+                        """,
                 roleId,
                 tenantId,
                 code,
@@ -358,12 +359,12 @@ class AccessManagementServiceIntegrationTest {
     ) {
         Integer count = jdbc.queryForObject(
                 """
-                SELECT COUNT(*)
-                FROM tenant_access_assignments
-                WHERE tenant_id = ?
-                  AND user_id = ?
-                  AND role_id = ?
-                """,
+                        SELECT COUNT(*)
+                        FROM tenant_access_assignments
+                        WHERE tenant_id = ?
+                          AND user_id = ?
+                          AND role_id = ?
+                        """,
                 Integer.class,
                 tenantId,
                 userId,
@@ -377,19 +378,30 @@ class AccessManagementServiceIntegrationTest {
             UUID userId,
             UUID tenantId
     ) {
+
         Instant now = Instant.now();
+
+        String role = userId.equals(ownerA)
+                || userId.equals(ownerB)
+                ? "TENANT_OWNER"
+                : "TENANT_STAFF";
 
         Jwt jwt = new Jwt(
                 "integration-test-token",
                 now,
                 now.plusSeconds(3600),
-                Map.of("alg", "none"),
+                Map.of("alg", "RS256"),
                 Map.of(
                         "sub", userId.toString(),
-                        "tenant_id", tenantId.toString()
+                        "tenant_id", tenantId.toString(),
+                        "context", "TENANT",
+                        "role", role
                 )
         );
 
-        return new JwtAuthenticationToken(jwt, List.of());
+        return new JwtAuthenticationToken(
+                jwt,
+                List.of()
+        );
     }
 }
