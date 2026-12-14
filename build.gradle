@@ -83,7 +83,7 @@ dependencies {
     constraints {
 
         testImplementation('org.apache.commons:commons-compress:1.27.1') {
-            because 'GHSA-4265-ccf5-phj5 e GHSA-4g9r-vxhx-9pgx'
+            because 'GHSA-4265-ccf5-ccf5-phj5 e GHSA-4g9r-vxhx-9pgx'
         }
 
         testImplementation('org.apache.commons:commons-lang3:3.18.0') {
@@ -99,6 +99,14 @@ dependencies {
 jacoco {
     toolVersion = '0.8.13'
 }
+
+// Gerador operacional de fixtures locais.
+// Não integra a regressão automatizada.
+def localFixtureGeneratorClass =
+        'com/spaflow/identity/support/LocalAuthenticationFixtureGeneratorTest.class'
+
+def localFixtureGeneratorName =
+        'com.spaflow.identity.support.LocalAuthenticationFixtureGeneratorTest'
 
 // Geração de secrets exclusivos para testes.
 def generateTestSecret = {
@@ -119,15 +127,94 @@ def generateTestSecret = {
     }
 }
 
-tasks.named('test') {
+// Regressão automatizada padrão.
+tasks.named('test', Test) {
 
     useJUnitPlatform()
 
     systemProperty 'spring.profiles.active', 'test'
 
+    // Exclui exclusivamente o utilitário operacional.
+    // Nenhum outro teste é excluído.
+    exclude localFixtureGeneratorClass
+
     finalizedBy tasks.named('jacocoTestReport')
 }
 
+// Geração explícita da massa de autenticação local.
+//
+// Execução:
+// gradlew.bat generateLocalAuthenticationFixtures
+//
+// Não integra test, check ou build.
+// Não executa o SQL gerado.
+tasks.register('generateLocalAuthenticationFixtures', Test) {
+
+    group = 'spaflow local'
+
+    description =
+            'Gera exclusivamente o SQL de fixtures de autenticação local.'
+
+    dependsOn tasks.named('testClasses')
+
+    testClassesDirs = sourceSets.test.output.classesDirs
+
+    classpath = sourceSets.test.runtimeClasspath
+
+    useJUnitPlatform()
+
+    systemProperty 'spring.profiles.active', 'test'
+
+    include localFixtureGeneratorClass
+
+    filter {
+        includeTestsMatching localFixtureGeneratorName
+        failOnNoMatchingTests = true
+    }
+
+    maxParallelForks = 1
+
+    // A geração depende de credenciais fornecidas
+    // explicitamente e possui efeito externo.
+    outputs.upToDateWhen {
+        false
+    }
+
+    outputs.doNotCacheIf(
+            'Gerador operacional de fixtures locais'
+    ) {
+        true
+    }
+
+    // A execução operacional não integra a cobertura.
+    jacoco {
+        enabled = false
+    }
+
+    doFirst {
+
+        def requiredVariables = [
+                'SPAFLOW_FIXTURE_PASSWORD',
+                'SPAFLOW_FIXTURE_SQL_OUTPUT'
+        ]
+
+        requiredVariables.each { variableName ->
+
+            String value = System.getenv(variableName)
+
+            if (value == null || value.isBlank()) {
+
+                throw new GradleException(
+                        "Variavel obrigatoria: ${variableName}"
+                )
+            }
+
+            environment variableName, value
+        }
+    }
+}
+
+// Configurações comuns às tarefas de teste.
 tasks.withType(Test).configureEach {
 
     doFirst {
@@ -152,16 +239,14 @@ tasks.withType(Test).configureEach {
     }
 }
 
+// Cobertura exclusiva da regressão automatizada.
 tasks.named('jacocoTestReport') {
 
     dependsOn tasks.named('test')
 
     reports {
-
         xml.required = true
-
         html.required = true
-
         csv.required = true
     }
 }

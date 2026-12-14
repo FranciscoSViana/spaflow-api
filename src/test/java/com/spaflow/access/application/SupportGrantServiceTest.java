@@ -3,6 +3,7 @@ package com.spaflow.access.application;
 import com.spaflow.access.application.port.in.SupportGrantUseCase;
 import com.spaflow.access.application.port.out.SupportGrantRepositoryPort;
 import com.spaflow.access.domain.model.SupportGrant;
+import com.spaflow.access.domain.model.SupportGrantPermission;
 import com.spaflow.access.domain.model.SupportGrantStatus;
 import com.spaflow.shared.security.PermissionAuthorizationService;
 import com.spaflow.shared.security.PlatformOwnerAuthorization;
@@ -22,10 +23,9 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
-import java.util.List;
-import java.util.Optional;
-import java.util.UUID;
+import java.util.*;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -34,20 +34,27 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class SupportGrantServiceTest {
 
-    private static final UUID ACTOR_ID =
-            UUID.randomUUID();
+    private static final UUID ACTOR_ID = UUID.randomUUID();
 
-    private static final UUID USER_ID =
-            UUID.randomUUID();
+    private static final UUID USER_ID = UUID.randomUUID();
 
-    private static final UUID TENANT_ID =
-            UUID.randomUUID();
+    private static final UUID TENANT_ID = UUID.randomUUID();
 
-    private static final UUID GRANT_ID =
-            UUID.randomUUID();
+    private static final UUID GRANT_ID = UUID.randomUUID();
 
-    private static final UUID NIL_UUID =
-            new UUID(0L, 0L);
+    private static final UUID NIL_UUID = new UUID(0L, 0L);
+
+    private static final String BOOKING_READ =
+            "tenant.bookings.read";
+
+    private static final String SERVICE_READ =
+            "tenant.services.read";
+
+    private static final String AVAILABILITY_READ =
+            "tenant.availability.read";
+
+    private static final List<String> DEFAULT_PERMISSIONS =
+            List.of(BOOKING_READ);
 
     @Mock
     private SupportGrantRepositoryPort repository;
@@ -75,17 +82,18 @@ class SupportGrantServiceTest {
                 .header("alg", "RS256")
                 .subject(ACTOR_ID.toString())
                 .issuedAt(Instant.now())
-                .expiresAt(
-                        Instant.now().plusSeconds(3600)
-                )
+                .expiresAt(Instant.now().plusSeconds(3600))
                 .build();
 
-        authentication =
-                new JwtAuthenticationToken(
-                        jwt,
-                        List.of()
-                );
+        authentication = new JwtAuthenticationToken(
+                jwt,
+                List.of()
+        );
     }
+
+    // ========================================================
+    // CRIACAO E AUDITORIA
+    // ========================================================
 
     @Test
     void shouldCreateGrantAndAudit() {
@@ -101,19 +109,14 @@ class SupportGrantServiceTest {
 
         assertAll(
                 () -> assertNotNull(grant.id()),
+                () -> assertEquals(USER_ID, grant.userId()),
+                () -> assertEquals(TENANT_ID, grant.tenantId()),
+                () -> assertEquals(ACTOR_ID, grant.grantedBy()),
+                () -> assertNull(grant.revokedAt()),
                 () -> assertEquals(
-                        USER_ID,
-                        grant.userId()
-                ),
-                () -> assertEquals(
-                        TENANT_ID,
-                        grant.tenantId()
-                ),
-                () -> assertEquals(
-                        ACTOR_ID,
-                        grant.grantedBy()
-                ),
-                () -> assertNull(grant.revokedAt())
+                        DEFAULT_PERMISSIONS,
+                        grant.permissionCodes()
+                )
         );
 
         InOrder order = inOrder(repository);
@@ -126,6 +129,11 @@ class SupportGrantServiceTest {
 
         order.verify(repository)
                 .isOperationalTenant(TENANT_ID);
+
+        order.verify(repository)
+                .lockAndValidateAllowedPermissions(
+                        DEFAULT_PERMISSIONS
+                );
 
         order.verify(repository)
                 .hasActiveGrant(
@@ -143,6 +151,8 @@ class SupportGrantServiceTest {
                         grant,
                         "SUPPORT_GRANT_CREATED"
                 );
+
+        order.verifyNoMoreInteractions();
     }
 
     @Test
@@ -153,11 +163,12 @@ class SupportGrantServiceTest {
         SupportGrant grant = asOwner(
                 () -> service.create(
                         authentication,
-                        new SupportGrantUseCase.GrantCommand(
+                        command(
                                 USER_ID,
                                 TENANT_ID,
                                 "  Suporte técnico  ",
-                                futureExpiration()
+                                futureExpiration(),
+                                DEFAULT_PERMISSIONS
                         )
                 )
         );
@@ -167,6 +178,10 @@ class SupportGrantServiceTest {
                 grant.reason()
         );
     }
+
+    // ========================================================
+    // AUTORIZACAO ADMINISTRATIVA
+    // ========================================================
 
     @Test
     void shouldRejectAnonymousAuthentication() {
@@ -186,10 +201,8 @@ class SupportGrantServiceTest {
     void shouldRejectNonOwner() {
 
         try (
-                MockedStatic<PlatformOwnerAuthorization>
-                        owner = mockStatic(
-                        PlatformOwnerAuthorization.class
-                )
+                MockedStatic<PlatformOwnerAuthorization> owner =
+                        mockStatic(PlatformOwnerAuthorization.class)
         ) {
 
             owner.when(
@@ -215,10 +228,8 @@ class SupportGrantServiceTest {
     void shouldRejectOwnerWithoutRequiredPermission() {
 
         try (
-                MockedStatic<PlatformOwnerAuthorization>
-                        owner = mockStatic(
-                        PlatformOwnerAuthorization.class
-                )
+                MockedStatic<PlatformOwnerAuthorization> owner =
+                        mockStatic(PlatformOwnerAuthorization.class)
         ) {
 
             owner.when(
@@ -248,14 +259,15 @@ class SupportGrantServiceTest {
         verifyNoInteractions(repository);
     }
 
+    // ========================================================
+    // VALIDACAO DO COMANDO
+    // ========================================================
+
     @Test
     void shouldRejectNullCommand() {
 
         assertBadRequest(
-                () -> service.create(
-                        authentication,
-                        null
-                )
+                () -> service.create(authentication, null)
         );
 
         verifyNoInteractions(repository);
@@ -264,91 +276,71 @@ class SupportGrantServiceTest {
     @Test
     void shouldRejectNullBeneficiary() {
 
-        assertBadRequest(
-                () -> service.create(
-                        authentication,
-                        new SupportGrantUseCase.GrantCommand(
-                                null,
-                                TENANT_ID,
-                                "Suporte",
-                                futureExpiration()
-                        )
+        assertInvalidCommand(
+                command(
+                        null,
+                        TENANT_ID,
+                        "Suporte",
+                        futureExpiration(),
+                        DEFAULT_PERMISSIONS
                 )
         );
-
-        verifyNoInteractions(repository);
     }
 
     @Test
     void shouldRejectNilBeneficiary() {
 
-        assertBadRequest(
-                () -> service.create(
-                        authentication,
-                        new SupportGrantUseCase.GrantCommand(
-                                NIL_UUID,
-                                TENANT_ID,
-                                "Suporte",
-                                futureExpiration()
-                        )
+        assertInvalidCommand(
+                command(
+                        NIL_UUID,
+                        TENANT_ID,
+                        "Suporte",
+                        futureExpiration(),
+                        DEFAULT_PERMISSIONS
                 )
         );
-
-        verifyNoInteractions(repository);
     }
 
     @Test
     void shouldRejectNullTenant() {
 
-        assertBadRequest(
-                () -> service.create(
-                        authentication,
-                        new SupportGrantUseCase.GrantCommand(
-                                USER_ID,
-                                null,
-                                "Suporte",
-                                futureExpiration()
-                        )
+        assertInvalidCommand(
+                command(
+                        USER_ID,
+                        null,
+                        "Suporte",
+                        futureExpiration(),
+                        DEFAULT_PERMISSIONS
                 )
         );
-
-        verifyNoInteractions(repository);
     }
 
     @Test
     void shouldRejectNilTenant() {
 
-        assertBadRequest(
-                () -> service.create(
-                        authentication,
-                        new SupportGrantUseCase.GrantCommand(
-                                USER_ID,
-                                NIL_UUID,
-                                "Suporte",
-                                futureExpiration()
-                        )
+        assertInvalidCommand(
+                command(
+                        USER_ID,
+                        NIL_UUID,
+                        "Suporte",
+                        futureExpiration(),
+                        DEFAULT_PERMISSIONS
                 )
         );
-
-        verifyNoInteractions(repository);
     }
 
     @Test
     void shouldRejectSelfGrant() {
 
-        assertBadRequest(
-                () -> service.create(
-                        authentication,
-                        new SupportGrantUseCase.GrantCommand(
-                                ACTOR_ID,
-                                TENANT_ID,
-                                "Suporte",
-                                futureExpiration()
-                        )
+        assertInvalidCommand(
+                command(
+                        ACTOR_ID,
+                        TENANT_ID,
+                        "Suporte",
+                        futureExpiration(),
+                        DEFAULT_PERMISSIONS
                 )
         );
-
-        verifyNoInteractions(repository);
     }
 
     @Test
@@ -366,36 +358,28 @@ class SupportGrantServiceTest {
     @Test
     void shouldRejectOversizedReason() {
 
-        assertInvalidReason(
-                "A".repeat(501)
-        );
+        assertInvalidReason("A".repeat(501));
     }
 
     @Test
     void shouldRejectNullExpiration() {
 
-        assertBadRequest(
-                () -> service.create(
-                        authentication,
-                        new SupportGrantUseCase.GrantCommand(
-                                USER_ID,
-                                TENANT_ID,
-                                "Suporte",
-                                null
-                        )
+        assertInvalidCommand(
+                command(
+                        USER_ID,
+                        TENANT_ID,
+                        "Suporte",
+                        null,
+                        DEFAULT_PERMISSIONS
                 )
         );
-
-        verifyNoInteractions(repository);
     }
 
     @Test
     void shouldRejectIneligibleBeneficiary() {
 
         when(
-                repository.isEligibleBeneficiary(
-                        USER_ID
-                )
+                repository.isEligibleBeneficiary(USER_ID)
         ).thenReturn(false);
 
         assertBadRequest(
@@ -405,29 +389,23 @@ class SupportGrantServiceTest {
                 )
         );
 
-        verify(repository)
-                .lockBeneficiary(USER_ID);
+        verify(repository).lockBeneficiary(USER_ID);
 
         verify(repository, never())
-                .insert(any());
+                .lockAndValidateAllowedPermissions(anyList());
 
-        verify(repository, never())
-                .audit(any(), any(), any());
+        verifyNoPersistence();
     }
 
     @Test
     void shouldRejectUnavailableTenant() {
 
         when(
-                repository.isEligibleBeneficiary(
-                        USER_ID
-                )
+                repository.isEligibleBeneficiary(USER_ID)
         ).thenReturn(true);
 
         when(
-                repository.isOperationalTenant(
-                        TENANT_ID
-                )
+                repository.isOperationalTenant(TENANT_ID)
         ).thenReturn(false);
 
         assertBadRequest(
@@ -438,7 +416,9 @@ class SupportGrantServiceTest {
         );
 
         verify(repository, never())
-                .insert(any());
+                .lockAndValidateAllowedPermissions(anyList());
+
+        verifyNoPersistence();
     }
 
     @Test
@@ -449,17 +429,17 @@ class SupportGrantServiceTest {
         assertBadRequest(
                 () -> service.create(
                         authentication,
-                        new SupportGrantUseCase.GrantCommand(
+                        command(
                                 USER_ID,
                                 TENANT_ID,
                                 "Suporte",
-                                Instant.now().minusSeconds(60)
+                                Instant.now().minusSeconds(60),
+                                DEFAULT_PERMISSIONS
                         )
                 )
         );
 
-        verify(repository, never())
-                .insert(any());
+        verifyNoPersistence();
     }
 
     @Test
@@ -470,17 +450,17 @@ class SupportGrantServiceTest {
         assertBadRequest(
                 () -> service.create(
                         authentication,
-                        new SupportGrantUseCase.GrantCommand(
+                        command(
                                 USER_ID,
                                 TENANT_ID,
                                 "Suporte",
-                                Instant.now().plusSeconds(90000)
+                                Instant.now().plusSeconds(90000),
+                                DEFAULT_PERMISSIONS
                         )
                 )
         );
 
-        verify(repository, never())
-                .insert(any());
+        verifyNoPersistence();
     }
 
     @Test
@@ -504,12 +484,12 @@ class SupportGrantServiceTest {
                 )
         );
 
-        verify(repository, never())
-                .insert(any());
-
-        verify(repository, never())
-                .audit(any(), any(), any());
+        verifyNoPersistence();
     }
+
+    // ========================================================
+    // CONSULTA E PAGINACAO
+    // ========================================================
 
     @Test
     void shouldFindExistingGrant() {
@@ -518,9 +498,7 @@ class SupportGrantServiceTest {
 
         when(
                 repository.findById(GRANT_ID)
-        ).thenReturn(
-                Optional.of(grant)
-        );
+        ).thenReturn(Optional.of(grant));
 
         SupportGrant result = asOwner(
                 () -> service.findById(
@@ -586,39 +564,26 @@ class SupportGrantServiceTest {
                 )
         ).thenReturn(List.of(grant));
 
-        SupportGrantUseCase.GrantPage result =
-                asOwner(
-                        () -> service.findAll(
-                                authentication,
-                                USER_ID,
-                                TENANT_ID,
-                                SupportGrantStatus.ACTIVE,
-                                1,
-                                20
-                        )
-                );
+        SupportGrantUseCase.GrantPage result = asOwner(
+                () -> service.findAll(
+                        authentication,
+                        USER_ID,
+                        TENANT_ID,
+                        SupportGrantStatus.ACTIVE,
+                        1,
+                        20
+                )
+        );
 
         assertAll(
                 () -> assertEquals(
                         List.of(grant),
                         result.content()
                 ),
-                () -> assertEquals(
-                        1,
-                        result.page()
-                ),
-                () -> assertEquals(
-                        20,
-                        result.size()
-                ),
-                () -> assertEquals(
-                        21L,
-                        result.totalElements()
-                ),
-                () -> assertEquals(
-                        2L,
-                        result.totalPages()
-                )
+                () -> assertEquals(1, result.page()),
+                () -> assertEquals(20, result.size()),
+                () -> assertEquals(21L, result.totalElements()),
+                () -> assertEquals(2L, result.totalPages())
         );
     }
 
@@ -648,14 +613,10 @@ class SupportGrantServiceTest {
         );
 
         ArgumentCaptor<Instant> countTime =
-                ArgumentCaptor.forClass(
-                        Instant.class
-                );
+                ArgumentCaptor.forClass(Instant.class);
 
         ArgumentCaptor<Instant> contentTime =
-                ArgumentCaptor.forClass(
-                        Instant.class
-                );
+                ArgumentCaptor.forClass(Instant.class);
 
         verify(repository).count(
                 isNull(),
@@ -693,28 +654,21 @@ class SupportGrantServiceTest {
                 )
         ).thenReturn(List.of());
 
-        SupportGrantUseCase.GrantPage result =
-                asOwner(
-                        () -> service.findAll(
-                                authentication,
-                                null,
-                                null,
-                                null,
-                                0,
-                                20
-                        )
-                );
-
-        assertTrue(result.content().isEmpty());
-
-        assertEquals(
-                0L,
-                result.totalElements()
+        SupportGrantUseCase.GrantPage result = asOwner(
+                () -> service.findAll(
+                        authentication,
+                        null,
+                        null,
+                        null,
+                        0,
+                        20
+                )
         );
 
-        assertEquals(
-                0L,
-                result.totalPages()
+        assertAll(
+                () -> assertTrue(result.content().isEmpty()),
+                () -> assertEquals(0L, result.totalElements()),
+                () -> assertEquals(0L, result.totalPages())
         );
     }
 
@@ -742,6 +696,10 @@ class SupportGrantServiceTest {
         assertInvalidPagination(0, 101);
     }
 
+    // ========================================================
+    // REVOGACAO
+    // ========================================================
+
     @Test
     void shouldRevokeActiveGrantAndAudit() {
 
@@ -749,9 +707,7 @@ class SupportGrantServiceTest {
 
         when(
                 repository.findById(GRANT_ID)
-        ).thenReturn(
-                Optional.of(grant)
-        );
+        ).thenReturn(Optional.of(grant));
 
         when(
                 repository.revoke(
@@ -785,6 +741,8 @@ class SupportGrantServiceTest {
                         grant,
                         "SUPPORT_GRANT_REVOKED"
                 );
+
+        order.verifyNoMoreInteractions();
     }
 
     @Test
@@ -800,14 +758,13 @@ class SupportGrantServiceTest {
                 "Suporte",
                 now.plusSeconds(3600),
                 now.minusSeconds(60),
-                now.minusSeconds(600)
+                now.minusSeconds(600),
+                DEFAULT_PERMISSIONS
         );
 
         when(
                 repository.findById(GRANT_ID)
-        ).thenReturn(
-                Optional.of(grant)
-        );
+        ).thenReturn(Optional.of(grant));
 
         revokeAsOwner();
 
@@ -831,22 +788,18 @@ class SupportGrantServiceTest {
                 "Suporte",
                 now.minusSeconds(60),
                 null,
-                now.minusSeconds(3600)
+                now.minusSeconds(3600),
+                DEFAULT_PERMISSIONS
         );
 
         when(
                 repository.findById(GRANT_ID)
-        ).thenReturn(
-                Optional.of(grant)
-        );
+        ).thenReturn(Optional.of(grant));
 
         assertStatus(
                 HttpStatus.CONFLICT,
                 () -> {
-                    service.revoke(
-                            authentication,
-                            GRANT_ID
-                    );
+                    service.revoke(authentication, GRANT_ID);
                     return null;
                 }
         );
@@ -868,10 +821,7 @@ class SupportGrantServiceTest {
         assertStatus(
                 HttpStatus.NOT_FOUND,
                 () -> {
-                    service.revoke(
-                            authentication,
-                            GRANT_ID
-                    );
+                    service.revoke(authentication, GRANT_ID);
                     return null;
                 }
         );
@@ -887,9 +837,7 @@ class SupportGrantServiceTest {
 
         when(
                 repository.findById(GRANT_ID)
-        ).thenReturn(
-                Optional.of(grant)
-        );
+        ).thenReturn(Optional.of(grant));
 
         when(
                 repository.revoke(
@@ -901,10 +849,7 @@ class SupportGrantServiceTest {
         assertStatus(
                 HttpStatus.CONFLICT,
                 () -> {
-                    service.revoke(
-                            authentication,
-                            GRANT_ID
-                    );
+                    service.revoke(authentication, GRANT_ID);
                     return null;
                 }
         );
@@ -913,15 +858,402 @@ class SupportGrantServiceTest {
                 .audit(any(), any(), any());
     }
 
-    private <T> T asOwner(
-            Supplier<T> action
-    ) {
+    // ========================================================
+    // VALIDACAO DAS PERMISSOES
+    // ========================================================
+
+    @Test
+    void shouldRejectNullPermissionList() {
+
+        assertInvalidPermissions(null);
+    }
+
+    @Test
+    void shouldRejectEmptyPermissionList() {
+
+        assertInvalidPermissions(List.of());
+    }
+
+    @Test
+    void shouldRejectNullPermissionElement() {
+
+        assertInvalidPermissions(
+                Arrays.asList(BOOKING_READ, null)
+        );
+    }
+
+    @Test
+    void shouldRejectEmptyPermissionCode() {
+
+        assertInvalidPermissions(List.of(""));
+    }
+
+    @Test
+    void shouldRejectBlankPermissionCode() {
+
+        assertInvalidPermissions(List.of("   "));
+    }
+
+    @Test
+    void shouldRejectDuplicatePermissionCodes() {
+
+        assertInvalidPermissions(
+                List.of(BOOKING_READ, BOOKING_READ)
+        );
+    }
+
+    @Test
+    void shouldRejectPlatformPermissionCode() {
+
+        assertInvalidPermissions(
+                List.of("platform.support.grant")
+        );
+    }
+
+    @Test
+    void shouldRejectPermissionWithLeadingWhitespace() {
+
+        assertInvalidPermissions(
+                List.of(" " + BOOKING_READ)
+        );
+    }
+
+    @Test
+    void shouldRejectPermissionWithTrailingWhitespace() {
+
+        assertInvalidPermissions(
+                List.of(BOOKING_READ + " ")
+        );
+    }
+
+    @Test
+    void shouldRejectOversizedPermissionCode() {
+
+        assertInvalidPermissions(
+                List.of("tenant." + "a".repeat(144))
+        );
+    }
+
+    @Test
+    void shouldRejectMoreThanFiftyPermissions() {
+
+        List<String> permissions = IntStream.range(0, 51)
+                .mapToObj(index -> "tenant.test." + index)
+                .toList();
+
+        assertInvalidPermissions(permissions);
+    }
+
+    @Test
+    void shouldRejectUnknownPermission() {
+
+        assertCatalogRejection(
+                List.of("tenant.unknown.permission")
+        );
+    }
+
+    @Test
+    void shouldRejectFinancialPermissionOutsideCatalog() {
+
+        assertCatalogRejection(
+                List.of("tenant.finance.read")
+        );
+    }
+
+    @Test
+    void shouldRejectDisabledPermission() {
+
+        assertCatalogRejection(DEFAULT_PERMISSIONS);
+    }
+
+    @Test
+    void shouldRejectEntireCommandWhenOnePermissionIsNotAllowed() {
+
+        assertCatalogRejection(
+                List.of(
+                        BOOKING_READ,
+                        "tenant.finance.read"
+                )
+        );
+    }
+
+    @Test
+    void shouldSortPermissionsBeforeAcquiringCatalogLocks() {
+
+        List<String> requested = List.of(
+                SERVICE_READ,
+                BOOKING_READ,
+                AVAILABILITY_READ
+        );
+
+        List<String> expected = List.of(
+                AVAILABILITY_READ,
+                BOOKING_READ,
+                SERVICE_READ
+        );
+
+        allowEligibleBeneficiary(expected);
+
+        SupportGrant grant = asOwner(
+                () -> service.create(
+                        authentication,
+                        commandWithPermissions(requested)
+                )
+        );
+
+        assertEquals(
+                expected,
+                grant.permissionCodes()
+        );
+
+        InOrder order = inOrder(repository);
+
+        order.verify(repository)
+                .lockBeneficiary(USER_ID);
+
+        order.verify(repository)
+                .isEligibleBeneficiary(USER_ID);
+
+        order.verify(repository)
+                .isOperationalTenant(TENANT_ID);
+
+        order.verify(repository)
+                .lockAndValidateAllowedPermissions(expected);
+
+        order.verify(repository)
+                .hasActiveGrant(
+                        eq(USER_ID),
+                        eq(TENANT_ID),
+                        any(Instant.class)
+                );
+
+        order.verify(repository)
+                .insert(grant);
+
+        order.verify(repository)
+                .audit(
+                        ACTOR_ID,
+                        grant,
+                        "SUPPORT_GRANT_CREATED"
+                );
+    }
+
+    @Test
+    void shouldPersistImmutablePermissionSnapshot() {
+
+        List<String> requested =
+                new ArrayList<>(DEFAULT_PERMISSIONS);
+
+        allowEligibleBeneficiary();
+
+        SupportGrant grant = asOwner(
+                () -> service.create(
+                        authentication,
+                        commandWithPermissions(requested)
+                )
+        );
+
+        requested.add(SERVICE_READ);
+
+        assertEquals(
+                DEFAULT_PERMISSIONS,
+                grant.permissionCodes()
+        );
+
+        assertThrows(
+                UnsupportedOperationException.class,
+                () -> grant.permissionCodes().add(SERVICE_READ)
+        );
+
+        verify(repository).insert(grant);
+    }
+
+    @Test
+    void shouldAcceptFiftyEligiblePermissions() {
+
+        List<String> permissions = IntStream.range(0, 50)
+                .mapToObj(index -> "tenant.test." + index)
+                .sorted()
+                .toList();
+
+        allowEligibleBeneficiary(permissions);
+
+        SupportGrant grant = asOwner(
+                () -> service.create(
+                        authentication,
+                        commandWithPermissions(permissions)
+                )
+        );
+
+        assertEquals(
+                permissions,
+                grant.permissionCodes()
+        );
+
+        assertEquals(
+                50,
+                grant.permissionCodes().size()
+        );
+    }
+
+    // ========================================================
+    // CATALOGO DE PERMISSOES
+    // ========================================================
+
+    @Test
+    void shouldReturnAllowedPermissionsForOwner() {
+
+        List<SupportGrantPermission> permissions = List.of(
+                new SupportGrantPermission(
+                        BOOKING_READ,
+                        "Consultar agendamentos"
+                ),
+                new SupportGrantPermission(
+                        SERVICE_READ,
+                        "Consultar serviços"
+                )
+        );
+
+        when(
+                repository.findAllowedPermissions()
+        ).thenReturn(permissions);
+
+        List<SupportGrantPermission> result = asOwner(
+                () -> service.findAllowedPermissions(authentication)
+        );
+
+        assertEquals(permissions, result);
+
+        verify(repository).findAllowedPermissions();
+
+        verifyNoMoreInteractions(repository);
+    }
+
+    @Test
+    void shouldReturnImmutableCatalogSnapshot() {
+
+        List<SupportGrantPermission> permissions =
+                new ArrayList<>();
+
+        SupportGrantPermission bookingPermission =
+                new SupportGrantPermission(
+                        BOOKING_READ,
+                        "Consultar agendamentos"
+                );
+
+        permissions.add(bookingPermission);
+
+        when(
+                repository.findAllowedPermissions()
+        ).thenReturn(permissions);
+
+        List<SupportGrantPermission> result = asOwner(
+                () -> service.findAllowedPermissions(authentication)
+        );
+
+        permissions.clear();
+
+        assertEquals(
+                List.of(bookingPermission),
+                result
+        );
+
+        assertThrows(
+                UnsupportedOperationException.class,
+                result::clear
+        );
+    }
+
+    @Test
+    void shouldReturnEmptyCatalog() {
+
+        when(
+                repository.findAllowedPermissions()
+        ).thenReturn(List.of());
+
+        List<SupportGrantPermission> result = asOwner(
+                () -> service.findAllowedPermissions(authentication)
+        );
+
+        assertTrue(result.isEmpty());
+    }
+
+    @Test
+    void shouldRejectAnonymousCatalogAccess() {
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> service.findAllowedPermissions(null)
+        );
+
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void shouldRejectNonOwnerCatalogAccess() {
 
         try (
-                MockedStatic<PlatformOwnerAuthorization>
-                        owner = mockStatic(
-                        PlatformOwnerAuthorization.class
-                )
+                MockedStatic<PlatformOwnerAuthorization> owner =
+                        mockStatic(PlatformOwnerAuthorization.class)
+        ) {
+
+            owner.when(
+                    () -> PlatformOwnerAuthorization.isOwner(
+                            authentication,
+                            jdbc
+                    )
+            ).thenReturn(false);
+
+            assertThrows(
+                    AccessDeniedException.class,
+                    () -> service.findAllowedPermissions(authentication)
+            );
+        }
+
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void shouldRejectCatalogAccessWithoutRequiredPermission() {
+
+        try (
+                MockedStatic<PlatformOwnerAuthorization> owner =
+                        mockStatic(PlatformOwnerAuthorization.class)
+        ) {
+
+            owner.when(
+                    () -> PlatformOwnerAuthorization.isOwner(
+                            authentication,
+                            jdbc
+                    )
+            ).thenReturn(true);
+
+            when(
+                    authorization.can(
+                            authentication,
+                            "platform.support.grant",
+                            null
+                    )
+            ).thenReturn(false);
+
+            assertThrows(
+                    AccessDeniedException.class,
+                    () -> service.findAllowedPermissions(authentication)
+            );
+        }
+
+        verifyNoInteractions(repository);
+    }
+
+    // ========================================================
+    // HELPERS
+    // ========================================================
+
+    private <T> T asOwner(Supplier<T> action) {
+
+        try (
+                MockedStatic<PlatformOwnerAuthorization> owner =
+                        mockStatic(PlatformOwnerAuthorization.class)
         ) {
 
             owner.when(
@@ -945,22 +1277,75 @@ class SupportGrantServiceTest {
 
     private void allowEligibleBeneficiary() {
 
+        allowEligibleBeneficiary(DEFAULT_PERMISSIONS);
+    }
+
+    private void allowEligibleBeneficiary(
+            List<String> permissionCodes
+    ) {
+
         when(
-                repository.isEligibleBeneficiary(
-                        USER_ID
-                )
+                repository.isEligibleBeneficiary(USER_ID)
         ).thenReturn(true);
 
         when(
-                repository.isOperationalTenant(
-                        TENANT_ID
+                repository.isOperationalTenant(TENANT_ID)
+        ).thenReturn(true);
+
+        when(
+                repository.lockAndValidateAllowedPermissions(
+                        permissionCodes
                 )
         ).thenReturn(true);
     }
 
-    private void assertBadRequest(
-            Supplier<?> action
+    private void assertCatalogRejection(
+            List<String> permissionCodes
     ) {
+
+        when(
+                repository.isEligibleBeneficiary(USER_ID)
+        ).thenReturn(true);
+
+        when(
+                repository.isOperationalTenant(TENANT_ID)
+        ).thenReturn(true);
+
+        List<String> sortedPermissions =
+                permissionCodes.stream().sorted().toList();
+
+        when(
+                repository.lockAndValidateAllowedPermissions(
+                        sortedPermissions
+                )
+        ).thenReturn(false);
+
+        assertBadRequest(
+                () -> service.create(
+                        authentication,
+                        commandWithPermissions(permissionCodes)
+                )
+        );
+
+        verify(repository)
+                .lockAndValidateAllowedPermissions(sortedPermissions);
+
+        verify(repository, never())
+                .hasActiveGrant(any(), any(), any());
+
+        verifyNoPersistence();
+    }
+
+    private void verifyNoPersistence() {
+
+        verify(repository, never())
+                .insert(any());
+
+        verify(repository, never())
+                .audit(any(), any(), any());
+    }
+
+    private void assertBadRequest(Supplier<?> action) {
 
         assertStatus(
                 HttpStatus.BAD_REQUEST,
@@ -973,11 +1358,10 @@ class SupportGrantServiceTest {
             Supplier<?> action
     ) {
 
-        ResponseStatusException exception =
-                assertThrows(
-                        ResponseStatusException.class,
-                        () -> asOwner(action)
-                );
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> asOwner(action)
+        );
 
         assertEquals(
                 status,
@@ -985,23 +1369,37 @@ class SupportGrantServiceTest {
         );
     }
 
-    private void assertInvalidReason(
-            String reason
+    private void assertInvalidCommand(
+            SupportGrantUseCase.GrantCommand command
     ) {
 
         assertBadRequest(
-                () -> service.create(
-                        authentication,
-                        new SupportGrantUseCase.GrantCommand(
-                                USER_ID,
-                                TENANT_ID,
-                                reason,
-                                futureExpiration()
-                        )
-                )
+                () -> service.create(authentication, command)
         );
 
         verifyNoInteractions(repository);
+    }
+
+    private void assertInvalidPermissions(
+            List<String> permissionCodes
+    ) {
+
+        assertInvalidCommand(
+                commandWithPermissions(permissionCodes)
+        );
+    }
+
+    private void assertInvalidReason(String reason) {
+
+        assertInvalidCommand(
+                command(
+                        USER_ID,
+                        TENANT_ID,
+                        reason,
+                        futureExpiration(),
+                        DEFAULT_PERMISSIONS
+                )
+        );
     }
 
     private void assertInvalidPagination(
@@ -1027,11 +1425,7 @@ class SupportGrantServiceTest {
 
         asOwner(
                 () -> {
-                    service.revoke(
-                            authentication,
-                            GRANT_ID
-                    );
-
+                    service.revoke(authentication, GRANT_ID);
                     return null;
                 }
         );
@@ -1039,11 +1433,36 @@ class SupportGrantServiceTest {
 
     private SupportGrantUseCase.GrantCommand validCommand() {
 
-        return new SupportGrantUseCase.GrantCommand(
+        return commandWithPermissions(DEFAULT_PERMISSIONS);
+    }
+
+    private SupportGrantUseCase.GrantCommand commandWithPermissions(
+            List<String> permissionCodes
+    ) {
+
+        return command(
                 USER_ID,
                 TENANT_ID,
                 "Investigação de incidente",
-                futureExpiration()
+                futureExpiration(),
+                permissionCodes
+        );
+    }
+
+    private SupportGrantUseCase.GrantCommand command(
+            UUID userId,
+            UUID tenantId,
+            String reason,
+            Instant expiresAt,
+            List<String> permissionCodes
+    ) {
+
+        return new SupportGrantUseCase.GrantCommand(
+                userId,
+                tenantId,
+                reason,
+                expiresAt,
+                permissionCodes
         );
     }
 
@@ -1064,7 +1483,8 @@ class SupportGrantServiceTest {
                 "Investigação de incidente",
                 now.plusSeconds(3600),
                 null,
-                now.minusSeconds(60)
+                now.minusSeconds(60),
+                DEFAULT_PERMISSIONS
         );
     }
 }

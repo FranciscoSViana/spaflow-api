@@ -3,6 +3,7 @@ package com.spaflow.access.application;
 import com.spaflow.access.application.port.in.SupportGrantUseCase;
 import com.spaflow.access.application.port.out.SupportGrantRepositoryPort;
 import com.spaflow.access.domain.model.SupportGrant;
+import com.spaflow.access.domain.model.SupportGrantPermission;
 import com.spaflow.access.domain.model.SupportGrantStatus;
 import com.spaflow.shared.security.PermissionAuthorizationService;
 import com.spaflow.shared.security.PlatformOwnerAuthorization;
@@ -18,6 +19,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 
@@ -28,6 +30,8 @@ public class SupportGrantService implements SupportGrantUseCase {
             Duration.ofHours(24);
 
     private static final int MAX_PAGE_SIZE = 100;
+
+    private static final int MAX_PERMISSIONS = 50;
 
     private static final UUID NIL_UUID =
             new UUID(0L, 0L);
@@ -43,9 +47,23 @@ public class SupportGrantService implements SupportGrantUseCase {
             PermissionAuthorizationService authorization,
             JdbcTemplate jdbc
     ) {
+
         this.repository = repository;
         this.authorization = authorization;
         this.jdbc = jdbc;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<SupportGrantPermission> findAllowedPermissions(
+            Authentication authentication
+    ) {
+
+        requireOwner(authentication);
+
+        return List.copyOf(
+                repository.findAllowedPermissions()
+        );
     }
 
     @Override
@@ -58,6 +76,7 @@ public class SupportGrantService implements SupportGrantUseCase {
         UUID actorId = requireOwner(authentication);
 
         if (command == null) {
+
             throw badRequest("Concessão inválida");
         }
 
@@ -91,10 +110,11 @@ public class SupportGrantService implements SupportGrantUseCase {
             );
         }
 
-        /*
-         * Serializa concessões concorrentes para
-         * o mesmo beneficiário.
-         */
+        List<String> permissionCodes =
+                validatePermissionCodes(
+                        command.permissionCodes()
+                );
+
         repository.lockBeneficiary(
                 command.userId()
         );
@@ -114,6 +134,16 @@ public class SupportGrantService implements SupportGrantUseCase {
 
             throw badRequest(
                     "Estabelecimento indisponível"
+            );
+        }
+
+        if (!repository.lockAndValidateAllowedPermissions(
+                permissionCodes
+        )) {
+
+            throw badRequest(
+                    "Uma ou mais permissões não são elegíveis "
+                            + "para suporte"
             );
         }
 
@@ -150,7 +180,8 @@ public class SupportGrantService implements SupportGrantUseCase {
                 reason,
                 command.expiresAt(),
                 null,
-                now
+                now,
+                permissionCodes
         );
 
         repository.insert(grant);
@@ -196,10 +227,12 @@ public class SupportGrantService implements SupportGrantUseCase {
         requireOwner(authentication);
 
         if (userId != null) {
+
             requireUuid(userId);
         }
 
         if (tenantId != null) {
+
             requireUuid(tenantId);
         }
 
@@ -266,10 +299,8 @@ public class SupportGrantService implements SupportGrantUseCase {
         grant = repository.findById(grantId)
                 .orElseThrow(this::notFound);
 
-        /*
-         * Revogação idempotente.
-         */
         if (grant.revokedAt() != null) {
+
             return;
         }
 
@@ -301,6 +332,46 @@ public class SupportGrantService implements SupportGrantUseCase {
                 grant,
                 "SUPPORT_GRANT_REVOKED"
         );
+    }
+
+    private List<String> validatePermissionCodes(
+            List<String> permissionCodes
+    ) {
+
+        if (permissionCodes == null
+                || permissionCodes.isEmpty()
+                || permissionCodes.size() > MAX_PERMISSIONS) {
+
+            throw badRequest(
+                    "Selecione entre 1 e 50 permissões de suporte"
+            );
+        }
+
+        for (String code : permissionCodes) {
+
+            if (code == null
+                    || code.isBlank()
+                    || code.length() > 150
+                    || !code.startsWith("tenant.")
+                    || !code.equals(code.trim())) {
+
+                throw badRequest(
+                        "Código de permissão inválido"
+                );
+            }
+        }
+
+        if (new HashSet<>(permissionCodes).size()
+                != permissionCodes.size()) {
+
+            throw badRequest(
+                    "Não são permitidas permissões duplicadas"
+            );
+        }
+
+        return permissionCodes.stream()
+                .sorted()
+                .toList();
     }
 
     private UUID requireOwner(

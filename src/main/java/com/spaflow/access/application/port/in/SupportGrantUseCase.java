@@ -1,6 +1,7 @@
 package com.spaflow.access.application.port.in;
 
 import com.spaflow.access.domain.model.SupportGrant;
+import com.spaflow.access.domain.model.SupportGrantPermission;
 import com.spaflow.access.domain.model.SupportGrantStatus;
 import org.springframework.security.core.Authentication;
 
@@ -14,7 +15,8 @@ public interface SupportGrantUseCase {
             UUID userId,
             UUID tenantId,
             String reason,
-            Instant expiresAt
+            Instant expiresAt,
+            List<String> permissionCodes
     ) {
     }
 
@@ -27,9 +29,14 @@ public interface SupportGrantUseCase {
     ) {
 
         public GrantPage {
+
             content = List.copyOf(content);
         }
     }
+
+    List<SupportGrantPermission> findAllowedPermissions(
+            Authentication authentication
+    );
 
     SupportGrant create(
             Authentication authentication,

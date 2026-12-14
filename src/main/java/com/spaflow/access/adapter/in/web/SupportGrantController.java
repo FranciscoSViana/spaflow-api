@@ -2,6 +2,7 @@ package com.spaflow.access.adapter.in.web;
 
 import com.spaflow.access.application.port.in.SupportGrantUseCase;
 import com.spaflow.access.domain.model.SupportGrant;
+import com.spaflow.access.domain.model.SupportGrantPermission;
 import com.spaflow.access.domain.model.SupportGrantStatus;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -26,6 +27,7 @@ public class SupportGrantController {
     public SupportGrantController(
             SupportGrantUseCase useCase
     ) {
+
         this.useCase = useCase;
     }
 
@@ -42,8 +44,34 @@ public class SupportGrantController {
             String reason,
 
             @NotNull
-            Instant expiresAt
+            Instant expiresAt,
+
+            @NotNull
+            @Size(min = 1, max = 50)
+            List<
+                    @NotBlank
+                    @Size(max = 150)
+                            String
+                    > permissionCodes
     ) {
+    }
+
+    public record SupportGrantPermissionResponse(
+
+            String code,
+
+            String description
+    ) {
+
+        static SupportGrantPermissionResponse from(
+                SupportGrantPermission permission
+        ) {
+
+            return new SupportGrantPermissionResponse(
+                    permission.code(),
+                    permission.description()
+            );
+        }
     }
 
     public record SupportGrantResponse(
@@ -64,7 +92,9 @@ public class SupportGrantController {
 
             Instant createdAt,
 
-            SupportGrantStatus status
+            SupportGrantStatus status,
+
+            List<String> permissionCodes
     ) {
 
         static SupportGrantResponse from(
@@ -81,7 +111,8 @@ public class SupportGrantController {
                     grant.expiresAt(),
                     grant.revokedAt(),
                     grant.createdAt(),
-                    grant.statusAt(now)
+                    grant.statusAt(now),
+                    grant.permissionCodes()
             );
         }
     }
@@ -100,9 +131,29 @@ public class SupportGrantController {
     ) {
     }
 
+    @GetMapping("/permissions")
+    public ResponseEntity<List<SupportGrantPermissionResponse>>
+    findAllowedPermissions(
+            Authentication authentication
+    ) {
+
+        List<SupportGrantPermissionResponse> response =
+                useCase.findAllowedPermissions(authentication)
+                        .stream()
+                        .map(
+                                SupportGrantPermissionResponse::from
+                        )
+                        .toList();
+
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(response);
+    }
+
     @PostMapping
     public ResponseEntity<SupportGrantResponse> create(
             Authentication authentication,
+
             @Valid @RequestBody
             CreateSupportGrantRequest request
     ) {
@@ -113,7 +164,8 @@ public class SupportGrantController {
                         request.userId(),
                         request.tenantId(),
                         request.reason(),
-                        request.expiresAt()
+                        request.expiresAt(),
+                        request.permissionCodes()
                 )
         );
 

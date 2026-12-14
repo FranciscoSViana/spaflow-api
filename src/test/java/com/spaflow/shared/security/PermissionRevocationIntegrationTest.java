@@ -37,6 +37,9 @@ class PermissionRevocationIntegrationTest {
     private static final String BOOKING_READ =
             "tenant.bookings.read";
 
+    private static final String SERVICE_READ =
+            "tenant.services.read";
+
     private static final String FINANCE_MANAGE =
             "tenant.finance.manage";
 
@@ -54,7 +57,6 @@ class PermissionRevocationIntegrationTest {
     static void configureDatabase(
             DynamicPropertyRegistry registry
     ) {
-
         registry.add(
                 "spring.datasource.url",
                 postgres::getJdbcUrl
@@ -302,22 +304,13 @@ class PermissionRevocationIntegrationTest {
                 tenantA
         );
 
-        committed(() -> {
-
-            int affected = jdbc.update(
-                    """
-                            DELETE FROM access_user_overrides
-                            WHERE user_id = ?
-                              AND tenant_id = ?
-                              AND permission_code = ?
-                            """,
-                    userId,
-                    tenantA,
-                    FINANCE_MANAGE
-            );
-
-            assertEquals(1, affected);
-        });
+        committed(() ->
+                removeOverride(
+                        userId,
+                        tenantA,
+                        FINANCE_MANAGE
+                )
+        );
 
         assertDenied(
                 authentication,
@@ -518,10 +511,18 @@ class PermissionRevocationIntegrationTest {
     @Test
     void shouldAllowSupportWithActiveGrantAndPermission() {
 
-        prepareSupport(true);
+        prepareSupport(BOOKING_READ);
 
-        var authentication =
-                authentication(userId, null, "PLATFORM_SUPPORT");
+        committed(() ->
+                createOverride(
+                        userId,
+                        tenantA,
+                        BOOKING_READ,
+                        "ALLOW"
+                )
+        );
+
+        var authentication = supportAuthentication();
 
         assertAllowed(
                 authentication,
@@ -533,10 +534,15 @@ class PermissionRevocationIntegrationTest {
     @Test
     void shouldRejectSupportGrantWithoutIndividualPermission() {
 
-        prepareSupport(false);
+        prepareSupport(SERVICE_READ);
 
-        var authentication =
-                authentication(userId, null, "PLATFORM_SUPPORT");
+        var authentication = supportAuthentication();
+
+        assertAllowed(
+                authentication,
+                SERVICE_READ,
+                tenantA
+        );
 
         assertDenied(
                 authentication,
@@ -563,8 +569,7 @@ class PermissionRevocationIntegrationTest {
             );
         });
 
-        var authentication =
-                authentication(userId, null, "PLATFORM_SUPPORT");
+        var authentication = supportAuthentication();
 
         assertDenied(
                 authentication,
@@ -576,10 +581,9 @@ class PermissionRevocationIntegrationTest {
     @Test
     void shouldRejectSupportAfterGrantRevocation() {
 
-        UUID grantId = prepareSupport(true);
+        UUID grantId = prepareSupport(BOOKING_READ);
 
-        var authentication =
-                authentication(userId, null, "PLATFORM_SUPPORT");
+        var authentication = supportAuthentication();
 
         assertAllowed(
                 authentication,
@@ -611,15 +615,19 @@ class PermissionRevocationIntegrationTest {
                 BOOKING_READ,
                 tenantA
         );
+
+        assertGrantPermissionPreserved(
+                grantId,
+                BOOKING_READ
+        );
     }
 
     @Test
     void shouldRejectSupportAfterGrantExpiration() {
 
-        UUID grantId = prepareSupport(true);
+        UUID grantId = prepareSupport(BOOKING_READ);
 
-        var authentication =
-                authentication(userId, null, "PLATFORM_SUPPORT");
+        var authentication = supportAuthentication();
 
         assertAllowed(
                 authentication,
@@ -651,15 +659,19 @@ class PermissionRevocationIntegrationTest {
                 BOOKING_READ,
                 tenantA
         );
+
+        assertGrantPermissionPreserved(
+                grantId,
+                BOOKING_READ
+        );
     }
 
     @Test
     void shouldRejectSupportAfterPlatformMembershipRevocation() {
 
-        prepareSupport(true);
+        prepareSupport(BOOKING_READ);
 
-        var authentication =
-                authentication(userId, null, "PLATFORM_SUPPORT");
+        var authentication = supportAuthentication();
 
         assertAllowed(
                 authentication,
@@ -681,7 +693,7 @@ class PermissionRevocationIntegrationTest {
     @Test
     void shouldRejectSupportGrantFromAnotherTenant() {
 
-        prepareSupport(true);
+        prepareSupport(BOOKING_READ);
 
         committed(() ->
                 createOverride(
@@ -692,8 +704,7 @@ class PermissionRevocationIntegrationTest {
                 )
         );
 
-        var authentication =
-                authentication(userId, null, "PLATFORM_SUPPORT");
+        var authentication = supportAuthentication();
 
         assertAllowed(
                 authentication,
@@ -711,10 +722,18 @@ class PermissionRevocationIntegrationTest {
     @Test
     void shouldRejectSupportWhenIndividualPermissionIsDenied() {
 
-        prepareSupport(true);
+        prepareSupport(BOOKING_READ);
 
-        var authentication =
-                authentication(userId, null, "PLATFORM_SUPPORT");
+        committed(() ->
+                createOverride(
+                        userId,
+                        tenantA,
+                        BOOKING_READ,
+                        "ALLOW"
+                )
+        );
+
+        var authentication = supportAuthentication();
 
         assertAllowed(
                 authentication,
@@ -750,10 +769,9 @@ class PermissionRevocationIntegrationTest {
     @Test
     void shouldRejectSupportForSuspendedTenant() {
 
-        prepareSupport(true);
+        prepareSupport(BOOKING_READ);
 
-        var authentication =
-                authentication(userId, null, "PLATFORM_SUPPORT");
+        var authentication = supportAuthentication();
 
         assertAllowed(
                 authentication,
@@ -778,10 +796,9 @@ class PermissionRevocationIntegrationTest {
     @Test
     void shouldRejectSupportForDisabledUser() {
 
-        prepareSupport(true);
+        prepareSupport(BOOKING_READ);
 
-        var authentication =
-                authentication(userId, null, "PLATFORM_SUPPORT");
+        var authentication = supportAuthentication();
 
         assertAllowed(
                 authentication,
@@ -801,7 +818,244 @@ class PermissionRevocationIntegrationTest {
     }
 
     // =====================================================
-    // 4. PREPARACAO DE CENARIOS
+    // 4. REGRESSAO DO MODELO GRANULAR
+    // =====================================================
+
+    @Test
+    void shouldAllowExplicitSupportPermissionWithoutAllowOverride() {
+
+        prepareSupport(BOOKING_READ);
+
+        var authentication = supportAuthentication();
+
+        assertAllowed(
+                authentication,
+                BOOKING_READ,
+                tenantA
+        );
+
+        assertDenied(
+                authentication,
+                SERVICE_READ,
+                tenantA
+        );
+
+        assertDenied(
+                authentication,
+                FINANCE_MANAGE,
+                tenantA
+        );
+
+        assertDenied(
+                authentication,
+                BOOKING_READ,
+                tenantB
+        );
+    }
+
+    @Test
+    void shouldNotExpandSupportGrantAfterAllowOverrideCommit() {
+
+        prepareSupport(SERVICE_READ);
+
+        var authentication = supportAuthentication();
+
+        assertAllowed(
+                authentication,
+                SERVICE_READ,
+                tenantA
+        );
+
+        assertDenied(
+                authentication,
+                BOOKING_READ,
+                tenantA
+        );
+
+        committed(() ->
+                createOverride(
+                        userId,
+                        tenantA,
+                        BOOKING_READ,
+                        "ALLOW"
+                )
+        );
+
+        assertDenied(
+                authentication,
+                BOOKING_READ,
+                tenantA
+        );
+
+        assertAllowed(
+                authentication,
+                SERVICE_READ,
+                tenantA
+        );
+    }
+
+    @Test
+    void shouldPreserveExplicitSupportPermissionAfterAllowRemoval() {
+
+        UUID grantId = prepareSupport(BOOKING_READ);
+
+        committed(() ->
+                createOverride(
+                        userId,
+                        tenantA,
+                        BOOKING_READ,
+                        "ALLOW"
+                )
+        );
+
+        var authentication = supportAuthentication();
+
+        assertAllowed(
+                authentication,
+                BOOKING_READ,
+                tenantA
+        );
+
+        committed(() ->
+                removeOverride(
+                        userId,
+                        tenantA,
+                        BOOKING_READ
+                )
+        );
+
+        assertAllowed(
+                authentication,
+                BOOKING_READ,
+                tenantA
+        );
+
+        assertGrantPermissionPreserved(
+                grantId,
+                BOOKING_READ
+        );
+    }
+
+    @Test
+    void shouldRestoreExplicitSupportPermissionAfterDenyRemoval() {
+
+        UUID grantId = prepareSupport(BOOKING_READ);
+
+        var authentication = supportAuthentication();
+
+        assertAllowed(
+                authentication,
+                BOOKING_READ,
+                tenantA
+        );
+
+        committed(() ->
+                createOverride(
+                        userId,
+                        tenantA,
+                        BOOKING_READ,
+                        "DENY"
+                )
+        );
+
+        assertDenied(
+                authentication,
+                BOOKING_READ,
+                tenantA
+        );
+
+        committed(() ->
+                removeOverride(
+                        userId,
+                        tenantA,
+                        BOOKING_READ
+                )
+        );
+
+        assertAllowed(
+                authentication,
+                BOOKING_READ,
+                tenantA
+        );
+
+        assertDenied(
+                authentication,
+                SERVICE_READ,
+                tenantA
+        );
+
+        assertGrantPermissionPreserved(
+                grantId,
+                BOOKING_READ
+        );
+    }
+
+    @Test
+    void shouldRejectSupportAfterCatalogPermissionDisabled() {
+
+        UUID grantId = prepareSupport(
+                BOOKING_READ,
+                SERVICE_READ
+        );
+
+        var authentication = supportAuthentication();
+
+        assertAllowed(
+                authentication,
+                BOOKING_READ,
+                tenantA
+        );
+
+        assertAllowed(
+                authentication,
+                SERVICE_READ,
+                tenantA
+        );
+
+        try {
+
+            committed(() ->
+                    updateAllowedPermissionStatus(
+                            BOOKING_READ,
+                            false
+                    )
+            );
+
+            assertDenied(
+                    authentication,
+                    BOOKING_READ,
+                    tenantA
+            );
+
+            assertAllowed(
+                    authentication,
+                    SERVICE_READ,
+                    tenantA
+            );
+
+            assertGrantPermissionPreserved(
+                    grantId,
+                    BOOKING_READ
+            );
+
+            assertGrantPermissionPreserved(
+                    grantId,
+                    SERVICE_READ
+            );
+
+        } finally {
+
+            committed(() ->
+                    updateAllowedPermissionStatus(
+                            BOOKING_READ,
+                            true
+                    )
+            );
+        }
+    }
+
+    // =====================================================
+    // 5. PREPARACAO DE CENARIOS
     // =====================================================
 
     private void prepareTenantStaff() {
@@ -895,8 +1149,26 @@ class PermissionRevocationIntegrationTest {
     }
 
     private UUID prepareSupport(
-            boolean includePermission
+            String... permissionCodes
     ) {
+
+        assertNotNull(permissionCodes);
+
+        assertTrue(
+                permissionCodes.length > 0,
+                "A support grant must contain permissions"
+        );
+
+        List<String> permissions =
+                List.of(permissionCodes);
+
+        assertEquals(
+                permissions.size(),
+                permissions.stream()
+                        .distinct()
+                        .count(),
+                "Duplicate support permissions"
+        );
 
         UUID grantId = UUID.randomUUID();
 
@@ -932,22 +1204,47 @@ class PermissionRevocationIntegrationTest {
                     )
             );
 
-            if (includePermission) {
+            for (String permission : permissions) {
 
-                createOverride(
-                        userId,
-                        tenantA,
-                        BOOKING_READ,
-                        "ALLOW"
+                assertEquals(
+                        1,
+                        jdbc.update(
+                                """
+                                        INSERT INTO access_support_grant_permissions (
+                                            grant_id,
+                                            permission_code
+                                        )
+                                        VALUES (?, ?)
+                                        """,
+                                grantId,
+                                permission
+                        )
                 );
             }
         });
+
+        Long persistedPermissions = jdbc.queryForObject(
+                """
+                        SELECT COUNT(*)
+                        FROM access_support_grant_permissions
+                        WHERE grant_id = ?
+                        """,
+                Long.class,
+                grantId
+        );
+
+        assertNotNull(persistedPermissions);
+
+        assertEquals(
+                (long) permissions.size(),
+                persistedPermissions.longValue()
+        );
 
         return grantId;
     }
 
     // =====================================================
-    // 5. FIXTURES
+    // 6. FIXTURES
     // =====================================================
 
     private void createTenant(UUID id) {
@@ -1055,8 +1352,30 @@ class PermissionRevocationIntegrationTest {
     }
 
     // =====================================================
-    // 6. MUTACOES
+    // 7. MUTACOES
     // =====================================================
+
+    private void removeOverride(
+            UUID targetUser,
+            UUID targetTenant,
+            String permission
+    ) {
+
+        assertEquals(
+                1,
+                jdbc.update(
+                        """
+                                DELETE FROM access_user_overrides
+                                WHERE user_id = ?
+                                  AND tenant_id = ?
+                                  AND permission_code = ?
+                                """,
+                        targetUser,
+                        targetTenant,
+                        permission
+                )
+        );
+    }
 
     private void updateUserStatus(String status) {
 
@@ -1112,14 +1431,65 @@ class PermissionRevocationIntegrationTest {
         );
     }
 
+    private void updateAllowedPermissionStatus(
+            String permission,
+            boolean enabled
+    ) {
+
+        assertEquals(
+                1,
+                jdbc.update(
+                        """
+                                UPDATE access_support_allowed_permissions
+                                SET enabled = ?
+                                WHERE permission_code = ?
+                                """,
+                        enabled,
+                        permission
+                )
+        );
+    }
+
     // =====================================================
-    // 7. TRANSACOES E ASSERTIONS
+    // 8. TRANSACOES E ASSERTIONS
     // =====================================================
 
     private void committed(Runnable operation) {
 
         transactions.executeWithoutResult(
                 transaction -> operation.run()
+        );
+    }
+
+    private void assertGrantPermissionPreserved(
+            UUID grantId,
+            String permission
+    ) {
+
+        Long count = jdbc.queryForObject(
+                """
+                        SELECT COUNT(*)
+                        FROM access_support_grant_permissions gp
+                        INNER JOIN access_support_grants g
+                            ON g.id = gp.grant_id
+                        WHERE gp.grant_id = ?
+                          AND gp.permission_code = ?
+                          AND g.user_id = ?
+                          AND g.tenant_id = ?
+                        """,
+                Long.class,
+                grantId,
+                permission,
+                userId,
+                tenantA
+        );
+
+        assertNotNull(count);
+
+        assertEquals(
+                1L,
+                count.longValue(),
+                "Historical support permission must be preserved"
         );
     }
 
@@ -1162,8 +1532,17 @@ class PermissionRevocationIntegrationTest {
     }
 
     // =====================================================
-    // 8. AUTENTICACAO
+    // 9. AUTENTICACAO
     // =====================================================
+
+    private JwtAuthenticationToken supportAuthentication() {
+
+        return authentication(
+                userId,
+                null,
+                "PLATFORM_SUPPORT"
+        );
+    }
 
     private JwtAuthenticationToken authentication(
             UUID targetUser,
@@ -1179,9 +1558,12 @@ class PermissionRevocationIntegrationTest {
         claims.put("role", role);
 
         if (targetTenant != null) {
+
             claims.put("context", "TENANT");
             claims.put("tenant_id", targetTenant.toString());
+
         } else {
+
             claims.put("context", "PLATFORM");
         }
 

@@ -3,6 +3,7 @@ package com.spaflow.shared.config;
 import com.spaflow.shared.security.AdministrativeAuthorizationManager;
 import com.spaflow.shared.security.AuthenticationEndpointPolicy;
 import com.spaflow.shared.security.JwtRoleConverter;
+import com.spaflow.shared.security.PlatformMonitoringAuthorizationManager;
 import com.spaflow.shared.security.SpaFlowCsrfTokenRequestHandler;
 import jakarta.servlet.DispatcherType;
 import org.springframework.context.annotation.Bean;
@@ -28,9 +29,13 @@ public class SecurityConfig {
     private final AdministrativeAuthorizationManager
             administrativeAuthorizationManager;
 
+    private final PlatformMonitoringAuthorizationManager
+            platformMonitoringAuthorizationManager;
+
     public SecurityConfig(
             JwtRoleConverter jwtRoleConverter,
             AdministrativeAuthorizationManager administrativeAuthorizationManager,
+            PlatformMonitoringAuthorizationManager platformMonitoringAuthorizationManager,
             Environment environment
     ) {
 
@@ -38,6 +43,9 @@ public class SecurityConfig {
 
         this.administrativeAuthorizationManager =
                 administrativeAuthorizationManager;
+
+        this.platformMonitoringAuthorizationManager =
+                platformMonitoringAuthorizationManager;
 
         this.httpSecurityPolicy =
                 new HttpSecurityPolicy(environment);
@@ -230,6 +238,14 @@ public class SecurityConfig {
                         .requestMatchers(
                                 "/api/v1/access/**"
                         ).access(administrativeAuthorizationManager)
+
+                        // MONITORAMENTO GLOBAL DA PLATAFORMA
+
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/platform/dashboard/tenants",
+                                "/api/v1/platform/audit/events"
+                        ).access(platformMonitoringAuthorizationManager)
 
                         // =====================================
                         // INFRAESTRUTURA

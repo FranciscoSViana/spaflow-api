@@ -1,6 +1,7 @@
 package com.spaflow.access.application.port.out;
 
 import com.spaflow.access.domain.model.SupportGrant;
+import com.spaflow.access.domain.model.SupportGrantPermission;
 import com.spaflow.access.domain.model.SupportGrantStatus;
 
 import java.time.Instant;
@@ -15,6 +16,12 @@ public interface SupportGrantRepositoryPort {
     boolean isEligibleBeneficiary(UUID userId);
 
     boolean isOperationalTenant(UUID tenantId);
+
+    List<SupportGrantPermission> findAllowedPermissions();
+
+    boolean lockAndValidateAllowedPermissions(
+            List<String> permissionCodes
+    );
 
     boolean hasActiveGrant(
             UUID userId,

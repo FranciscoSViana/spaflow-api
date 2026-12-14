@@ -3,6 +3,9 @@ package com.spaflow.access.domain.model;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -27,34 +30,34 @@ class SupportGrantTest {
     private static final Instant EXPIRES_AT =
             CREATED_AT.plusSeconds(3600);
 
+    private static final String BOOKING_READ =
+            "tenant.bookings.read";
+
+    private static final String SERVICE_READ =
+            "tenant.services.read";
+
+    private static final String AVAILABILITY_READ =
+            "tenant.availability.read";
+
+    private static final List<String> DEFAULT_PERMISSIONS =
+            List.of(BOOKING_READ);
+
     @Test
     void shouldCreateValidGrant() {
 
         SupportGrant grant = createGrant(null);
 
         assertAll(
+                () -> assertEquals(GRANT_ID, grant.id()),
+                () -> assertEquals(USER_ID, grant.userId()),
+                () -> assertEquals(TENANT_ID, grant.tenantId()),
+                () -> assertEquals(ACTOR_ID, grant.grantedBy()),
+                () -> assertEquals(EXPIRES_AT, grant.expiresAt()),
+                () -> assertEquals(CREATED_AT, grant.createdAt()),
+                () -> assertNull(grant.revokedAt()),
                 () -> assertEquals(
-                        GRANT_ID,
-                        grant.id()
-                ),
-                () -> assertEquals(
-                        USER_ID,
-                        grant.userId()
-                ),
-                () -> assertEquals(
-                        TENANT_ID,
-                        grant.tenantId()
-                ),
-                () -> assertEquals(
-                        ACTOR_ID,
-                        grant.grantedBy()
-                ),
-                () -> assertEquals(
-                        EXPIRES_AT,
-                        grant.expiresAt()
-                ),
-                () -> assertNull(
-                        grant.revokedAt()
+                        DEFAULT_PERMISSIONS,
+                        grant.permissionCodes()
                 )
         );
     }
@@ -62,22 +65,18 @@ class SupportGrantTest {
     @Test
     void shouldBeActiveAtCreation() {
 
-        SupportGrant grant = createGrant(null);
-
         assertEquals(
                 SupportGrantStatus.ACTIVE,
-                grant.statusAt(CREATED_AT)
+                createGrant(null).statusAt(CREATED_AT)
         );
     }
 
     @Test
     void shouldBeActiveImmediatelyBeforeExpiration() {
 
-        SupportGrant grant = createGrant(null);
-
         assertEquals(
                 SupportGrantStatus.ACTIVE,
-                grant.statusAt(
+                createGrant(null).statusAt(
                         EXPIRES_AT.minusNanos(1)
                 )
         );
@@ -86,22 +85,18 @@ class SupportGrantTest {
     @Test
     void shouldExpireExactlyAtExpirationTime() {
 
-        SupportGrant grant = createGrant(null);
-
         assertEquals(
                 SupportGrantStatus.EXPIRED,
-                grant.statusAt(EXPIRES_AT)
+                createGrant(null).statusAt(EXPIRES_AT)
         );
     }
 
     @Test
     void shouldRemainExpiredAfterExpiration() {
 
-        SupportGrant grant = createGrant(null);
-
         assertEquals(
                 SupportGrantStatus.EXPIRED,
-                grant.statusAt(
+                createGrant(null).statusAt(
                         EXPIRES_AT.plusSeconds(1)
                 )
         );
@@ -113,12 +108,9 @@ class SupportGrantTest {
         Instant revokedAt =
                 CREATED_AT.plusSeconds(600);
 
-        SupportGrant grant =
-                createGrant(revokedAt);
-
         assertEquals(
                 SupportGrantStatus.REVOKED,
-                grant.statusAt(revokedAt)
+                createGrant(revokedAt).statusAt(revokedAt)
         );
     }
 
@@ -131,9 +123,7 @@ class SupportGrantTest {
 
         assertEquals(
                 SupportGrantStatus.REVOKED,
-                grant.statusAt(
-                        EXPIRES_AT.plusSeconds(1)
-                )
+                grant.statusAt(EXPIRES_AT.plusSeconds(1))
         );
     }
 
@@ -141,8 +131,7 @@ class SupportGrantTest {
     void shouldIdentifyActiveGrant() {
 
         assertTrue(
-                createGrant(null)
-                        .isActiveAt(CREATED_AT)
+                createGrant(null).isActiveAt(CREATED_AT)
         );
     }
 
@@ -150,8 +139,7 @@ class SupportGrantTest {
     void shouldNotIdentifyExpiredGrantAsActive() {
 
         assertFalse(
-                createGrant(null)
-                        .isActiveAt(EXPIRES_AT)
+                createGrant(null).isActiveAt(EXPIRES_AT)
         );
     }
 
@@ -162,8 +150,7 @@ class SupportGrantTest {
                 CREATED_AT.plusSeconds(600);
 
         assertFalse(
-                createGrant(revokedAt)
-                        .isActiveAt(revokedAt)
+                createGrant(revokedAt).isActiveAt(revokedAt)
         );
     }
 
@@ -180,7 +167,8 @@ class SupportGrantTest {
                         "Suporte técnico",
                         EXPIRES_AT,
                         null,
-                        CREATED_AT
+                        CREATED_AT,
+                        DEFAULT_PERMISSIONS
                 )
         );
     }
@@ -198,7 +186,8 @@ class SupportGrantTest {
                         "Suporte técnico",
                         EXPIRES_AT,
                         null,
-                        CREATED_AT
+                        CREATED_AT,
+                        DEFAULT_PERMISSIONS
                 )
         );
     }
@@ -216,7 +205,8 @@ class SupportGrantTest {
                         "Suporte técnico",
                         EXPIRES_AT,
                         null,
-                        CREATED_AT
+                        CREATED_AT,
+                        DEFAULT_PERMISSIONS
                 )
         );
     }
@@ -234,7 +224,8 @@ class SupportGrantTest {
                         "Suporte técnico",
                         EXPIRES_AT,
                         null,
-                        CREATED_AT
+                        CREATED_AT,
+                        DEFAULT_PERMISSIONS
                 )
         );
     }
@@ -292,9 +283,7 @@ class SupportGrantTest {
 
         assertThrows(
                 IllegalArgumentException.class,
-                () -> createGrantWithExpiration(
-                        CREATED_AT
-                )
+                () -> createGrantWithExpiration(CREATED_AT)
         );
     }
 
@@ -331,7 +320,8 @@ class SupportGrantTest {
                         "Suporte técnico",
                         EXPIRES_AT,
                         null,
-                        null
+                        null,
+                        DEFAULT_PERMISSIONS
                 )
         );
     }
@@ -341,10 +331,240 @@ class SupportGrantTest {
 
         assertThrows(
                 NullPointerException.class,
-                () -> createGrant(null)
-                        .statusAt(null)
+                () -> createGrant(null).statusAt(null)
         );
     }
+
+    // ========================================================
+    // PERMISSOES TEMPORARIAS
+    // ========================================================
+
+    @Test
+    void shouldAcceptMultiplePermissions() {
+
+        SupportGrant grant = createGrantWithPermissions(
+                List.of(
+                        BOOKING_READ,
+                        SERVICE_READ,
+                        AVAILABILITY_READ
+                )
+        );
+
+        assertEquals(
+                3,
+                grant.permissionCodes().size()
+        );
+
+        assertTrue(
+                grant.containsPermission(BOOKING_READ)
+        );
+
+        assertTrue(
+                grant.containsPermission(SERVICE_READ)
+        );
+
+        assertTrue(
+                grant.containsPermission(AVAILABILITY_READ)
+        );
+    }
+
+    @Test
+    void shouldSortPermissionCodes() {
+
+        SupportGrant grant = createGrantWithPermissions(
+                List.of(
+                        SERVICE_READ,
+                        BOOKING_READ,
+                        AVAILABILITY_READ
+                )
+        );
+
+        assertEquals(
+                List.of(
+                        AVAILABILITY_READ,
+                        BOOKING_READ,
+                        SERVICE_READ
+                ),
+                grant.permissionCodes()
+        );
+    }
+
+    @Test
+    void shouldProtectPermissionsFromSourceListMutation() {
+
+        List<String> permissions =
+                new ArrayList<>();
+
+        permissions.add(BOOKING_READ);
+
+        SupportGrant grant =
+                createGrantWithPermissions(permissions);
+
+        permissions.add(SERVICE_READ);
+        permissions.clear();
+
+        assertEquals(
+                List.of(BOOKING_READ),
+                grant.permissionCodes()
+        );
+    }
+
+    @Test
+    void shouldExposeImmutablePermissionList() {
+
+        SupportGrant grant = createGrant(null);
+
+        assertThrows(
+                UnsupportedOperationException.class,
+                () -> grant.permissionCodes().add(SERVICE_READ)
+        );
+    }
+
+    @Test
+    void shouldRejectNullPermissionList() {
+
+        assertThrows(
+                NullPointerException.class,
+                () -> createGrantWithPermissions(null)
+        );
+    }
+
+    @Test
+    void shouldRejectNullPermissionElement() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> createGrantWithPermissions(
+                        Arrays.asList(BOOKING_READ, null)
+                )
+        );
+    }
+
+    @Test
+    void shouldRejectBlankPermission() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> createGrantWithPermissions(
+                        List.of("   ")
+                )
+        );
+    }
+
+    @Test
+    void shouldRejectPermissionWithSurroundingWhitespace() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> createGrantWithPermissions(
+                        List.of(BOOKING_READ + " ")
+                )
+        );
+    }
+
+    @Test
+    void shouldRejectPlatformPermission() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> createGrantWithPermissions(
+                        List.of("platform.support.grant")
+                )
+        );
+    }
+
+    @Test
+    void shouldRejectPermissionLongerThanOneHundredFiftyCharacters() {
+
+        String permission =
+                "tenant." + "a".repeat(144);
+
+        assertEquals(151, permission.length());
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> createGrantWithPermissions(
+                        List.of(permission)
+                )
+        );
+    }
+
+    @Test
+    void shouldRejectDuplicatePermissions() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> createGrantWithPermissions(
+                        List.of(BOOKING_READ, BOOKING_READ)
+                )
+        );
+    }
+
+    @Test
+    void shouldNotContainPermissionOutsideGrant() {
+
+        SupportGrant grant = createGrant(null);
+
+        assertAll(
+                () -> assertFalse(
+                        grant.containsPermission(SERVICE_READ)
+                ),
+                () -> assertFalse(
+                        grant.containsPermission(null)
+                ),
+                () -> assertFalse(
+                        grant.containsPermission(
+                                "platform.support.grant"
+                        )
+                )
+        );
+    }
+
+    @Test
+    void shouldRepresentLegacyGrantWithoutPermissions() {
+
+        SupportGrant grant = new SupportGrant(
+                GRANT_ID,
+                USER_ID,
+                TENANT_ID,
+                ACTOR_ID,
+                "Concessão histórica",
+                EXPIRES_AT,
+                CREATED_AT.plusSeconds(600),
+                CREATED_AT,
+                List.of()
+        );
+
+        assertAll(
+                () -> assertTrue(
+                        grant.permissionCodes().isEmpty()
+                ),
+                () -> assertFalse(
+                        grant.containsPermission(BOOKING_READ)
+                ),
+                () -> assertEquals(
+                        SupportGrantStatus.REVOKED,
+                        grant.statusAt(
+                                CREATED_AT.plusSeconds(700)
+                        )
+                )
+        );
+    }
+
+    @Test
+    void shouldRejectRevocationBeforeCreation() {
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> createGrant(
+                        CREATED_AT.minusNanos(1)
+                )
+        );
+    }
+
+    // ========================================================
+    // HELPERS
+    // ========================================================
 
     private SupportGrant createGrant(
             Instant revokedAt
@@ -358,7 +578,8 @@ class SupportGrantTest {
                 "Investigação de incidente",
                 EXPIRES_AT,
                 revokedAt,
-                CREATED_AT
+                CREATED_AT,
+                DEFAULT_PERMISSIONS
         );
     }
 
@@ -374,7 +595,8 @@ class SupportGrantTest {
                 reason,
                 EXPIRES_AT,
                 null,
-                CREATED_AT
+                CREATED_AT,
+                DEFAULT_PERMISSIONS
         );
     }
 
@@ -390,7 +612,25 @@ class SupportGrantTest {
                 "Suporte técnico",
                 expiresAt,
                 null,
-                CREATED_AT
+                CREATED_AT,
+                DEFAULT_PERMISSIONS
+        );
+    }
+
+    private SupportGrant createGrantWithPermissions(
+            List<String> permissions
+    ) {
+
+        return new SupportGrant(
+                GRANT_ID,
+                USER_ID,
+                TENANT_ID,
+                ACTOR_ID,
+                "Suporte técnico",
+                EXPIRES_AT,
+                null,
+                CREATED_AT,
+                permissions
         );
     }
 }
