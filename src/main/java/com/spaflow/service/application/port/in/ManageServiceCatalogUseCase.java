@@ -20,6 +20,24 @@ public interface ManageServiceCatalogUseCase {
 
     List<ServiceCategory> listCategories(UUID tenantId);
 
+    ServiceCategory getCategory(
+            UUID tenantId,
+            UUID categoryId
+    );
+
+    ServiceCategory updateCategory(
+            UUID tenantId,
+            UUID categoryId,
+            String name,
+            String description
+    );
+
+    ServiceCategory changeCategoryStatus(
+            UUID tenantId,
+            UUID categoryId,
+            boolean active
+    );
+
     SpaService createService(
             UUID tenantId,
             UUID categoryId,

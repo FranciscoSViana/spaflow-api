@@ -9,8 +9,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Repository
-public class ServiceCategoryPersistenceAdapter
-        implements ServiceCategoryRepositoryPort {
+public class ServiceCategoryPersistenceAdapter implements ServiceCategoryRepositoryPort {
 
     private final SpringDataServiceCategoryRepository repository;
 
@@ -22,6 +21,7 @@ public class ServiceCategoryPersistenceAdapter
 
     @Override
     public ServiceCategory save(ServiceCategory category) {
+
         return repository.saveAndFlush(
                 new ServiceCategoryJpaEntity(category)
         ).toDomain();
@@ -32,6 +32,7 @@ public class ServiceCategoryPersistenceAdapter
             UUID id,
             UUID tenantId
     ) {
+
         return repository.findByIdAndTenantId(id, tenantId)
                 .map(ServiceCategoryJpaEntity::toDomain);
     }
@@ -41,16 +42,36 @@ public class ServiceCategoryPersistenceAdapter
             UUID tenantId,
             String name
     ) {
+
         return repository.existsByTenantIdAndNameIgnoreCase(
-                tenantId, name
+                tenantId,
+                name
         );
+    }
+
+    @Override
+    public boolean existsByTenantIdAndNameIgnoreCaseAndIdNot(
+            UUID tenantId,
+            String name,
+            UUID id
+    ) {
+
+        return repository
+                .existsByTenantIdAndNameIgnoreCaseAndIdNot(
+                        tenantId,
+                        name,
+                        id
+                );
     }
 
     @Override
     public List<ServiceCategory> findAllByTenantId(
             UUID tenantId
     ) {
-        return repository.findAllByTenantIdOrderByNameAsc(tenantId)
+
+        return repository.findAllByTenantIdOrderByNameAsc(
+                        tenantId
+                )
                 .stream()
                 .map(ServiceCategoryJpaEntity::toDomain)
                 .toList();

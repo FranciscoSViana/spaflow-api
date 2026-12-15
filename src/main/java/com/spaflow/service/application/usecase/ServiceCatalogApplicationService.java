@@ -12,6 +12,7 @@ import com.spaflow.service.domain.model.ServiceStatus;
 import com.spaflow.service.domain.model.SpaService;
 import com.spaflow.shared.application.port.out.ScheduleLockPort;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,8 +32,10 @@ public class ServiceCatalogApplicationService implements ManageServiceCatalogUse
 
     public ServiceCatalogApplicationService(
             ServiceCategoryRepositoryPort categories,
-            SpaServiceRepositoryPort services, ScheduleLockPort scheduleLock
+            SpaServiceRepositoryPort services,
+            ScheduleLockPort scheduleLock
     ) {
+
         this.categories = categories;
         this.services = services;
         this.scheduleLock = scheduleLock;
@@ -45,6 +48,9 @@ public class ServiceCatalogApplicationService implements ManageServiceCatalogUse
             String name,
             String description
     ) {
+
+        scheduleLock.acquire(tenantId);
+
         ServiceCategory category = ServiceCategory.create(
                 tenantId,
                 name,
@@ -55,6 +61,7 @@ public class ServiceCatalogApplicationService implements ManageServiceCatalogUse
                 tenantId,
                 category.name()
         )) {
+
             throw new ServiceAlreadyExistsException(
                     "Já existe uma categoria com esse nome."
             );
@@ -66,7 +73,106 @@ public class ServiceCatalogApplicationService implements ManageServiceCatalogUse
     @Override
     @Transactional(readOnly = true)
     public List<ServiceCategory> listCategories(UUID tenantId) {
+
         return categories.findAllByTenantId(tenantId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ServiceCategory getCategory(
+            UUID tenantId,
+            UUID categoryId
+    ) {
+
+        return categories.findByIdAndTenantId(
+                categoryId,
+                tenantId
+        ).orElseThrow(
+                ServiceCategoryNotFoundException::new
+        );
+    }
+
+    @Override
+    @Transactional
+    public ServiceCategory updateCategory(
+            UUID tenantId,
+            UUID categoryId,
+            String name,
+            String description
+    ) {
+
+        scheduleLock.acquire(tenantId);
+
+        ServiceCategory current = getCategory(
+                tenantId,
+                categoryId
+        );
+
+        ServiceCategory updated = current.update(
+                name,
+                description
+        );
+
+        if (current == updated) {
+            return current;
+        }
+
+        if (categories
+                .existsByTenantIdAndNameIgnoreCaseAndIdNot(
+                        tenantId,
+                        updated.name(),
+                        categoryId
+                )) {
+
+            throw new ServiceAlreadyExistsException(
+                    "Já existe outra categoria com esse nome."
+            );
+        }
+
+        return categories.save(updated);
+    }
+
+    @Override
+    @Transactional
+    public ServiceCategory changeCategoryStatus(
+            UUID tenantId,
+            UUID categoryId,
+            boolean active
+    ) {
+
+        scheduleLock.acquire(tenantId);
+
+        ServiceCategory current = getCategory(
+                tenantId,
+                categoryId
+        );
+
+        if (current.active() == active) {
+            return current;
+        }
+
+        if (!active) {
+
+            boolean hasActiveServices = services.search(
+                    tenantId,
+                    "",
+                    categoryId,
+                    ServiceStatus.ACTIVE,
+                    PageRequest.of(0, 1)
+            ).hasContent();
+
+            if (hasActiveServices) {
+
+                throw new ServiceDomainException(
+                        "Não é possível desativar uma categoria "
+                                + "que possui serviços ativos."
+                );
+            }
+        }
+
+        return categories.save(
+                current.changeStatus(active)
+        );
     }
 
     @Override
@@ -81,6 +187,8 @@ public class ServiceCatalogApplicationService implements ManageServiceCatalogUse
             Integer bufferAfterMinutes,
             BigDecimal price
     ) {
+
+        scheduleLock.acquire(tenantId);
 
         requireActiveCategory(tenantId, categoryId);
 
@@ -109,6 +217,7 @@ public class ServiceCatalogApplicationService implements ManageServiceCatalogUse
                 tenantId,
                 service.name()
         )) {
+
             throw new ServiceAlreadyExistsException(
                     "Já existe um serviço com esse nome."
             );
@@ -123,10 +232,13 @@ public class ServiceCatalogApplicationService implements ManageServiceCatalogUse
             UUID tenantId,
             UUID serviceId
     ) {
+
         return services.findByIdAndTenantId(
                 serviceId,
                 tenantId
-        ).orElseThrow(ServiceNotFoundException::new);
+        ).orElseThrow(
+                ServiceNotFoundException::new
+        );
     }
 
     @Override
@@ -138,6 +250,7 @@ public class ServiceCatalogApplicationService implements ManageServiceCatalogUse
             ServiceStatus status,
             Pageable pageable
     ) {
+
         return services.search(
                 tenantId,
                 search == null ? "" : search.trim(),
@@ -160,6 +273,7 @@ public class ServiceCatalogApplicationService implements ManageServiceCatalogUse
             Integer bufferAfterMinutes,
             BigDecimal price
     ) {
+
         scheduleLock.acquire(tenantId);
 
         SpaService current = getService(
@@ -194,6 +308,7 @@ public class ServiceCatalogApplicationService implements ManageServiceCatalogUse
                 updated.name(),
                 serviceId
         )) {
+
             throw new ServiceAlreadyExistsException(
                     "Já existe outro serviço com esse nome."
             );
@@ -209,6 +324,7 @@ public class ServiceCatalogApplicationService implements ManageServiceCatalogUse
             UUID serviceId,
             ServiceStatus status
     ) {
+
         scheduleLock.acquire(tenantId);
 
         SpaService current = getService(
@@ -217,8 +333,17 @@ public class ServiceCatalogApplicationService implements ManageServiceCatalogUse
         );
 
         if (status == null) {
+
             throw new ServiceDomainException(
                     "O status é obrigatório."
+            );
+        }
+
+        if (status == ServiceStatus.ACTIVE) {
+
+            requireActiveCategory(
+                    tenantId,
+                    current.categoryId()
             );
         }
 
@@ -257,6 +382,7 @@ public class ServiceCatalogApplicationService implements ManageServiceCatalogUse
             UUID tenantId,
             UUID categoryId
     ) {
+
         categories.findByIdAndTenantId(
                         categoryId,
                         tenantId
@@ -271,6 +397,7 @@ public class ServiceCatalogApplicationService implements ManageServiceCatalogUse
             Integer requestedValue,
             int fallbackValue
     ) {
+
         return requestedValue == null
                 ? fallbackValue
                 : requestedValue;

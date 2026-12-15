@@ -2,6 +2,7 @@ package com.spaflow.service.adapter.in.web;
 
 import com.spaflow.service.adapter.in.web.dto.ServiceCategoryRequest;
 import com.spaflow.service.adapter.in.web.dto.ServiceCategoryResponse;
+import com.spaflow.service.adapter.in.web.dto.ServiceCategoryStatusRequest;
 import com.spaflow.service.application.port.in.ManageServiceCatalogUseCase;
 import com.spaflow.shared.security.CurrentTenantProvider;
 import io.swagger.v3.oas.annotations.Operation;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.net.URI;
 import java.util.List;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/service-categories")
@@ -31,6 +33,7 @@ public class ServiceCategoryController {
             ManageServiceCatalogUseCase useCase,
             CurrentTenantProvider currentTenant
     ) {
+
         this.useCase = useCase;
         this.currentTenant = currentTenant;
     }
@@ -40,13 +43,11 @@ public class ServiceCategoryController {
             "@tenantPermissionGuard.can(" +
                     "authentication, 'tenant.services.manage')"
     )
-    @Operation(
-            summary = "Cadastrar categoria",
-            description = "Disponível para proprietários e administradores."
-    )
+    @Operation(summary = "Cadastrar categoria")
     public ResponseEntity<ServiceCategoryResponse> create(
             @Valid @RequestBody ServiceCategoryRequest request
     ) {
+
         var category = useCase.createCategory(
                 currentTenant.requireTenantId(),
                 request.name(),
@@ -61,20 +62,92 @@ public class ServiceCategoryController {
     }
 
     @GetMapping
-    @Operation(
-            summary = "Listar categorias",
-            description = "Retorna categorias do tenant autenticado."
-    )
     @PreAuthorize(
             "@tenantPermissionGuard.can(" +
                     "authentication, 'tenant.services.read')"
     )
+    @Operation(summary = "Listar categorias")
     public ResponseEntity<List<ServiceCategoryResponse>> list() {
+
         return ResponseEntity.ok(
-                useCase.listCategories(currentTenant.requireTenantId())
+                useCase.listCategories(
+                                currentTenant.requireTenantId()
+                        )
                         .stream()
                         .map(ServiceCategoryResponse::from)
                         .toList()
+        );
+    }
+
+    @GetMapping("/{id}")
+    @PreAuthorize(
+            "@tenantPermissionGuard.can(" +
+                    "authentication, 'tenant.services.read')"
+    )
+    @Operation(summary = "Consultar categoria")
+    public ResponseEntity<ServiceCategoryResponse> get(
+            @PathVariable UUID id
+    ) {
+
+        var category = useCase.getCategory(
+                currentTenant.requireTenantId(),
+                id
+        );
+
+        return ResponseEntity.ok(
+                ServiceCategoryResponse.from(category)
+        );
+    }
+
+    @PutMapping("/{id}")
+    @PreAuthorize(
+            "@tenantPermissionGuard.can(" +
+                    "authentication, 'tenant.services.manage')"
+    )
+    @Operation(summary = "Atualizar categoria")
+    public ResponseEntity<ServiceCategoryResponse> update(
+            @PathVariable UUID id,
+            @Valid @RequestBody ServiceCategoryRequest request
+    ) {
+
+        var category = useCase.updateCategory(
+                currentTenant.requireTenantId(),
+                id,
+                request.name(),
+                request.description()
+        );
+
+        return ResponseEntity.ok(
+                ServiceCategoryResponse.from(category)
+        );
+    }
+
+    @PatchMapping("/{id}/status")
+    @PreAuthorize(
+            "@tenantPermissionGuard.can(" +
+                    "authentication, 'tenant.services.manage')"
+    )
+    @Operation(
+            summary = "Ativar ou desativar categoria",
+            description = """
+                    Altera o estado operacional da categoria.
+                    Categorias com serviços ativos não podem
+                    ser desativadas.
+                    """
+    )
+    public ResponseEntity<ServiceCategoryResponse> changeStatus(
+            @PathVariable UUID id,
+            @Valid @RequestBody ServiceCategoryStatusRequest request
+    ) {
+
+        var category = useCase.changeCategoryStatus(
+                currentTenant.requireTenantId(),
+                id,
+                request.active()
+        );
+
+        return ResponseEntity.ok(
+                ServiceCategoryResponse.from(category)
         );
     }
 }

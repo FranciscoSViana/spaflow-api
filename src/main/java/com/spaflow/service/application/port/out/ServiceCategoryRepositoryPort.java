@@ -20,5 +20,13 @@ public interface ServiceCategoryRepositoryPort {
             String name
     );
 
-    List<ServiceCategory> findAllByTenantId(UUID tenantId);
+    boolean existsByTenantIdAndNameIgnoreCaseAndIdNot(
+            UUID tenantId,
+            String name,
+            UUID id
+    );
+
+    List<ServiceCategory> findAllByTenantId(
+            UUID tenantId
+    );
 }

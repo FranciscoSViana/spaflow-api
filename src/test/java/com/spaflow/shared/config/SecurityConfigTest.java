@@ -17,9 +17,7 @@ import com.spaflow.identity.application.port.in.RotateRefreshTokenUseCase;
 import com.spaflow.identity.application.port.in.TenantLoginUseCase;
 import com.spaflow.shared.adapter.in.web.ClientIpResolver;
 import com.spaflow.shared.application.usecase.RateLimitService;
-import com.spaflow.shared.security.AdministrativeAuthorizationManager;
-import com.spaflow.shared.security.JwtRoleConverter;
-import com.spaflow.shared.security.PlatformAuthorizationService;
+import com.spaflow.shared.security.*;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,6 +28,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockServletContext;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -266,7 +265,7 @@ class SecurityConfigTest {
                 .get("token")
                 .stringValue();
 
-        // 3. Recupera o cookie CSRF emitido pelo Spring Security.
+        // 3. Recupera o ‘cookie’ CSRF emitido pelo Spring Security.
         Cookie csrfCookie = csrfResponse.getCookie("XSRF-TOKEN");
 
         org.junit.jupiter.api.Assertions.assertNotNull(
@@ -274,7 +273,7 @@ class SecurityConfigTest {
                 "O cookie XSRF-TOKEN deveria ser emitido."
         );
 
-        // 4. Envia o token e o cookie na mesma requisição.
+        // 4. Envia o ‘token’ e o ‘cookie’ na mesma requisição.
         mockMvc.perform(
                         post("/api/v1/auth/logout")
                                 .cookie(csrfCookie)
@@ -1131,6 +1130,15 @@ class SecurityConfigTest {
         @Bean
         AdministrativeAuthorizationManager administrativeAuthorizationManager() {
             return new AdministrativeAuthorizationManager();
+        }
+
+        @Bean
+        PlatformMonitoringAuthorizationManager platformMonitoringAuthorizationManager() {
+
+            return new PlatformMonitoringAuthorizationManager(
+                    mock(JdbcTemplate.class),
+                    mock(PermissionAuthorizationService.class)
+            );
         }
     }
 }

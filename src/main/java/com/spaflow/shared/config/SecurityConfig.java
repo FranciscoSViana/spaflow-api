@@ -323,6 +323,7 @@ public class SecurityConfig {
                         .requestMatchers(
                                 HttpMethod.GET,
                                 "/api/v1/service-categories",
+                                "/api/v1/service-categories/*",
                                 "/api/v1/services",
                                 "/api/v1/services/*"
                         ).access(administrativeAuthorizationManager)
@@ -335,11 +336,13 @@ public class SecurityConfig {
 
                         .requestMatchers(
                                 HttpMethod.PUT,
+                                "/api/v1/service-categories/*",
                                 "/api/v1/services/*"
                         ).access(administrativeAuthorizationManager)
 
                         .requestMatchers(
                                 HttpMethod.PATCH,
+                                "/api/v1/service-categories/*/status",
                                 "/api/v1/services/*/status",
                                 "/api/v1/services/*/visibility"
                         ).access(administrativeAuthorizationManager)
@@ -383,6 +386,7 @@ public class SecurityConfig {
 
                         .requestMatchers(
                                 HttpMethod.GET,
+                                "/api/v1/availability/context",
                                 "/api/v1/availability/slots",
                                 "/api/v1/availability/weekly-hours",
                                 "/api/v1/availability/weekly-hours/*",
