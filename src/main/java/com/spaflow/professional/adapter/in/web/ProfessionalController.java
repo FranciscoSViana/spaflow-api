@@ -1,5 +1,8 @@
 package com.spaflow.professional.adapter.in.web;
 
+import com.spaflow.shared.application.port.out.BusinessRecordNumberQueryPort;
+import com.spaflow.shared.application.port.out.BusinessRecordNumberQueryPort.TenantRecordType;
+import com.spaflow.professional.domain.model.Professional;
 import com.spaflow.professional.adapter.in.web.dto.*;
 import com.spaflow.professional.application.port.in.ManageProfessionalsUseCase;
 import com.spaflow.shared.security.CurrentTenantProvider;
@@ -30,13 +33,16 @@ public class ProfessionalController {
 
     private final ManageProfessionalsUseCase useCase;
     private final CurrentTenantProvider currentTenant;
+    private final BusinessRecordNumberQueryPort recordNumbers;
 
     public ProfessionalController(
             ManageProfessionalsUseCase useCase,
-            CurrentTenantProvider currentTenant
+            CurrentTenantProvider currentTenant,
+            BusinessRecordNumberQueryPort recordNumbers
     ) {
         this.useCase = useCase;
         this.currentTenant = currentTenant;
+        this.recordNumbers = recordNumbers;
     }
 
     @PostMapping
@@ -60,7 +66,7 @@ public class ProfessionalController {
                 .created(URI.create(
                         "/api/v1/professionals/" + professional.id()
                 ))
-                .body(ProfessionalResponse.from(professional));
+                .body(response(professional));
     }
 
     @GetMapping
@@ -89,9 +95,7 @@ public class ProfessionalController {
         );
 
         return ResponseEntity.ok(
-                useCase.list(
-                        currentTenant.requireTenantId(), pageable
-                ).map(ProfessionalResponse::from)
+                responses(useCase.list(currentTenant.requireTenantId(), pageable))
         );
     }
 
@@ -105,7 +109,7 @@ public class ProfessionalController {
             @PathVariable UUID id
     ) {
         return ResponseEntity.ok(
-                ProfessionalResponse.from(
+                response(
                         useCase.get(
                                 currentTenant.requireTenantId(), id
                         )
@@ -124,7 +128,7 @@ public class ProfessionalController {
             @Valid @RequestBody ProfessionalRequest request
     ) {
         return ResponseEntity.ok(
-                ProfessionalResponse.from(
+                response(
                         useCase.update(
                                 currentTenant.requireTenantId(),
                                 id,
@@ -148,7 +152,7 @@ public class ProfessionalController {
             @Valid @RequestBody ProfessionalStatusRequest request
     ) {
         return ResponseEntity.ok(
-                ProfessionalResponse.from(
+                response(
                         useCase.changeStatus(
                                 currentTenant.requireTenantId(),
                                 id,
@@ -176,7 +180,7 @@ public class ProfessionalController {
             @Valid @RequestBody ProfessionalVisibilityRequest request
     ) {
         return ResponseEntity.ok(
-                ProfessionalResponse.from(
+                response(
                         useCase.changeVisibility(
                                 currentTenant.requireTenantId(),
                                 id,
@@ -247,5 +251,17 @@ public class ProfessionalController {
         );
 
         return ResponseEntity.noContent().build();
+    }
+
+    private Page<ProfessionalResponse> responses(Page<Professional> entries) {
+        var numbers = recordNumbers.tenantNumbers(TenantRecordType.PROFESSIONAL,
+                currentTenant.requireTenantId(), entries.getContent().stream().map(Professional::id).toList());
+        return entries.map(entry -> ProfessionalResponse.from(entry,
+                BusinessRecordNumberQueryPort.requireNumber(numbers, entry.id())));
+    }
+
+    private ProfessionalResponse response(Professional entry) {
+        return ProfessionalResponse.from(entry, recordNumbers.tenantNumber(
+                TenantRecordType.PROFESSIONAL, currentTenant.requireTenantId(), entry.id()));
     }
 }

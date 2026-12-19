@@ -54,11 +54,15 @@ public final class CashFlowResponses {
             BigDecimal signedAmount,
             boolean inflow,
             String currency,
-            Instant occurredAt
+            Instant occurredAt,
+            String recordNumber,
+            String referenceRecordNumber
     ) {
 
         public static MovementResponse from(
-                CashFlowMovement movement
+                CashFlowMovement movement,
+                String recordNumber,
+                String referenceRecordNumber
         ) {
 
             return new MovementResponse(
@@ -69,7 +73,9 @@ public final class CashFlowResponses {
                     movement.signedAmount(),
                     movement.isInflow(),
                     Money.CURRENCY,
-                    movement.occurredAt()
+                    movement.occurredAt(),
+                    recordNumber,
+                    referenceRecordNumber
             );
         }
     }

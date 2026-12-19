@@ -213,6 +213,13 @@ class AccessQueryControllersIntegrationTest {
                                 .with(platformOwner())
                 )
                 .andExpect(status().isOk())
+                .andExpect(jsonPath(
+                        "$.content[?(@.id == '" + platformOwnerId + "')].recordNumber",
+                        hasItem(jdbc.queryForObject(
+                                "SELECT record_number::text FROM users WHERE id = ?",
+                                String.class, platformOwnerId
+                        ))
+                ))
                 .andExpect(header().string(
                         HttpHeaders.CACHE_CONTROL,
                         containsString("no-store")
@@ -398,6 +405,13 @@ class AccessQueryControllersIntegrationTest {
                                 .with(tenantOwnerA())
                 )
                 .andExpect(status().isOk())
+                .andExpect(jsonPath(
+                        "$.content[?(@.id == '" + ownerA + "')].recordNumber",
+                        hasItem(jdbc.queryForObject(
+                                "SELECT record_number::text FROM tenant_memberships WHERE tenant_id = ? AND user_id = ?",
+                                String.class, tenantA, ownerA
+                        ))
+                ))
                 .andExpect(header().string(
                         HttpHeaders.CACHE_CONTROL,
                         containsString("no-store")

@@ -20,6 +20,9 @@ public class CustomerJpaEntity {
     @Column(name = "tenant_id", nullable = false, updatable = false)
     private UUID tenantId;
 
+    @Column(name = "record_number", nullable = false, insertable = false, updatable = false)
+    private Long recordNumber;
+
     @Column(name = "full_name", nullable = false, length = 150)
     private String fullName;
 
@@ -72,7 +75,8 @@ public class CustomerJpaEntity {
                 email,
                 notes,
                 createdAt,
-                updatedAt
+                updatedAt,
+                recordNumber
         );
     }
 }

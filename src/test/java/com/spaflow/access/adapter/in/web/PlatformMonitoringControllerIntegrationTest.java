@@ -690,7 +690,10 @@ class PlatformMonitoringControllerIntegrationTest {
                 .andExpect(jsonPath("$.content[0].targetUserId")
                         .value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$.content[0].tenantId")
-                        .value(org.hamcrest.Matchers.nullValue()));
+                        .value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.content[0].actorIdentity").value(nullValue()))
+                .andExpect(jsonPath("$.content[0].targetIdentity").value(nullValue()))
+                .andExpect(jsonPath("$.content[0].tenantIdentity").value(nullValue()));
     }
 
     @Test
@@ -711,7 +714,15 @@ class PlatformMonitoringControllerIntegrationTest {
                 .andExpect(jsonPath("$.content[0].outcome")
                         .value("FAILURE"))
                 .andExpect(jsonPath("$.content[0].actorUserId")
-                        .value(tenantOwnerId.toString()));
+                        .value(tenantOwnerId.toString()))
+                .andExpect(jsonPath("$.content[0].actorIdentity.recordNumber").value(jdbc.queryForObject(
+                        "SELECT record_number::text FROM users WHERE id = ?", String.class, tenantOwnerId)))
+                .andExpect(jsonPath("$.content[0].actorIdentity.name").value(jdbc.queryForObject(
+                        "SELECT full_name FROM users WHERE id = ?", String.class, tenantOwnerId)))
+                .andExpect(jsonPath("$.content[0].tenantIdentity.recordNumber").value(jdbc.queryForObject(
+                        "SELECT record_number::text FROM tenants WHERE id = ?", String.class, tenantB)))
+                .andExpect(jsonPath("$.content[0].tenantIdentity.name").value(jdbc.queryForObject(
+                        "SELECT name FROM tenants WHERE id = ?", String.class, tenantB)));
     }
 
     @Test
@@ -728,7 +739,13 @@ class PlatformMonitoringControllerIntegrationTest {
                 )
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].outcome")
-                        .value(org.hamcrest.Matchers.nullValue()));
+                        .value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.content[0].actorIdentity.name").value(jdbc.queryForObject(
+                        "SELECT full_name FROM users WHERE id = ?", String.class, platformOwnerId)))
+                .andExpect(jsonPath("$.content[0].targetIdentity.recordNumber").value(jdbc.queryForObject(
+                        "SELECT record_number::text FROM users WHERE id = ?", String.class, tenantOwnerId)))
+                .andExpect(jsonPath("$.content[0].targetIdentity.name").value(jdbc.queryForObject(
+                        "SELECT full_name FROM users WHERE id = ?", String.class, tenantOwnerId)));
     }
 
     @Test

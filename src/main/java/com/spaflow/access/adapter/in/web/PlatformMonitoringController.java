@@ -5,6 +5,8 @@ import com.spaflow.access.domain.model.PlatformAuditEvent;
 import com.spaflow.access.domain.model.PlatformAuditPage;
 import com.spaflow.access.domain.model.PlatformAuditQuery;
 import com.spaflow.access.domain.model.PlatformTenantSummary;
+import com.spaflow.shared.application.port.out.RecordIdentityQueryPort;
+import com.spaflow.shared.application.port.out.RecordIdentityQueryPort.Identity;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -18,6 +20,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Stream;
 import java.util.UUID;
 
 @RestController
@@ -25,12 +30,14 @@ import java.util.UUID;
 public class PlatformMonitoringController {
 
     private final PlatformMonitoringUseCase monitoring;
+    private final RecordIdentityQueryPort identities;
 
     public PlatformMonitoringController(
-            PlatformMonitoringUseCase monitoring
+            PlatformMonitoringUseCase monitoring,
+            RecordIdentityQueryPort identities
     ) {
-
         this.monitoring = monitoring;
+        this.identities = identities;
     }
 
     @GetMapping("/dashboard/tenants")
@@ -121,13 +128,23 @@ public class PlatformMonitoringController {
                         query
                 );
 
+        // Only identifiers from the authorized page may be resolved.
+        Map<UUID, Identity> users = identities.platformUsers(result.content().stream()
+                .flatMap(event -> Stream.of(event.actorUserId(), event.targetUserId()))
+                .filter(Objects::nonNull).distinct().toList());
+        Map<UUID, Identity> tenants = identities.platformTenants(result.content().stream()
+                .map(PlatformAuditEvent::tenantId).filter(Objects::nonNull).distinct().toList());
+
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(
                         new AuditPageResponse(
                                 result.content()
                                         .stream()
-                                        .map(AuditEventResponse::from)
+                                        .map(event -> AuditEventResponse.from(event,
+                                                event.actorUserId() == null ? null : users.get(event.actorUserId()),
+                                                event.targetUserId() == null ? null : users.get(event.targetUserId()),
+                                                event.tenantId() == null ? null : tenants.get(event.tenantId())))
                                         .toList(),
                                 result.page(),
                                 result.size(),
@@ -154,11 +171,17 @@ public class PlatformMonitoringController {
             UUID tenantId,
             String action,
             String outcome,
-            Instant createdAt
+            Instant createdAt,
+            Identity actorIdentity,
+            Identity targetIdentity,
+            Identity tenantIdentity
     ) {
 
         public static AuditEventResponse from(
-                PlatformAuditEvent event
+                PlatformAuditEvent event,
+                Identity actorIdentity,
+                Identity targetIdentity,
+                Identity tenantIdentity
         ) {
 
             return new AuditEventResponse(
@@ -169,7 +192,10 @@ public class PlatformMonitoringController {
                     event.tenantId(),
                     event.action(),
                     event.outcome(),
-                    event.createdAt()
+                    event.createdAt(),
+                    actorIdentity,
+                    targetIdentity,
+                    tenantIdentity
             );
         }
     }

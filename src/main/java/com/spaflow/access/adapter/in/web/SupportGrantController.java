@@ -4,6 +4,10 @@ import com.spaflow.access.application.port.in.SupportGrantUseCase;
 import com.spaflow.access.domain.model.SupportGrant;
 import com.spaflow.access.domain.model.SupportGrantPermission;
 import com.spaflow.access.domain.model.SupportGrantStatus;
+import com.spaflow.shared.application.port.out.BusinessRecordNumberQueryPort;
+import com.spaflow.shared.application.port.out.BusinessRecordNumberQueryPort.TenantRecordType;
+import com.spaflow.shared.application.port.out.RecordIdentityQueryPort;
+import com.spaflow.shared.application.port.out.RecordIdentityQueryPort.Identity;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -16,6 +20,9 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import java.util.UUID;
 
 @RestController
@@ -23,12 +30,17 @@ import java.util.UUID;
 public class SupportGrantController {
 
     private final SupportGrantUseCase useCase;
+    private final BusinessRecordNumberQueryPort numbers;
+    private final RecordIdentityQueryPort identities;
 
     public SupportGrantController(
-            SupportGrantUseCase useCase
+            SupportGrantUseCase useCase,
+            BusinessRecordNumberQueryPort numbers,
+            RecordIdentityQueryPort identities
     ) {
-
         this.useCase = useCase;
+        this.numbers = numbers;
+        this.identities = identities;
     }
 
     public record CreateSupportGrantRequest(
@@ -94,12 +106,20 @@ public class SupportGrantController {
 
             SupportGrantStatus status,
 
-            List<String> permissionCodes
+            List<String> permissionCodes,
+            String recordNumber,
+            Identity userIdentity,
+            Identity tenantIdentity,
+            Identity grantedByIdentity
     ) {
 
         static SupportGrantResponse from(
                 SupportGrant grant,
-                Instant now
+                Instant now,
+                String recordNumber,
+                Identity userIdentity,
+                Identity tenantIdentity,
+                Identity grantedByIdentity
         ) {
 
             return new SupportGrantResponse(
@@ -112,7 +132,11 @@ public class SupportGrantController {
                     grant.revokedAt(),
                     grant.createdAt(),
                     grant.statusAt(now),
-                    grant.permissionCodes()
+                    grant.permissionCodes(),
+                    recordNumber,
+                    userIdentity,
+                    tenantIdentity,
+                    grantedByIdentity
             );
         }
     }
@@ -173,10 +197,7 @@ public class SupportGrantController {
                 .status(HttpStatus.CREATED)
                 .cacheControl(CacheControl.noStore())
                 .body(
-                        SupportGrantResponse.from(
-                                grant,
-                                Instant.now()
-                        )
+                        responses(List.of(grant), Instant.now()).getFirst()
                 );
     }
 
@@ -194,10 +215,7 @@ public class SupportGrantController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(
-                        SupportGrantResponse.from(
-                                grant,
-                                Instant.now()
-                        )
+                        responses(List.of(grant), Instant.now()).getFirst()
                 );
     }
 
@@ -234,16 +252,7 @@ public class SupportGrantController {
 
         Instant now = Instant.now();
 
-        List<SupportGrantResponse> content =
-                result.content()
-                        .stream()
-                        .map(grant ->
-                                SupportGrantResponse.from(
-                                        grant,
-                                        now
-                                )
-                        )
-                        .toList();
+        List<SupportGrantResponse> content = responses(result.content(), now);
 
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
@@ -256,6 +265,30 @@ public class SupportGrantController {
                                 result.totalPages()
                         )
                 );
+    }
+
+    private List<SupportGrantResponse> responses(List<SupportGrant> grants, Instant now) {
+        if (grants.isEmpty()) return List.of();
+
+        Map<UUID, Identity> users = identities.platformUsers(grants.stream()
+                .flatMap(grant -> Stream.of(grant.userId(), grant.grantedBy()))
+                .distinct().toList());
+        Map<UUID, Identity> tenants = identities.platformTenants(grants.stream()
+                .map(SupportGrant::tenantId).distinct().toList());
+
+        // Grant numbers are scoped by tenant, even for platform administrators.
+        Map<UUID, Map<UUID, String>> numbersByTenant = grants.stream()
+                .collect(Collectors.groupingBy(SupportGrant::tenantId))
+                .entrySet().stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, entry ->
+                        numbers.tenantNumbers(TenantRecordType.SUPPORT_GRANT, entry.getKey(),
+                                entry.getValue().stream().map(SupportGrant::id).toList())));
+
+        return grants.stream().map(grant -> SupportGrantResponse.from(
+                grant, now, BusinessRecordNumberQueryPort.requireNumber(
+                        numbersByTenant.get(grant.tenantId()), grant.id()),
+                users.get(grant.userId()), tenants.get(grant.tenantId()),
+                users.get(grant.grantedBy()))).toList();
     }
 
     @PatchMapping("/{grantId}/revoke")

@@ -7,6 +7,9 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.BiFunction;
+import java.util.function.Function;
+import com.spaflow.shared.application.port.out.BusinessRecordNumberQueryPort.TenantRecordType;
 
 public final class FinancialResponses {
 
@@ -22,11 +25,14 @@ public final class FinancialResponses {
             ReceivableStatus status,
             long version,
             Instant createdAt,
-            Instant updatedAt
+            Instant updatedAt,
+            String recordNumber,
+            String appointmentRecordNumber
     ) {
 
         public static ReceivableResponse from(
-                FinancialReceivable receivable
+                FinancialReceivable receivable,
+                BiFunction<TenantRecordType, UUID, String> numbers
         ) {
 
             return new ReceivableResponse(
@@ -38,7 +44,9 @@ public final class FinancialResponses {
                     receivable.status(),
                     receivable.version(),
                     receivable.createdAt(),
-                    receivable.updatedAt()
+                    receivable.updatedAt(),
+                    numbers.apply(TenantRecordType.FINANCIAL_RECEIVABLE, receivable.id()),
+                    numbers.apply(TenantRecordType.BOOKING, receivable.appointmentId())
             );
         }
     }
@@ -54,14 +62,15 @@ public final class FinancialResponses {
     ) {
 
         public static ReceivableDetailsResponse from(
-                FinancialUseCase.ReceivableDetails details
+                FinancialUseCase.ReceivableDetails details,
+                BiFunction<TenantRecordType, UUID, String> numbers
         ) {
 
             var balance = details.balance();
 
             return new ReceivableDetailsResponse(
                     ReceivableResponse.from(
-                            details.receivable()
+                            details.receivable(), numbers
                     ),
                     balance.netAmount().amount(),
                     balance.totalPaid().amount(),
@@ -82,11 +91,16 @@ public final class FinancialResponses {
             String notes,
             Instant receivedAt,
             UUID createdBy,
-            Instant createdAt
+            Instant createdAt,
+            String recordNumber,
+            String receivableRecordNumber,
+            FinancialActorResponse createdByActor
     ) {
 
         public static PaymentResponse from(
-                FinancialPayment payment
+                FinancialPayment payment,
+                BiFunction<TenantRecordType, UUID, String> numbers,
+                Function<UUID, FinancialActorResponse> actors
         ) {
 
             return new PaymentResponse(
@@ -98,7 +112,10 @@ public final class FinancialResponses {
                     payment.notes(),
                     payment.receivedAt(),
                     payment.createdBy(),
-                    payment.createdAt()
+                    payment.createdAt(),
+                    numbers.apply(TenantRecordType.FINANCIAL_PAYMENT, payment.id()),
+                    numbers.apply(TenantRecordType.FINANCIAL_RECEIVABLE, payment.receivableId()),
+                    actors.apply(payment.createdBy())
             );
         }
     }
@@ -111,11 +128,16 @@ public final class FinancialResponses {
             PaymentSource source,
             Instant refundedAt,
             UUID createdBy,
-            Instant createdAt
+            Instant createdAt,
+            String recordNumber,
+            String paymentRecordNumber,
+            FinancialActorResponse createdByActor
     ) {
 
         public static RefundResponse from(
-                FinancialRefund refund
+                FinancialRefund refund,
+                BiFunction<TenantRecordType, UUID, String> numbers,
+                Function<UUID, FinancialActorResponse> actors
         ) {
 
             return new RefundResponse(
@@ -126,7 +148,10 @@ public final class FinancialResponses {
                     refund.source(),
                     refund.refundedAt(),
                     refund.createdBy(),
-                    refund.createdAt()
+                    refund.createdAt(),
+                    numbers.apply(TenantRecordType.FINANCIAL_REFUND, refund.id()),
+                    numbers.apply(TenantRecordType.FINANCIAL_PAYMENT, refund.paymentId()),
+                    actors.apply(refund.createdBy())
             );
         }
     }
@@ -138,11 +163,15 @@ public final class FinancialResponses {
             BigDecimal newDiscount,
             String reason,
             UUID createdBy,
-            Instant createdAt
+            Instant createdAt,
+            String receivableRecordNumber,
+            FinancialActorResponse createdByActor
     ) {
 
         public static DiscountResponse from(
-                FinancialDiscountAudit audit
+                FinancialDiscountAudit audit,
+                BiFunction<TenantRecordType, UUID, String> numbers,
+                Function<UUID, FinancialActorResponse> actors
         ) {
 
             return new DiscountResponse(
@@ -152,7 +181,9 @@ public final class FinancialResponses {
                     audit.newDiscount().amount(),
                     audit.reason(),
                     audit.createdBy(),
-                    audit.createdAt()
+                    audit.createdAt(),
+                    numbers.apply(TenantRecordType.FINANCIAL_RECEIVABLE, audit.receivableId()),
+                    actors.apply(audit.createdBy())
             );
         }
     }

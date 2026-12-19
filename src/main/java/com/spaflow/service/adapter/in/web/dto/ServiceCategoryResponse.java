@@ -7,6 +7,7 @@ import java.util.UUID;
 
 public record ServiceCategoryResponse(
         UUID id,
+        String recordNumber,
         String name,
         String description,
         boolean active,
@@ -14,10 +15,11 @@ public record ServiceCategoryResponse(
         Instant updatedAt
 ) {
     public static ServiceCategoryResponse from(
-            ServiceCategory category
+            ServiceCategory category, String recordNumber
     ) {
         return new ServiceCategoryResponse(
                 category.id(),
+                recordNumber,
                 category.name(),
                 category.description(),
                 category.active(),

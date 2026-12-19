@@ -7,6 +7,7 @@ import java.util.UUID;
 
 public record CustomerResponse(
         UUID id,
+        String recordNumber,
         String fullName,
         String phone,
         String email,
@@ -17,6 +18,7 @@ public record CustomerResponse(
     public static CustomerResponse from(Customer customer) {
         return new CustomerResponse(
                 customer.getId(),
+                customer.getRecordNumber() == null ? null : customer.getRecordNumber().toString(),
                 customer.getFullName(),
                 customer.getPhone(),
                 customer.getEmail(),

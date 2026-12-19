@@ -7,6 +7,9 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.UUID;
+import java.util.function.BiFunction;
+import java.util.function.Function;
+import com.spaflow.shared.application.port.out.BusinessRecordNumberQueryPort.TenantRecordType;
 
 public final class FinancialExpenseResponses {
 
@@ -19,11 +22,13 @@ public final class FinancialExpenseResponses {
             String description,
             boolean active,
             Instant createdAt,
-            Instant updatedAt
+            Instant updatedAt,
+            String recordNumber
     ) {
 
         public static CategoryResponse from(
-                FinancialExpenseCategory category
+                FinancialExpenseCategory category,
+                BiFunction<TenantRecordType, UUID, String> numbers
         ) {
 
             return new CategoryResponse(
@@ -32,7 +37,8 @@ public final class FinancialExpenseResponses {
                     category.description(),
                     category.active(),
                     category.createdAt(),
-                    category.updatedAt()
+                    category.updatedAt(),
+                    numbers.apply(TenantRecordType.FINANCIAL_EXPENSE_CATEGORY, category.id())
             );
         }
     }
@@ -58,11 +64,18 @@ public final class FinancialExpenseResponses {
             String cancellationReason,
             long version,
             Instant createdAt,
-            Instant updatedAt
+            Instant updatedAt,
+            String recordNumber,
+            String categoryRecordNumber,
+            FinancialActorResponse createdByActor,
+            FinancialActorResponse approvedByActor,
+            FinancialActorResponse cancelledByActor
     ) {
 
         public static ExpenseResponse from(
-                FinancialExpense expense
+                FinancialExpense expense,
+                BiFunction<TenantRecordType, UUID, String> numbers,
+                Function<UUID, FinancialActorResponse> actors
         ) {
 
             return new ExpenseResponse(
@@ -86,7 +99,12 @@ public final class FinancialExpenseResponses {
                     expense.cancellationReason(),
                     expense.version(),
                     expense.createdAt(),
-                    expense.updatedAt()
+                    expense.updatedAt(),
+                    numbers.apply(TenantRecordType.FINANCIAL_EXPENSE, expense.id()),
+                    numbers.apply(TenantRecordType.FINANCIAL_EXPENSE_CATEGORY, expense.categoryId()),
+                    actors.apply(expense.createdBy()),
+                    actors.apply(expense.approvedBy()),
+                    actors.apply(expense.cancelledBy())
             );
         }
     }
@@ -101,13 +119,15 @@ public final class FinancialExpenseResponses {
     ) {
 
         public static ExpenseDetailsResponse from(
-                FinancialExpenseUseCase.ExpenseDetails details
+                FinancialExpenseUseCase.ExpenseDetails details,
+                BiFunction<TenantRecordType, UUID, String> numbers,
+                Function<UUID, FinancialActorResponse> actors
         ) {
 
             ExpenseBalance balance = details.balance();
 
             return new ExpenseDetailsResponse(
-                    ExpenseResponse.from(details.expense()),
+                    ExpenseResponse.from(details.expense(), numbers, actors),
                     balance.totalPaid().amount(),
                     balance.totalReversed().amount(),
                     balance.netPaid().amount(),
@@ -126,11 +146,16 @@ public final class FinancialExpenseResponses {
             String notes,
             Instant paidAt,
             UUID createdBy,
-            Instant createdAt
+            Instant createdAt,
+            String recordNumber,
+            String expenseRecordNumber,
+            FinancialActorResponse createdByActor
     ) {
 
         public static ExpensePaymentResponse from(
-                FinancialExpensePayment payment
+                FinancialExpensePayment payment,
+                BiFunction<TenantRecordType, UUID, String> numbers,
+                Function<UUID, FinancialActorResponse> actors
         ) {
 
             return new ExpensePaymentResponse(
@@ -142,7 +167,10 @@ public final class FinancialExpenseResponses {
                     payment.notes(),
                     payment.paidAt(),
                     payment.createdBy(),
-                    payment.createdAt()
+                    payment.createdAt(),
+                    numbers.apply(TenantRecordType.FINANCIAL_EXPENSE_PAYMENT, payment.id()),
+                    numbers.apply(TenantRecordType.FINANCIAL_EXPENSE, payment.expenseId()),
+                    actors.apply(payment.createdBy())
             );
         }
     }
@@ -155,11 +183,16 @@ public final class FinancialExpenseResponses {
             String reason,
             Instant reversedAt,
             UUID createdBy,
-            Instant createdAt
+            Instant createdAt,
+            String recordNumber,
+            String paymentRecordNumber,
+            FinancialActorResponse createdByActor
     ) {
 
         public static ExpenseReversalResponse from(
-                FinancialExpenseReversal reversal
+                FinancialExpenseReversal reversal,
+                BiFunction<TenantRecordType, UUID, String> numbers,
+                Function<UUID, FinancialActorResponse> actors
         ) {
 
             return new ExpenseReversalResponse(
@@ -170,7 +203,10 @@ public final class FinancialExpenseResponses {
                     reversal.reason(),
                     reversal.reversedAt(),
                     reversal.createdBy(),
-                    reversal.createdAt()
+                    reversal.createdAt(),
+                    numbers.apply(TenantRecordType.FINANCIAL_EXPENSE_REVERSAL, reversal.id()),
+                    numbers.apply(TenantRecordType.FINANCIAL_EXPENSE_PAYMENT, reversal.paymentId()),
+                    actors.apply(reversal.createdBy())
             );
         }
     }
@@ -186,11 +222,17 @@ public final class FinancialExpenseResponses {
             String reason,
             long expenseVersion,
             UUID actorId,
-            Instant createdAt
+            Instant createdAt,
+            String expenseRecordNumber,
+            String paymentRecordNumber,
+            String reversalRecordNumber,
+            FinancialActorResponse actor
     ) {
 
         public static ExpenseHistoryResponse from(
-                FinancialExpenseHistory history
+                FinancialExpenseHistory history,
+                BiFunction<TenantRecordType, UUID, String> numbers,
+                Function<UUID, FinancialActorResponse> actors
         ) {
 
             return new ExpenseHistoryResponse(
@@ -204,7 +246,11 @@ public final class FinancialExpenseResponses {
                     history.reason(),
                     history.expenseVersion(),
                     history.actorId(),
-                    history.createdAt()
+                    history.createdAt(),
+                    numbers.apply(TenantRecordType.FINANCIAL_EXPENSE, history.expenseId()),
+                    numbers.apply(TenantRecordType.FINANCIAL_EXPENSE_PAYMENT, history.paymentId()),
+                    numbers.apply(TenantRecordType.FINANCIAL_EXPENSE_REVERSAL, history.reversalId()),
+                    actors.apply(history.actorId())
             );
         }
     }

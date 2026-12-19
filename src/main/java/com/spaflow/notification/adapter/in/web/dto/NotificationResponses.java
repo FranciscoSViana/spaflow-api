@@ -136,12 +136,19 @@ public final class NotificationResponses {
 
             Instant createdAt,
 
-            Instant updatedAt
+            Instant updatedAt,
+
+            String referenceRecordNumber
 
     ) {
 
+        public static NotificationResponse from(NotificationSummary summary) {
+            return from(summary, null);
+        }
+
         public static NotificationResponse from(
-                NotificationSummary summary
+                NotificationSummary summary,
+                String referenceRecordNumber
         ) {
 
             return new NotificationResponse(
@@ -162,7 +169,8 @@ public final class NotificationResponses {
                     summary.finishedAt(),
                     summary.lastErrorCode(),
                     summary.createdAt(),
-                    summary.updatedAt()
+                    summary.updatedAt(),
+                    referenceRecordNumber
             );
         }
     }

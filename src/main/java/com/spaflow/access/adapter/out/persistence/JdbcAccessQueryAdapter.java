@@ -20,7 +20,8 @@ public class JdbcAccessQueryAdapter implements AccessQueryPort {
                     rs.getString("user_status"),
                     rs.getBoolean("email_verified"),
                     rs.getString("membership_status"),
-                    rs.getString("membership_role")
+                    rs.getString("membership_role"),
+                    rs.getString("record_number")
             );
 
     private static final RowMapper<RoleSummary> ROLE_MAPPER =
@@ -104,6 +105,7 @@ public class JdbcAccessQueryAdapter implements AccessQueryPort {
                 """
                         SELECT
                             u.id,
+                            u.record_number,
                             u.full_name,
                             u.email,
                             u.status AS user_status,
@@ -157,6 +159,7 @@ public class JdbcAccessQueryAdapter implements AccessQueryPort {
                 """
                         SELECT
                             u.id,
+                            m.record_number,
                             u.full_name,
                             u.email,
                             u.status AS user_status,

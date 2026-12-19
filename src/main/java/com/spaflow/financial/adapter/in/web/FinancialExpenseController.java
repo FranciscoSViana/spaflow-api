@@ -25,17 +25,21 @@ import static com.spaflow.financial.adapter.in.web.FinancialWebSupport.*;
 @RequestMapping("/api/v1/financial")
 public class FinancialExpenseController {
 
+    private final FinancialRecordResponseMapper recordMapper;
+
     private final FinancialExpenseUseCase expenses;
 
     private final FinancialExpenseQueryUseCase queries;
 
     public FinancialExpenseController(
             FinancialExpenseUseCase expenses,
-            FinancialExpenseQueryUseCase queries
+            FinancialExpenseQueryUseCase queries,
+            FinancialRecordResponseMapper recordMapper
     ) {
 
         this.expenses = expenses;
         this.queries = queries;
+        this.recordMapper = recordMapper;
     }
 
     // =========================================================
@@ -53,7 +57,7 @@ public class FinancialExpenseController {
     ) {
 
         return created(
-                CategoryResponse.from(
+                recordMapper.categoryResponse(tenantId(jwt), 
                         expenses.createCategory(
                                 tenantId(jwt),
                                 request.name(),
@@ -77,15 +81,12 @@ public class FinancialExpenseController {
     ) {
 
         return ok(
-                page(
-                        queries.findCategories(
+                recordMapper.categoryResponsePage(tenantId(jwt), queries.findCategories(
                                 tenantId(jwt),
                                 active,
                                 page,
                                 size
-                        ),
-                        CategoryResponse::from
-                )
+                        ))
         );
     }
 
@@ -100,7 +101,7 @@ public class FinancialExpenseController {
     ) {
 
         return ok(
-                CategoryResponse.from(
+                recordMapper.categoryResponse(tenantId(jwt), 
                         queries.getCategory(
                                 tenantId(jwt),
                                 id
@@ -121,7 +122,7 @@ public class FinancialExpenseController {
     ) {
 
         return ok(
-                CategoryResponse.from(
+                recordMapper.categoryResponse(tenantId(jwt), 
                         expenses.updateCategory(
                                 tenantId(jwt),
                                 id,
@@ -143,7 +144,7 @@ public class FinancialExpenseController {
     ) {
 
         return ok(
-                CategoryResponse.from(
+                recordMapper.categoryResponse(tenantId(jwt), 
                         expenses.changeCategoryStatus(
                                 tenantId(jwt),
                                 id,
@@ -164,7 +165,7 @@ public class FinancialExpenseController {
     ) {
 
         return ok(
-                CategoryResponse.from(
+                recordMapper.categoryResponse(tenantId(jwt), 
                         expenses.changeCategoryStatus(
                                 tenantId(jwt),
                                 id,
@@ -206,7 +207,7 @@ public class FinancialExpenseController {
 
         return operation(
                 expenses.createExpense(command),
-                ExpenseResponse::from
+                value -> recordMapper.expenseResponse(tenantId(jwt), value)
         );
     }
 
@@ -234,8 +235,7 @@ public class FinancialExpenseController {
     ) {
 
         return ok(
-                page(
-                        queries.findExpenses(
+                recordMapper.expenseResponsePage(tenantId(jwt), queries.findExpenses(
                                 tenantId(jwt),
                                 categoryId,
                                 status,
@@ -243,9 +243,7 @@ public class FinancialExpenseController {
                                 dueTo,
                                 page,
                                 size
-                        ),
-                        ExpenseResponse::from
-                )
+                        ))
         );
     }
 
@@ -260,7 +258,7 @@ public class FinancialExpenseController {
     ) {
 
         return ok(
-                ExpenseDetailsResponse.from(
+                recordMapper.expenseDetailsResponse(tenantId(jwt), 
                         expenses.getExpense(
                                 tenantId(jwt),
                                 id
@@ -289,7 +287,7 @@ public class FinancialExpenseController {
                                 key
                         )
                 ),
-                ExpenseHistoryResponse::from
+                value -> recordMapper.expenseHistoryResponse(tenantId(jwt), value)
         );
     }
 
@@ -315,7 +313,7 @@ public class FinancialExpenseController {
                                 key
                         )
                 ),
-                ExpenseHistoryResponse::from
+                value -> recordMapper.expenseHistoryResponse(tenantId(jwt), value)
         );
     }
 
@@ -349,7 +347,7 @@ public class FinancialExpenseController {
 
         return operation(
                 expenses.registerPayment(command),
-                ExpensePaymentResponse::from
+                value -> recordMapper.expensePaymentResponse(tenantId(jwt), value)
         );
     }
 
@@ -367,15 +365,12 @@ public class FinancialExpenseController {
     ) {
 
         return ok(
-                page(
-                        queries.findPayments(
+                recordMapper.expensePaymentResponsePage(tenantId(jwt), queries.findPayments(
                                 tenantId(jwt),
                                 id,
                                 page,
                                 size
-                        ),
-                        ExpensePaymentResponse::from
-                )
+                        ))
         );
     }
 
@@ -408,7 +403,7 @@ public class FinancialExpenseController {
 
         return operation(
                 expenses.registerReversal(command),
-                ExpenseReversalResponse::from
+                value -> recordMapper.expenseReversalResponse(tenantId(jwt), value)
         );
     }
 
@@ -426,15 +421,12 @@ public class FinancialExpenseController {
     ) {
 
         return ok(
-                page(
-                        queries.findReversals(
+                recordMapper.expenseReversalResponsePage(tenantId(jwt), queries.findReversals(
                                 tenantId(jwt),
                                 id,
                                 page,
                                 size
-                        ),
-                        ExpenseReversalResponse::from
-                )
+                        ))
         );
     }
 
@@ -456,15 +448,12 @@ public class FinancialExpenseController {
     ) {
 
         return ok(
-                page(
-                        queries.findHistory(
+                recordMapper.expenseHistoryResponsePage(tenantId(jwt), queries.findHistory(
                                 tenantId(jwt),
                                 id,
                                 page,
                                 size
-                        ),
-                        ExpenseHistoryResponse::from
-                )
+                        ))
         );
     }
 }

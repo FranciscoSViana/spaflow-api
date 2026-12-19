@@ -1,5 +1,8 @@
 package com.spaflow.service.adapter.in.web;
 
+import com.spaflow.shared.application.port.out.BusinessRecordNumberQueryPort;
+import com.spaflow.shared.application.port.out.BusinessRecordNumberQueryPort.TenantRecordType;
+import com.spaflow.service.domain.model.SpaService;
 import com.spaflow.service.adapter.in.web.dto.ServiceStatusRequest;
 import com.spaflow.service.adapter.in.web.dto.ServiceVisibilityRequest;
 import com.spaflow.service.adapter.in.web.dto.SpaServiceRequest;
@@ -20,6 +23,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.net.URI;
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -33,13 +37,16 @@ public class SpaServiceController {
 
     private final ManageServiceCatalogUseCase useCase;
     private final CurrentTenantProvider currentTenant;
+    private final BusinessRecordNumberQueryPort recordNumbers;
 
     public SpaServiceController(
             ManageServiceCatalogUseCase useCase,
-            CurrentTenantProvider currentTenant
+            CurrentTenantProvider currentTenant,
+            BusinessRecordNumberQueryPort recordNumbers
     ) {
         this.useCase = useCase;
         this.currentTenant = currentTenant;
+        this.recordNumbers = recordNumbers;
     }
 
     @PostMapping
@@ -66,7 +73,7 @@ public class SpaServiceController {
                 .created(URI.create(
                         "/api/v1/services/" + service.id()
                 ))
-                .body(SpaServiceResponse.from(service));
+                .body(response(service));
     }
 
     @GetMapping("/{id}")
@@ -79,7 +86,7 @@ public class SpaServiceController {
             @PathVariable UUID id
     ) {
         return ResponseEntity.ok(
-                SpaServiceResponse.from(
+                response(
                         useCase.getService(
                                 currentTenant.requireTenantId(), id
                         )
@@ -116,13 +123,7 @@ public class SpaServiceController {
         );
 
         return ResponseEntity.ok(
-                useCase.listServices(
-                        currentTenant.requireTenantId(),
-                        search,
-                        categoryId,
-                        status,
-                        pageable
-                ).map(SpaServiceResponse::from)
+                responses(useCase.listServices(currentTenant.requireTenantId(), search, categoryId, status, pageable))
         );
     }
 
@@ -149,7 +150,7 @@ public class SpaServiceController {
         );
 
         return ResponseEntity.ok(
-                SpaServiceResponse.from(service)
+                response(service)
         );
     }
 
@@ -169,7 +170,7 @@ public class SpaServiceController {
                 request.status()
         );
 
-        return ResponseEntity.ok(SpaServiceResponse.from(service));
+        return ResponseEntity.ok(response(service));
     }
 
     @PatchMapping("/{id}/visibility")
@@ -196,7 +197,19 @@ public class SpaServiceController {
         );
 
         return ResponseEntity.ok(
-                SpaServiceResponse.from(service)
+                response(service)
         );
+    }
+
+    private Page<SpaServiceResponse> responses(Page<SpaService> entries) {
+        var numbers = recordNumbers.tenantNumbers(TenantRecordType.SERVICE,
+                currentTenant.requireTenantId(), entries.getContent().stream().map(SpaService::id).toList());
+        return entries.map(entry -> SpaServiceResponse.from(entry,
+                BusinessRecordNumberQueryPort.requireNumber(numbers, entry.id())));
+    }
+
+    private SpaServiceResponse response(SpaService entry) {
+        return SpaServiceResponse.from(entry, recordNumbers.tenantNumber(
+                TenantRecordType.SERVICE, currentTenant.requireTenantId(), entry.id()));
     }
 }

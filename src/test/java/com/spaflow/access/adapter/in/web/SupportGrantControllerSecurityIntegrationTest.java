@@ -175,6 +175,21 @@ class SupportGrantControllerSecurityIntegrationTest
                 .andExpect(jsonPath("$.status").value(
                         "ACTIVE"
                 ))
+                .andExpect(jsonPath("$.recordNumber").value(jdbc.queryForObject(
+                        "SELECT record_number::text FROM access_support_grants WHERE id = ? AND tenant_id = ?",
+                        String.class, grant.id(), tenantA)))
+                .andExpect(jsonPath("$.userIdentity.recordNumber").value(jdbc.queryForObject(
+                        "SELECT record_number::text FROM users WHERE id = ?", String.class, beneficiaryId)))
+                .andExpect(jsonPath("$.userIdentity.name").value(jdbc.queryForObject(
+                        "SELECT full_name FROM users WHERE id = ?", String.class, beneficiaryId)))
+                .andExpect(jsonPath("$.tenantIdentity.recordNumber").value(jdbc.queryForObject(
+                        "SELECT record_number::text FROM tenants WHERE id = ?", String.class, tenantA)))
+                .andExpect(jsonPath("$.tenantIdentity.name").value(jdbc.queryForObject(
+                        "SELECT name FROM tenants WHERE id = ?", String.class, tenantA)))
+                .andExpect(jsonPath("$.grantedByIdentity.recordNumber").value(jdbc.queryForObject(
+                        "SELECT record_number::text FROM users WHERE id = ?", String.class, ownerId)))
+                .andExpect(jsonPath("$.grantedByIdentity.name").value(jdbc.queryForObject(
+                        "SELECT full_name FROM users WHERE id = ?", String.class, ownerId)))
                 .andExpect(jsonPath(
                         "$.permissionCodes[0]"
                 ).value(BOOKING_READ));

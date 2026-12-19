@@ -1,5 +1,8 @@
 package com.spaflow.service.adapter.in.web;
 
+import com.spaflow.shared.application.port.out.BusinessRecordNumberQueryPort;
+import com.spaflow.shared.application.port.out.BusinessRecordNumberQueryPort.TenantRecordType;
+import com.spaflow.service.domain.model.ServiceCategory;
 import com.spaflow.service.adapter.in.web.dto.ServiceCategoryRequest;
 import com.spaflow.service.adapter.in.web.dto.ServiceCategoryResponse;
 import com.spaflow.service.adapter.in.web.dto.ServiceCategoryStatusRequest;
@@ -28,14 +31,17 @@ public class ServiceCategoryController {
 
     private final ManageServiceCatalogUseCase useCase;
     private final CurrentTenantProvider currentTenant;
+    private final BusinessRecordNumberQueryPort recordNumbers;
 
     public ServiceCategoryController(
             ManageServiceCatalogUseCase useCase,
-            CurrentTenantProvider currentTenant
+            CurrentTenantProvider currentTenant,
+            BusinessRecordNumberQueryPort recordNumbers
     ) {
 
         this.useCase = useCase;
         this.currentTenant = currentTenant;
+        this.recordNumbers = recordNumbers;
     }
 
     @PostMapping
@@ -58,7 +64,7 @@ public class ServiceCategoryController {
                 .created(URI.create(
                         "/api/v1/service-categories/" + category.id()
                 ))
-                .body(ServiceCategoryResponse.from(category));
+                .body(response(category));
     }
 
     @GetMapping
@@ -70,12 +76,7 @@ public class ServiceCategoryController {
     public ResponseEntity<List<ServiceCategoryResponse>> list() {
 
         return ResponseEntity.ok(
-                useCase.listCategories(
-                                currentTenant.requireTenantId()
-                        )
-                        .stream()
-                        .map(ServiceCategoryResponse::from)
-                        .toList()
+                responses(useCase.listCategories(currentTenant.requireTenantId()))
         );
     }
 
@@ -95,7 +96,7 @@ public class ServiceCategoryController {
         );
 
         return ResponseEntity.ok(
-                ServiceCategoryResponse.from(category)
+                response(category)
         );
     }
 
@@ -118,7 +119,7 @@ public class ServiceCategoryController {
         );
 
         return ResponseEntity.ok(
-                ServiceCategoryResponse.from(category)
+                response(category)
         );
     }
 
@@ -147,7 +148,19 @@ public class ServiceCategoryController {
         );
 
         return ResponseEntity.ok(
-                ServiceCategoryResponse.from(category)
+                response(category)
         );
+    }
+
+    private List<ServiceCategoryResponse> responses(List<ServiceCategory> entries) {
+        var numbers = recordNumbers.tenantNumbers(TenantRecordType.CATEGORY,
+                currentTenant.requireTenantId(), entries.stream().map(ServiceCategory::id).toList());
+        return entries.stream().map(entry -> ServiceCategoryResponse.from(entry,
+                BusinessRecordNumberQueryPort.requireNumber(numbers, entry.id()))).toList();
+    }
+
+    private ServiceCategoryResponse response(ServiceCategory entry) {
+        return ServiceCategoryResponse.from(entry, recordNumbers.tenantNumber(
+                TenantRecordType.CATEGORY, currentTenant.requireTenantId(), entry.id()));
     }
 }

@@ -1,6 +1,8 @@
 package com.spaflow.financial.integration;
 
 import com.spaflow.financial.application.exception.FinancialApplicationException;
+import com.spaflow.financial.adapter.in.web.FinancialRecordResponseMapper;
+import com.spaflow.shared.application.port.out.TenantMemberIdentityQueryPort;
 import com.spaflow.financial.application.port.in.CashFlowMovementQueryUseCase;
 import com.spaflow.financial.application.port.in.CashFlowQueryUseCase;
 import com.spaflow.financial.application.port.in.FinancialExpenseUseCase;
@@ -42,6 +44,88 @@ class CashFlowIntegrationTest
 
     @Autowired
     private CashFlowMovementQueryUseCase movements;
+
+    @Autowired
+    private FinancialRecordResponseMapper responseMapper;
+
+    @Autowired
+    private TenantMemberIdentityQueryPort memberIdentities;
+
+    @Test
+    void shouldResolveAllFourMovementNumbersAndReferencesWithinTenant() throws Exception {
+        Instant from = start();
+        populateAllSources(tenantA, managerA, from);
+        populateAllSources(tenantB, managerB, from);
+
+        var page = movements.findMovements(tenantA.tenantId(), from,
+                from.plusSeconds(60), null, 0, 20);
+        var response = responseMapper.cashFlowMovementResponsePage(tenantA.tenantId(), page);
+
+        assertEquals(4, response.content().size());
+        assertEquals(page.page(), response.page());
+        assertEquals(page.size(), response.size());
+        assertEquals(page.hasNext(), response.hasNext());
+        for (int i = 0; i < page.content().size(); i++) {
+            var source = page.content().get(i);
+            var row = response.content().get(i);
+            String table = switch (row.type()) {
+                case CUSTOMER_PAYMENT -> "financial_payments";
+                case CUSTOMER_REFUND -> "financial_refunds";
+                case EXPENSE_PAYMENT -> "financial_expense_payments";
+                case EXPENSE_REVERSAL -> "financial_expense_reversals";
+            };
+            String reference = switch (row.type()) {
+                case CUSTOMER_PAYMENT -> "financial_receivables";
+                case CUSTOMER_REFUND -> "financial_payments";
+                case EXPENSE_PAYMENT -> "financial_expenses";
+                case EXPENSE_REVERSAL -> "financial_expense_payments";
+            };
+            assertEquals(source.id(), row.id());
+            assertEquals(source.referenceId(), row.referenceId());
+            assertEquals(source.signedAmount(), row.signedAmount());
+            assertEquals(recordNumber(table, tenantA.tenantId(), row.id()), row.recordNumber());
+            assertEquals(recordNumber(reference, tenantA.tenantId(), row.referenceId()), row.referenceRecordNumber());
+        }
+        assertThrows(IllegalStateException.class,
+                () -> responseMapper.cashFlowMovementResponsePage(tenantB.tenantId(), page));
+    }
+
+    @Test
+    void shouldProjectOnlyTenantMemberIdentitiesIncludingSuspendedMembers() {
+        var tenantId = tenantA.tenantId();
+        var identities = memberIdentities.findByUserIds(tenantId,
+                List.of(managerA, managerA, managerB, UUID.randomUUID()));
+        assertEquals(1, identities.size());
+        var identity = identities.get(managerA);
+        assertNotNull(identity);
+        assertEquals(jdbc.queryForObject("""
+                SELECT CAST(record_number AS text) FROM tenant_memberships
+                WHERE tenant_id = ? AND user_id = ?
+                """, String.class, tenantId, managerA), identity.recordNumber());
+        assertEquals(jdbc.queryForObject("SELECT full_name FROM users WHERE id = ?",
+                String.class, managerA), identity.fullName());
+
+        String previous = jdbc.queryForObject("""
+                SELECT status FROM tenant_memberships WHERE tenant_id = ? AND user_id = ?
+                """, String.class, tenantId, managerA);
+        try {
+            assertEquals(1, jdbc.update("""
+                    UPDATE tenant_memberships SET status = 'SUSPENDED'
+                    WHERE tenant_id = ? AND user_id = ?
+                    """, tenantId, managerA));
+            assertEquals(identity, memberIdentities.findByUserIds(tenantId, List.of(managerA)).get(managerA));
+        } finally {
+            jdbc.update("UPDATE tenant_memberships SET status = ? WHERE tenant_id = ? AND user_id = ?",
+                    previous, tenantId, managerA);
+        }
+        assertTrue(memberIdentities.findByUserIds(tenantId, List.of()).isEmpty());
+    }
+
+    private String recordNumber(String table, UUID tenantId, UUID id) {
+        // Names are selected only from the test switches above.
+        return jdbc.queryForObject("SELECT CAST(record_number AS text) FROM " + table
+                + " WHERE tenant_id = ? AND id = ?", String.class, tenantId, id);
+    }
 
     @Test
     void shouldConsolidateAllFourFinancialSources()

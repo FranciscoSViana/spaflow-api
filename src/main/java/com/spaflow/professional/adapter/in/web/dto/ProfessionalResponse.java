@@ -8,6 +8,7 @@ import java.util.UUID;
 
 public record ProfessionalResponse(
         UUID id,
+        String recordNumber,
         String fullName,
         String email,
         String phone,
@@ -19,10 +20,11 @@ public record ProfessionalResponse(
 ) {
 
     public static ProfessionalResponse from(
-            Professional professional
+            Professional professional, String recordNumber
     ) {
         return new ProfessionalResponse(
                 professional.id(),
+                recordNumber,
                 professional.fullName(),
                 professional.email(),
                 professional.phone(),

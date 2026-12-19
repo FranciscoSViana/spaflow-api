@@ -214,6 +214,10 @@ class FinancialHttpIntegrationTest
                         "Idempotency-Replayed",
                         "false"
                 ))
+                .andExpect(jsonPath("$.recordNumber").isString())
+                .andExpect(jsonPath("$.appointmentRecordNumber").value(
+                        jdbc.queryForObject("SELECT CAST(record_number AS text) FROM appointments WHERE tenant_id = ? AND id = ?",
+                                String.class, tenantA.tenantId(), bookingId)))
                 .andExpect(jsonPath("$.appointmentId")
                         .value(bookingId.toString()))
                 .andExpect(jsonPath("$.originalAmount")
@@ -384,6 +388,10 @@ class FinancialHttpIntegrationTest
                         .value(50.0))
                 .andExpect(jsonPath("$.method")
                         .value("PIX"))
+                .andExpect(jsonPath("$.recordNumber").isString())
+                .andExpect(jsonPath("$.receivableRecordNumber").isString())
+                .andExpect(jsonPath("$.createdByActor.recordNumber").value(actorNumber()))
+                .andExpect(jsonPath("$.createdByActor.fullName").value(actorName()))
                 .andExpect(jsonPath("$.createdBy")
                         .value(managerA.toString()))
                 .andExpect(jsonPath("$.requestFingerprint")
@@ -592,6 +600,9 @@ class FinancialHttpIntegrationTest
                         .value(0.0))
                 .andExpect(jsonPath("$.newDiscount")
                         .value(20.0))
+                .andExpect(jsonPath("$.receivableRecordNumber").isString())
+                .andExpect(jsonPath("$.createdByActor.recordNumber").value(actorNumber()))
+                .andExpect(jsonPath("$.createdByActor.fullName").value(actorName()))
                 .andExpect(jsonPath("$.createdBy")
                         .value(managerA.toString()));
     }
@@ -653,6 +664,10 @@ class FinancialHttpIntegrationTest
                         .value(20.0))
                 .andExpect(jsonPath("$.paymentId")
                         .value(paymentId.toString()))
+                .andExpect(jsonPath("$.recordNumber").isString())
+                .andExpect(jsonPath("$.paymentRecordNumber").isString())
+                .andExpect(jsonPath("$.createdByActor.recordNumber").value(actorNumber()))
+                .andExpect(jsonPath("$.createdByActor.fullName").value(actorName()))
                 .andExpect(jsonPath("$.createdBy")
                         .value(managerA.toString()));
     }
@@ -971,5 +986,16 @@ class FinancialHttpIntegrationTest
                                         """.formatted(bookingId))
                 )
                 .andExpect(status().isNotFound());
+    }
+
+    private String actorNumber() {
+        return jdbc.queryForObject("""
+                SELECT CAST(record_number AS text) FROM tenant_memberships
+                WHERE tenant_id = ? AND user_id = ?
+                """, String.class, tenantA.tenantId(), managerA);
+    }
+
+    private String actorName() {
+        return jdbc.queryForObject("SELECT full_name FROM users WHERE id = ?", String.class, managerA);
     }
 }

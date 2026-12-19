@@ -35,6 +35,7 @@ public interface SpringDataCustomerRepository
                     WHERE c.tenantId = :tenantId
                       AND (
                            :search = ''
+                           OR c.recordNumber = :recordNumber
                            OR LOWER(c.fullName) LIKE LOWER(
                                CONCAT('%', :search, '%')
                            )
@@ -50,6 +51,7 @@ public interface SpringDataCustomerRepository
                     WHERE c.tenantId = :tenantId
                       AND (
                            :search = ''
+                           OR c.recordNumber = :recordNumber
                            OR LOWER(c.fullName) LIKE LOWER(
                                CONCAT('%', :search, '%')
                            )
@@ -63,6 +65,7 @@ public interface SpringDataCustomerRepository
     Page<CustomerJpaEntity> search(
             @Param("tenantId") UUID tenantId,
             @Param("search") String search,
+            @Param("recordNumber") Long recordNumber,
             Pageable pageable
     );
 }

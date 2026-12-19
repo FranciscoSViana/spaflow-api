@@ -27,17 +27,21 @@ import java.util.function.Function;
 @RequestMapping("/api/v1/financial")
 public class FinancialController {
 
+    private final FinancialRecordResponseMapper recordMapper;
+
     private final FinancialUseCase financial;
 
     private final FinancialQueryUseCase queries;
 
     public FinancialController(
             FinancialUseCase financial,
-            FinancialQueryUseCase queries
+            FinancialQueryUseCase queries,
+            FinancialRecordResponseMapper recordMapper
     ) {
 
         this.financial = financial;
         this.queries = queries;
+        this.recordMapper = recordMapper;
     }
 
     @PostMapping("/receivables")
@@ -57,7 +61,7 @@ public class FinancialController {
 
         return operationResponse(
                 result,
-                ReceivableResponse::from
+                value -> recordMapper.receivableResponse(tenantId(jwt), value)
         );
     }
 
@@ -88,10 +92,7 @@ public class FinancialController {
         );
 
         return readResponse(
-                mapPage(
-                        result,
-                        ReceivableResponse::from
-                )
+                recordMapper.receivableResponsePage(tenantId(jwt), result)
         );
     }
 
@@ -112,7 +113,7 @@ public class FinancialController {
         );
 
         return readResponse(
-                ReceivableDetailsResponse.from(details)
+                recordMapper.receivableDetailsResponse(tenantId(jwt), details)
         );
     }
 
@@ -139,10 +140,7 @@ public class FinancialController {
         );
 
         return readResponse(
-                mapPage(
-                        result,
-                        PaymentResponse::from
-                )
+                recordMapper.paymentResponsePage(tenantId(jwt), result)
         );
     }
 
@@ -169,10 +167,7 @@ public class FinancialController {
         );
 
         return readResponse(
-                mapPage(
-                        result,
-                        RefundResponse::from
-                )
+                recordMapper.refundResponsePage(tenantId(jwt), result)
         );
     }
 
@@ -199,10 +194,7 @@ public class FinancialController {
         );
 
         return readResponse(
-                mapPage(
-                        result,
-                        DiscountResponse::from
-                )
+                recordMapper.discountResponsePage(tenantId(jwt), result)
         );
     }
 
@@ -230,7 +222,7 @@ public class FinancialController {
 
         return operationResponse(
                 financial.applyDiscount(command),
-                DiscountResponse::from
+                value -> recordMapper.discountResponse(tenantId(jwt), value)
         );
     }
 
@@ -260,7 +252,7 @@ public class FinancialController {
 
         return operationResponse(
                 financial.registerPayment(command),
-                PaymentResponse::from
+                value -> recordMapper.paymentResponse(tenantId(jwt), value)
         );
     }
 
@@ -289,7 +281,7 @@ public class FinancialController {
 
         return operationResponse(
                 financial.registerRefund(command),
-                RefundResponse::from
+                value -> recordMapper.refundResponse(tenantId(jwt), value)
         );
     }
 

@@ -20,8 +20,15 @@ public final class AccessQueryModels {
             String userStatus,
             boolean emailVerified,
             String membershipStatus,
-            String membershipRole
+            String membershipRole,
+            String recordNumber
     ) {
+        public UserSummary(UUID id, String fullName, String email,
+                           String userStatus, boolean emailVerified,
+                           String membershipStatus, String membershipRole) {
+            this(id, fullName, email, userStatus, emailVerified,
+                    membershipStatus, membershipRole, null);
+        }
     }
 
     public record RoleSummary(

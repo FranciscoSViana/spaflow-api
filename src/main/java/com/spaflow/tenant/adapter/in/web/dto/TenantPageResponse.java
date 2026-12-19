@@ -4,6 +4,9 @@ import com.spaflow.tenant.application.model.TenantPage;
 import com.spaflow.tenant.domain.model.Tenant;
 
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import com.spaflow.shared.application.port.out.BusinessRecordNumberQueryPort;
 
 public record TenantPageResponse(
         List<TenantResponse> content,
@@ -13,12 +16,13 @@ public record TenantPageResponse(
         int totalPages
 ) {
 
-    public static TenantPageResponse from(TenantPage<Tenant> result) {
+    public static TenantPageResponse from(TenantPage<Tenant> result, Map<UUID, String> numbers) {
 
         return new TenantPageResponse(
                 result.content()
                         .stream()
-                        .map(TenantResponse::from)
+                        .map(tenant -> TenantResponse.from(tenant,
+                                BusinessRecordNumberQueryPort.requireNumber(numbers, tenant.getId())))
                         .toList(),
                 result.page(),
                 result.size(),

@@ -536,6 +536,45 @@ class NotificationHttpIntegrationTest extends NotificationSecurityIntegrationTes
     }
 
     @Test
+    void shouldExposeReferenceRecordNumberOnlyWithComplementaryPermission() throws Exception {
+        NotificationFixture fixture = createNotification(tenantA);
+        denyNotificationPermission(readerA, tenantA.tenantId(), "tenant.bookings.read");
+        mvc.perform(get(BASE_URL + "/{id}", fixture.notificationId()).with(readerAIdentity()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.referenceRecordNumber").value(org.hamcrest.Matchers.nullValue()));
+
+        grantNotificationPermission(readerA, tenantA.tenantId(), "tenant.bookings.read");
+        String number = jdbc.queryForObject(
+                "SELECT record_number::text FROM appointments WHERE id = ? AND tenant_id = ?",
+                String.class, fixture.bookingId(), tenantA.tenantId());
+        mvc.perform(get(BASE_URL + "/{id}", fixture.notificationId()).with(readerAIdentity()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.referenceRecordNumber").value(number));
+        mvc.perform(get(BASE_URL).with(readerAIdentity()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].referenceRecordNumber").value(number));
+        mvc.perform(get(BASE_URL + "/references/BOOKING/{id}", fixture.bookingId()).with(readerAIdentity()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].referenceRecordNumber").value(number));
+    }
+
+    @Test
+    void shouldResolveCustomerIdentityOnlyWithinItsTenant() throws Exception {
+        NotificationFixture fixture = createNotification(tenantA);
+        UUID customerId = jdbc.queryForObject(
+                "SELECT customer_id FROM appointments WHERE id = ? AND tenant_id = ?",
+                UUID.class, fixture.bookingId(), tenantA.tenantId());
+        var adapter = new com.spaflow.shared.adapter.out.persistence.JdbcRecordIdentityQueryAdapter(jdbc);
+        var identity = adapter.tenantCustomers(tenantA.tenantId(), java.util.List.of(customerId)).get(customerId);
+        assertThat(identity).isNotNull();
+        assertThat(identity.recordNumber()).isEqualTo(jdbc.queryForObject(
+                "SELECT record_number::text FROM customers WHERE id = ?", String.class, customerId));
+        assertThat(identity.name()).isEqualTo(jdbc.queryForObject(
+                "SELECT full_name FROM customers WHERE id = ?", String.class, customerId));
+        assertThat(adapter.tenantCustomers(tenantB.tenantId(), java.util.List.of(customerId))).isEmpty();
+    }
+
+    @Test
     void shouldRejectOutboxReadFromAnotherTenant()
             throws Exception {
 

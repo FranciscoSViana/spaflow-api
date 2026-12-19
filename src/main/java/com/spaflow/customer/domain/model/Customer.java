@@ -10,6 +10,7 @@ public final class Customer {
 
     private final UUID id;
     private final UUID tenantId;
+    private final Long recordNumber;
     private final String fullName;
     private final String phone;
     private final String email;
@@ -25,7 +26,8 @@ public final class Customer {
             String email,
             String notes,
             Instant createdAt,
-            Instant updatedAt
+            Instant updatedAt,
+            Long recordNumber
     ) {
         if (id == null || tenantId == null
                 || createdAt == null || updatedAt == null) {
@@ -34,6 +36,11 @@ public final class Customer {
             );
         }
 
+        if (recordNumber != null && recordNumber <= 0) {
+            throw new CustomerDomainException("Número de registro inválido.");
+        }
+
+        this.recordNumber = recordNumber;
         this.id = id;
         this.tenantId = tenantId;
         this.fullName = normalizeName(fullName);
@@ -61,7 +68,8 @@ public final class Customer {
                 email,
                 notes,
                 now,
-                now
+                now,
+                null
         );
     }
 
@@ -77,8 +85,26 @@ public final class Customer {
     ) {
         return new Customer(
                 id, tenantId, fullName, phone,
-                email, notes, createdAt, updatedAt
+                email, notes, createdAt, updatedAt, null
         );
+    }
+
+    public static Customer restore(
+            UUID id,
+            UUID tenantId,
+            String fullName,
+            String phone,
+            String email,
+            String notes,
+            Instant createdAt,
+            Instant updatedAt,
+            Long recordNumber
+    ) {
+        if (recordNumber == null) {
+            throw new CustomerDomainException("Número de registro persistido ausente.");
+        }
+        return new Customer(id, tenantId, fullName, phone,
+                email, notes, createdAt, updatedAt, recordNumber);
     }
 
     public Customer update(
@@ -95,7 +121,8 @@ public final class Customer {
                 email,
                 notes,
                 createdAt,
-                Instant.now()
+                Instant.now(),
+                recordNumber
         );
     }
 
@@ -179,6 +206,10 @@ public final class Customer {
 
     public UUID getTenantId() {
         return tenantId;
+    }
+
+    public Long getRecordNumber() {
+        return recordNumber;
     }
 
     public String getFullName() {

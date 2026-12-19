@@ -102,6 +102,7 @@ class FinancialExpenseHttpIntegrationTest
                 )
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").isNotEmpty())
+                .andExpect(jsonPath("$.recordNumber").isString())
                 .andExpect(jsonPath("$.name").value("Marketing"))
                 .andExpect(jsonPath("$.active").value(true))
                 .andExpect(header().string(
@@ -255,6 +256,12 @@ class FinancialExpenseHttpIntegrationTest
                         "Idempotency-Replayed",
                         "false"
                 ))
+                .andExpect(jsonPath("$.recordNumber").isString())
+                .andExpect(jsonPath("$.categoryRecordNumber").isString())
+                .andExpect(jsonPath("$.createdByActor.recordNumber").value(actorNumber()))
+                .andExpect(jsonPath("$.createdByActor.fullName").value(actorName()))
+                .andExpect(jsonPath("$.approvedByActor").doesNotExist())
+                .andExpect(jsonPath("$.cancelledByActor").doesNotExist())
                 .andExpect(jsonPath("$.status")
                         .value("PENDING_APPROVAL"))
                 .andExpect(jsonPath("$.amount").value(150.00))
@@ -521,6 +528,9 @@ class FinancialExpenseHttpIntegrationTest
                                 .with(managerIdentity())
                 )
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.expense.createdByActor.recordNumber").value(actorNumber()))
+                .andExpect(jsonPath("$.expense.approvedByActor.recordNumber").value(actorNumber()))
+                .andExpect(jsonPath("$.expense.approvedByActor.fullName").value(actorName()))
                 .andExpect(jsonPath("$.expense.status")
                         .value("PARTIALLY_PAID"))
                 .andExpect(jsonPath("$.netPaid").value(50.00))
@@ -573,6 +583,10 @@ class FinancialExpenseHttpIntegrationTest
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.length()")
                         .value(1))
+                .andExpect(jsonPath("$.content[0].recordNumber").isString())
+                .andExpect(jsonPath("$.content[0].expenseRecordNumber").isString())
+                .andExpect(jsonPath("$.content[0].createdByActor.recordNumber").value(actorNumber()))
+                .andExpect(jsonPath("$.content[0].createdByActor.fullName").value(actorName()))
                 .andExpect(jsonPath("$.content[0].id")
                         .value(paymentId.toString()));
     }
@@ -682,6 +696,10 @@ class FinancialExpenseHttpIntegrationTest
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.length()")
                         .value(1))
+                .andExpect(jsonPath("$.content[0].recordNumber").isString())
+                .andExpect(jsonPath("$.content[0].paymentRecordNumber").isString())
+                .andExpect(jsonPath("$.content[0].createdByActor.recordNumber").value(actorNumber()))
+                .andExpect(jsonPath("$.content[0].createdByActor.fullName").value(actorName()))
                 .andExpect(jsonPath("$.content[0].amount")
                         .value(10.00));
     }
@@ -704,6 +722,8 @@ class FinancialExpenseHttpIntegrationTest
                                         """)
                 )
                 .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.actor.recordNumber").value(actorNumber()))
+                .andExpect(jsonPath("$.actor.fullName").value(actorName()))
                 .andExpect(jsonPath("$.newStatus")
                         .value("CANCELLED"));
     }
@@ -725,6 +745,11 @@ class FinancialExpenseHttpIntegrationTest
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.length()")
                         .value(4))
+                .andExpect(jsonPath("$.content[0].actor.recordNumber").value(actorNumber()))
+                .andExpect(jsonPath("$.content[0].actor.fullName").value(actorName()))
+                .andExpect(jsonPath("$.content[0].expenseRecordNumber").isString())
+                .andExpect(jsonPath("$.content[0].paymentRecordNumber").isString())
+                .andExpect(jsonPath("$.content[0].reversalRecordNumber").isString())
                 .andExpect(jsonPath("$.content[0].eventType")
                         .value("PAYMENT_REVERSED"))
                 .andExpect(jsonPath("$.content[3].eventType")
@@ -811,6 +836,12 @@ class FinancialExpenseHttpIntegrationTest
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.length()")
                         .value(1))
+                .andExpect(jsonPath("$.content[0].recordNumber").value(
+                        jdbc.queryForObject("SELECT CAST(record_number AS text) FROM financial_expense_payments WHERE tenant_id = ? AND id = ?",
+                                String.class, tenantA.tenantId(), paymentId)))
+                .andExpect(jsonPath("$.content[0].referenceRecordNumber").value(
+                        jdbc.queryForObject("SELECT CAST(record_number AS text) FROM financial_expenses WHERE tenant_id = ? AND id = ?",
+                                String.class, tenantA.tenantId(), expenseId)))
                 .andExpect(jsonPath("$.content[0].signedAmount")
                         .value(-100.00))
                 .andExpect(jsonPath("$.content[0].inflow")
@@ -1031,5 +1062,16 @@ class FinancialExpenseHttpIntegrationTest
     private static String key() {
 
         return UUID.randomUUID().toString();
+    }
+
+    private String actorNumber() {
+        return jdbc.queryForObject("""
+                SELECT CAST(record_number AS text) FROM tenant_memberships
+                WHERE tenant_id = ? AND user_id = ?
+                """, String.class, tenantA.tenantId(), managerA);
+    }
+
+    private String actorName() {
+        return jdbc.queryForObject("SELECT full_name FROM users WHERE id = ?", String.class, managerA);
     }
 }

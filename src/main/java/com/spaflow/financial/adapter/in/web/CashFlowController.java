@@ -28,13 +28,17 @@ public class CashFlowController {
 
     private final CashFlowMovementQueryUseCase movements;
 
+    private final FinancialRecordResponseMapper mapper;
+
     public CashFlowController(
             CashFlowQueryUseCase cashFlow,
-            CashFlowMovementQueryUseCase movements
+            CashFlowMovementQueryUseCase movements,
+            FinancialRecordResponseMapper mapper
     ) {
 
         this.cashFlow = cashFlow;
         this.movements = movements;
+        this.mapper = mapper;
     }
 
     @GetMapping
@@ -91,7 +95,8 @@ public class CashFlowController {
     ) {
 
         return ok(
-                page(
+                mapper.cashFlowMovementResponsePage(
+                        tenantId(jwt),
                         movements.findMovements(
                                 tenantId(jwt),
                                 from,
@@ -99,8 +104,7 @@ public class CashFlowController {
                                 type,
                                 page,
                                 size
-                        ),
-                        MovementResponse::from
+                        )
                 )
         );
     }

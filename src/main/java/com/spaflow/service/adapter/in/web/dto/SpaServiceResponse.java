@@ -9,6 +9,7 @@ import java.util.UUID;
 
 public record SpaServiceResponse(
         UUID id,
+        String recordNumber,
         UUID categoryId,
         String name,
         String description,
@@ -23,10 +24,11 @@ public record SpaServiceResponse(
 ) {
 
     public static SpaServiceResponse from(
-            SpaService service
+            SpaService service, String recordNumber
     ) {
         return new SpaServiceResponse(
                 service.id(),
+                recordNumber,
                 service.categoryId(),
                 service.name(),
                 service.description(),

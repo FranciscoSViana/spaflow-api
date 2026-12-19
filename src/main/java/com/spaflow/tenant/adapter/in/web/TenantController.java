@@ -6,6 +6,8 @@ import com.spaflow.tenant.adapter.in.web.dto.TenantResponse;
 import com.spaflow.tenant.application.port.in.CreateTenantUseCase;
 import com.spaflow.tenant.application.port.in.GetTenantUseCase;
 import com.spaflow.tenant.application.port.in.ListTenantsUseCase;
+import com.spaflow.shared.application.port.out.BusinessRecordNumberQueryPort;
+import com.spaflow.tenant.domain.model.Tenant;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -22,15 +24,18 @@ public class TenantController {
     private final CreateTenantUseCase createTenantUseCase;
     private final GetTenantUseCase getTenantUseCase;
     private final ListTenantsUseCase listTenantsUseCase;
+    private final BusinessRecordNumberQueryPort recordNumbers;
 
     public TenantController(
             CreateTenantUseCase createTenantUseCase,
             GetTenantUseCase getTenantUseCase,
-            ListTenantsUseCase listTenantsUseCase
+            ListTenantsUseCase listTenantsUseCase,
+            BusinessRecordNumberQueryPort recordNumbers
     ) {
         this.createTenantUseCase = createTenantUseCase;
         this.getTenantUseCase = getTenantUseCase;
         this.listTenantsUseCase = listTenantsUseCase;
+        this.recordNumbers = recordNumbers;
     }
 
     @PostMapping
@@ -54,7 +59,7 @@ public class TenantController {
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .location(location)
-                .body(TenantResponse.from(tenant));
+                .body(TenantResponse.from(tenant, recordNumbers.tenantRegistrationNumber(tenant.getId())));
     }
 
     @GetMapping
@@ -69,7 +74,8 @@ public class TenantController {
         var result = listTenantsUseCase.execute(page, size);
 
         return ResponseEntity.ok(
-                TenantPageResponse.from(result)
+                TenantPageResponse.from(result, recordNumbers.tenantRegistrationNumbers(
+                        result.content().stream().map(Tenant::getId).toList()))
         );
     }
 
@@ -84,7 +90,7 @@ public class TenantController {
         var tenant = getTenantUseCase.execute(id);
 
         return ResponseEntity.ok(
-                TenantResponse.from(tenant)
+                TenantResponse.from(tenant, recordNumbers.tenantRegistrationNumber(tenant.getId()))
         );
     }
 }

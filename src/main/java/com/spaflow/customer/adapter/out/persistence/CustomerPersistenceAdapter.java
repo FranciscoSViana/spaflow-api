@@ -2,6 +2,8 @@ package com.spaflow.customer.adapter.out.persistence;
 
 import com.spaflow.customer.application.port.out.CustomerRepositoryPort;
 import com.spaflow.customer.domain.model.Customer;
+import jakarta.persistence.EntityManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Repository;
@@ -14,14 +16,18 @@ public class CustomerPersistenceAdapter
         implements CustomerRepositoryPort {
 
     private final SpringDataCustomerRepository repository;
+    private final EntityManager entityManager;
 
     public CustomerPersistenceAdapter(
-            SpringDataCustomerRepository repository
+            SpringDataCustomerRepository repository,
+            EntityManager entityManager
     ) {
         this.repository = repository;
+        this.entityManager = entityManager;
     }
 
     @Override
+    @Transactional
     public Customer save(Customer customer) {
         CustomerJpaEntity entity = repository
                 .findByIdAndTenantId(
@@ -32,7 +38,9 @@ public class CustomerPersistenceAdapter
 
         entity.update(customer);
 
-        return repository.saveAndFlush(entity).toDomain();
+        CustomerJpaEntity saved = repository.saveAndFlush(entity);
+        entityManager.refresh(saved);
+        return saved.toDomain();
     }
 
     @Override
@@ -73,7 +81,19 @@ public class CustomerPersistenceAdapter
             Pageable pageable
     ) {
         return repository.search(
-                tenantId, search, pageable
+                tenantId, search, parseRecordNumber(search), pageable
         ).map(CustomerJpaEntity::toDomain);
+    }
+
+    private Long parseRecordNumber(String search) {
+        if (search == null || !search.matches("[0-9]+")) {
+            return null;
+        }
+        try {
+            long value = Long.parseLong(search.replaceFirst("^0+(?!$)", ""));
+            return value > 0 ? value : null;
+        } catch (NumberFormatException exception) {
+            return null;
+        }
     }
 }
