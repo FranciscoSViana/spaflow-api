@@ -126,13 +126,12 @@ class CustomerIdentityOutboxWorkerTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
     void shouldCancelUnavailableNotification() {
 
         when(outbox.claim(any(), any()))
-                .thenReturn(
-                        Optional.of(candidate),
-                        Optional.empty()
-                );
+                .thenReturn(Optional.of(candidate))
+                .thenReturn(Optional.empty());
 
         when(outbox.isDeliverable(
                 candidate.id(),
@@ -245,13 +244,12 @@ class CustomerIdentityOutboxWorkerTest {
         verifyNoInteractions(sender);
     }
 
+    @SuppressWarnings("unchecked")
     private void prepareCandidate() {
 
         when(outbox.claim(any(), any()))
-                .thenReturn(
-                        Optional.of(candidate),
-                        Optional.empty()
-                );
+                .thenReturn(Optional.of(candidate))
+                .thenReturn(Optional.empty());
 
         when(outbox.isDeliverable(
                 candidate.id(),

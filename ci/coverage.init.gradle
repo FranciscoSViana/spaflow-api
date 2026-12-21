@@ -1,0 +1,32 @@
+// CI-only: aplicar JaCoCo sem alterar o build.gradle homologado.
+// Este init script nao modifica a protecao de testes de github-actions.init.gradle.
+allprojects { p ->
+    p.pluginManager.withPlugin('java') {
+        p.pluginManager.apply('jacoco')
+        p.extensions.configure(org.gradle.testing.jacoco.plugins.JacocoPluginExtension) {
+            toolVersion = '0.8.15'
+        }
+        p.tasks.named('jacocoTestReport', org.gradle.testing.jacoco.tasks.JacocoReport).configure {
+            dependsOn(p.tasks.named('test'))
+            reports {
+                xml.required.set(true)
+                xml.outputLocation.set(p.layout.buildDirectory.file('reports/jacoco/test/jacocoTestReport.xml'))
+                html.required.set(true)
+                html.outputLocation.set(p.layout.buildDirectory.dir('reports/jacoco/test/html'))
+            }
+        }
+        // O scanner CLI precisa do bytecode e das bibliotecas para analisar Java.
+        p.tasks.register('prepareSonarMainLibraries', org.gradle.api.tasks.Sync) {
+            from(p.configurations.named('compileClasspath'))
+            include('*.jar')
+            into(p.layout.buildDirectory.dir('sonar-libraries/main'))
+            duplicatesStrategy = org.gradle.api.file.DuplicatesStrategy.FAIL
+        }
+        p.tasks.register('prepareSonarTestLibraries', org.gradle.api.tasks.Sync) {
+            from(p.configurations.named('testCompileClasspath'))
+            include('*.jar')
+            into(p.layout.buildDirectory.dir('sonar-libraries/test'))
+            duplicatesStrategy = org.gradle.api.file.DuplicatesStrategy.FAIL
+        }
+    }
+}
