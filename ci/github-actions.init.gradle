@@ -1,0 +1,53 @@
+// Preserva as protecoes de isolamento da F8.3.R3.
+// Nenhum perfil, datasource, SMTP ou health artificial.
+allprojects {
+    tasks.withType(org.gradle.api.tasks.testing.Test).configureEach { t ->
+        filter {
+            excludeTestsMatching "com.spaflow.identity.support.LocalAuthenticationFixtureGeneratorTest"
+            failOnNoMatchingTests = true
+        }
+        exclude "**/LocalAuthenticationFixtureGeneratorTest.class"
+        systemProperty "SPAFLOW_BOOTSTRAP_ENABLED", "false"
+
+        doFirst {
+            if (t.systemProperties.keySet().any {
+                it.toString().startsWith("spring.datasource.") ||
+                it.toString().startsWith("spring.flyway.") ||
+                it.toString().startsWith("DB_")
+            }) {
+                throw new GradleException("Configuracao direta de banco interfere no Testcontainers")
+            }
+            if (t.environment.keySet().any {
+                it.toString().startsWith("SPRING_DATASOURCE_") ||
+                it.toString().startsWith("SPRING_FLYWAY_") ||
+                it == "SPRING_APPLICATION_JSON"
+            }) {
+                throw new GradleException("Configuracao direta de banco no ambiente de testes")
+            }
+            if (t.systemProperties.keySet().any {
+                it.toString().startsWith("spring.mail.") ||
+                it.toString().startsWith("management.health.") ||
+                it.toString().startsWith("spring.config.") ||
+                (it.toString().startsWith("spring.profiles.") &&
+                 !(it.toString() == "spring.profiles.active" &&
+                   ["test", "prod"].contains(t.systemProperties.get(it).toString())))
+            }) {
+                throw new GradleException("Configuracao artificial de mail, health ou perfil proibida")
+            }
+            if (t.environment.keySet().any {
+                it.toString().startsWith("SPRING_MAIL_") ||
+                it.toString().startsWith("MANAGEMENT_HEALTH_") ||
+                it.toString().startsWith("SPRING_CONFIG_") ||
+                (it.toString().startsWith("SPRING_PROFILES_") &&
+                 !(it.toString() == "SPRING_PROFILES_ACTIVE" &&
+                   ["test", "prod"].contains(t.environment.get(it).toString())))
+            }) {
+                throw new GradleException("Ambiente com mail, health ou perfil externo")
+            }
+            if (t.environment.get("DB_URL") !=
+                "jdbc:postgresql://127.0.0.1:1/spaflow_regressao_guard") {
+                throw new GradleException("Fallback de isolamento de banco ausente")
+            }
+        }
+    }
+}
