@@ -236,6 +236,11 @@ tasks.withType(Test).configureEach {
                 'spaflow.security.rate-limit.hmac-secret-base64',
                 generateTestSecret()
         )
+
+        environment(
+                'SPAFLOW_NOTIFICATION_CRYPTO_KEY_BASE64',
+                generateTestSecret()
+        )
     }
 }
 
@@ -259,4 +264,8 @@ tasks.withType(JavaCompile).configureEach {
             '-Xlint:unchecked',
             '-Xlint:deprecation'
     ]
+}
+
+tasks.named('bootJar') {
+    archiveFileName = 'spaflow-api.jar'
 }

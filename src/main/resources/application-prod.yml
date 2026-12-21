@@ -29,15 +29,36 @@ spring:
     user: ${DB_MIGRATION_USERNAME}
     password: ${DB_MIGRATION_PASSWORD}
 
+  mail:
+    host: smtp-relay.brevo.com
+    port: 587
+    username: ${SPRING_MAIL_USERNAME}
+    password: ${SPRING_MAIL_PASSWORD}
+    default-encoding: UTF-8
+
+    properties:
+      mail:
+        smtp:
+          auth: true
+
+          starttls:
+            enable: true
+            required: true
+
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
+
+  web:
+    error:
+      include-message: never
+      include-binding-errors: never
+      include-stacktrace: never
+      include-exception: false
+
 server:
   port: ${PORT:8080}
   forward-headers-strategy: none
-
-  error:
-    include-message: never
-    include-binding-errors: never
-    include-stacktrace: never
-    include-exception: false
 
   servlet:
     session:
@@ -61,6 +82,10 @@ management:
       show-details: never
       show-components: never
 
+  health:
+    mail:
+      enabled: false
+
 springdoc:
   api-docs:
     enabled: false
@@ -78,7 +103,25 @@ spaflow:
       hmac-secret-base64: ${SPAFLOW_OTP_HMAC_SECRET_BASE64}
       outbox-key-base64: ${SPAFLOW_OTP_OUTBOX_KEY_BASE64}
 
+      notification:
+        email:
+          from: ${SPAFLOW_MAIL_FROM}
+
+      outbox:
+        enabled: false
+        scheduler-enabled: false
+
+  identity:
+    email:
+      from: ${SPAFLOW_MAIL_FROM}
+
+    outbox:
+      enabled: false
+
   security:
+    cors:
+      allowed-origins: "${SPAFLOW_SECURITY_CORS_ALLOWED_ORIGINS}"
+
     audit:
       outbox:
         scheduler-enabled: true
@@ -95,6 +138,27 @@ spaflow:
 
       cleanup:
         enabled: true
+
+  notification:
+    crypto:
+      active-key-version: v1
+
+      keys:
+        v1: ${SPAFLOW_NOTIFICATION_CRYPTO_KEY_BASE64}
+
+    delivery:
+      email:
+        enabled: false
+        from: ${SPAFLOW_MAIL_FROM}
+
+      sms:
+        enabled: false
+
+    worker:
+      enabled: false
+
+    reconciliation:
+      enabled: false
 
 logging:
   level:
