@@ -1,0 +1,81 @@
+name: SpaFlow Backend - Neon Read Only
+
+'on':
+  workflow_dispatch:
+    inputs:
+      confirm_read_only:
+        description: 'Confirmo a verificacao somente leitura no Neon de producao'
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spaflow-neon-read-only
+  cancel-in-progress: false
+
+jobs:
+  connectivity:
+    name: Verificar credenciais JDBC e privilegios do Neon
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && inputs.confirm_read_only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Java 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Gradle e validacao do wrapper
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-provider: basic
+          build-scan-publish: false
+
+      - name: Compilar sem acesso aos secrets do Neon
+        shell: bash
+        run: |
+          java -classpath gradle/wrapper/gradle-wrapper.jar \
+            org.gradle.wrapper.GradleWrapperMain \
+            --no-daemon --console=plain --stacktrace bootJar
+
+      - name: Extrair o mesmo driver PostgreSQL do artefato
+        shell: bash
+        run: |
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import os
+          jars = [p for p in Path("build/libs").glob("*.jar")
+                  if not p.name.endswith("-plain.jar")]
+          if len(jars) != 1:
+              raise SystemExit("JAR executavel unico nao encontrado.")
+          target = Path(os.environ["RUNNER_TEMP"]) / "neon-postgresql.jar"
+          with ZipFile(jars[0]) as jar:
+              entries = [n for n in jar.namelist()
+                         if n.startswith("BOOT-INF/lib/postgresql-")
+                         and n.endswith(".jar")]
+              if len(entries) != 1:
+                  raise SystemExit("Driver PostgreSQL unico nao encontrado.")
+              target.write_bytes(jar.read(entries[0]))
+          PYCODE
+
+      - name: Validar as duas conexoes em transacoes somente leitura
+        shell: bash
+        env:
+          DB_URL: ${{ secrets.DB_URL }}
+          DB_USERNAME: ${{ secrets.DB_USERNAME }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_MIGRATION_URL: ${{ secrets.DB_MIGRATION_URL }}
+          DB_MIGRATION_USERNAME: ${{ secrets.DB_MIGRATION_USERNAME }}
+          DB_MIGRATION_PASSWORD: ${{ secrets.DB_MIGRATION_PASSWORD }}
+        run: |
+          java --class-path "$RUNNER_TEMP/neon-postgresql.jar" ci/NeonConnectivityCheck.java

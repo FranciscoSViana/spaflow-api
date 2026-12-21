@@ -3,8 +3,8 @@ spring:
     name: spaflow-api
 
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/spaflow_db}
-    username: ${DB_USERNAME:spaflow_app}
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
 
     hikari:

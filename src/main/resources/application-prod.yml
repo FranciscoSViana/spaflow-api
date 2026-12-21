@@ -25,6 +25,9 @@ spring:
     validate-on-migrate: true
     baseline-on-migrate: false
     out-of-order: false
+    url: ${DB_MIGRATION_URL}
+    user: ${DB_MIGRATION_USERNAME}
+    password: ${DB_MIGRATION_PASSWORD}
 
 server:
   port: ${PORT:8080}

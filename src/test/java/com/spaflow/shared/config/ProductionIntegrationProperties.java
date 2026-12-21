@@ -63,6 +63,34 @@ public final class ProductionIntegrationProperties {
                 postgres::getPassword
         );
 
+        // Flyway deve usar o mesmo banco descartavel, nunca o Neon.
+        registry.add(
+                "DB_MIGRATION_URL",
+                postgres::getJdbcUrl
+        );
+        registry.add(
+                "DB_MIGRATION_USERNAME",
+                postgres::getUsername
+        );
+        registry.add(
+                "DB_MIGRATION_PASSWORD",
+                postgres::getPassword
+        );
+
+        // A propriedade Spring direta tem precedencia sobre o ambiente.
+        registry.add(
+                "spring.flyway.url",
+                postgres::getJdbcUrl
+        );
+        registry.add(
+                "spring.flyway.user",
+                postgres::getUsername
+        );
+        registry.add(
+                "spring.flyway.password",
+                postgres::getPassword
+        );
+
         // JWT.
 
         registry.add(
