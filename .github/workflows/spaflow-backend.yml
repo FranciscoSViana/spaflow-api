@@ -124,8 +124,8 @@ jobs:
       - name: Validar configuracao SonarQube Cloud
         if: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref_type == 'branch' && github.ref_name == github.event.repository.default_branch }}
         env:
-          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
-          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+          SONAR_ORGANIZATION: ${{ secrets.SONAR_ORGANIZATION }}
+          SONAR_PROJECT_KEY: ${{ secrets.SONAR_PROJECT_KEY }}
         run: |
           if [[ ! "$SONAR_ORGANIZATION" =~ ^[a-zA-Z0-9_-]+$ || ! "$SONAR_PROJECT_KEY" =~ ^[a-zA-Z0-9_.:-]+$ ]]; then
             echo "::error::Configure SONAR_ORGANIZATION e SONAR_PROJECT_KEY nas variables do repositorio."
@@ -137,12 +137,12 @@ jobs:
         uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-          SONAR_REGION: ${{ vars.SONAR_REGION }}
+          SONAR_REGION: ${{ secrets.SONAR_REGION }}
         with:
           projectBaseDir: .
           args: >
-            -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
-            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
+            -Dsonar.organization=${{ secrets.SONAR_ORGANIZATION }}
+            -Dsonar.projectKey=${{ secrets.SONAR_PROJECT_KEY }}
             -Dsonar.qualitygate.wait=true
             -Dsonar.qualitygate.timeout=600
 
