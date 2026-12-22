@@ -318,7 +318,7 @@ public class WebsiteApplicationService
         if (slug == null
                 || slug.length() > 100
                 || !slug.matches(
-                "[a-z0-9]+(?:-[a-z0-9]+)*"
+                "[a-z0-9]++(?:-[a-z0-9]++)*+"
         )) {
 
             throw notFound();

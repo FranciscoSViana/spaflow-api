@@ -48,7 +48,7 @@ public record TenantRegistrationData(
                         .toLowerCase(Locale.ROOT);
 
         if (!requestedSlug.matches(
-                "^[a-z0-9]+(-[a-z0-9]+)*$"
+                "[a-z0-9]++(?:-[a-z0-9]++)*+"
         )) {
 
             throw invalid();
