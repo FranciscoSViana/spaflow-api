@@ -26,7 +26,8 @@ public record TenantRegistrationData(
         String websiteUrl,
         String instagramUrl,
         String timezone,
-        String termsVersion
+        String termsVersion,
+        RegistrationApplicantData applicant
 
 ) {
 
@@ -37,6 +38,52 @@ public record TenantRegistrationData(
             "RJ", "RN", "RS", "RO", "RR", "SC",
             "SP", "SE", "TO"
     );
+
+    public TenantRegistrationData(
+            String establishmentName,
+            String requestedSlug,
+            EstablishmentSegment segment,
+            String ownerFullName,
+            String ownerEmail,
+            String phone,
+            String commercialPhone,
+            String postalCode,
+            String city,
+            String state,
+            String addressLine,
+            String addressNumber,
+            String addressComplement,
+            String neighborhood,
+            String description,
+            String websiteUrl,
+            String instagramUrl,
+            String timezone,
+            String termsVersion
+    ) {
+
+        this(
+                establishmentName,
+                requestedSlug,
+                segment,
+                ownerFullName,
+                ownerEmail,
+                phone,
+                commercialPhone,
+                postalCode,
+                city,
+                state,
+                addressLine,
+                addressNumber,
+                addressComplement,
+                neighborhood,
+                description,
+                websiteUrl,
+                instagramUrl,
+                timezone,
+                termsVersion,
+                null
+        );
+    }
 
     public TenantRegistrationData {
 

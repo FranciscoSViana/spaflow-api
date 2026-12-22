@@ -110,6 +110,14 @@ spaflow:
     registration:
       public-base-url: https://spaflow-web-974966478333.southamerica-east1.run.app
 
+      open: ${SPAFLOW_TENANT_REGISTRATION_OPEN:false}
+
+      terms-version: "${SPAFLOW_TENANT_REGISTRATION_TERMS_VERSION:v2}"
+
+      approved-terms-version: "${SPAFLOW_TENANT_REGISTRATION_APPROVED_TERMS_VERSION:UNAPPROVED}"
+
+      applicant-required: ${SPAFLOW_TENANT_REGISTRATION_APPLICANT_REQUIRED:true}
+
       invitation-scheduler-enabled: true
 
       outbox:

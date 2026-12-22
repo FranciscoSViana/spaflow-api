@@ -85,6 +85,16 @@ public record RateLimitProperties(
                     ),
 
                     Map.entry(
+                            "ONBOARDING_LOOKUP_IP",
+                            minutes(30, 1)
+                    ),
+
+                    Map.entry(
+                            "ONBOARDING_LOOKUP_GLOBAL",
+                            minutes(60, 1)
+                    ),
+
+                    Map.entry(
                             "TENANT_LOGIN_IP",
                             minutes(10, 1)
                     ),

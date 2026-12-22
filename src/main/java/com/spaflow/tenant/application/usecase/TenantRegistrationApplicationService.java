@@ -7,6 +7,9 @@ import com.spaflow.tenant.application.port.out.TenantRegistrationRepositoryPort;
 import com.spaflow.tenant.domain.model.TenantRegistration;
 import com.spaflow.tenant.domain.model.TenantRegistrationData;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,14 +32,88 @@ public class TenantRegistrationApplicationService
 
     private final String currentTermsVersion;
 
+    private final boolean applicantRequired;
+
+    private final boolean registrationOpen;
+
     public TenantRegistrationApplicationService(
             TenantRegistrationRepositoryPort repository,
             TenantRegistrationOutboxPort outbox,
             TenantRegistrationTokenService tokens,
             TenantRegistrationVerificationMailFactory mailFactory,
             NotificationPayloadCryptoPort crypto,
-            @Value("${spaflow.tenant.registration.terms-version:v1}")
             String currentTermsVersion
+    ) {
+
+        this(
+                repository,
+                outbox,
+                tokens,
+                mailFactory,
+                crypto,
+                currentTermsVersion,
+                false
+        );
+    }
+
+    public TenantRegistrationApplicationService(
+            TenantRegistrationRepositoryPort repository,
+            TenantRegistrationOutboxPort outbox,
+            TenantRegistrationTokenService tokens,
+            TenantRegistrationVerificationMailFactory mailFactory,
+            NotificationPayloadCryptoPort crypto,
+            String currentTermsVersion,
+            boolean applicantRequired
+    ) {
+
+        this(
+                repository,
+                outbox,
+                tokens,
+                mailFactory,
+                crypto,
+                currentTermsVersion,
+                applicantRequired,
+                true
+        );
+    }
+
+    @Autowired
+    public TenantRegistrationApplicationService(
+            TenantRegistrationRepositoryPort repository,
+            TenantRegistrationOutboxPort outbox,
+            TenantRegistrationTokenService tokens,
+            TenantRegistrationVerificationMailFactory mailFactory,
+            NotificationPayloadCryptoPort crypto,
+            @Value("${spaflow.tenant.registration.terms-version:${SPAFLOW_TENANT_REGISTRATION_TERMS_VERSION:v1}}")
+            String currentTermsVersion,
+
+            @Value("${spaflow.tenant.registration.applicant-required:${SPAFLOW_TENANT_REGISTRATION_APPLICANT_REQUIRED:false}}")
+            boolean applicantRequired,
+            Environment environment
+    ) {
+
+        this(
+                repository,
+                outbox,
+                tokens,
+                mailFactory,
+                crypto,
+                currentTermsVersion,
+                applicantRequired,
+                resolveRegistrationOpen(environment, currentTermsVersion)
+        );
+    }
+
+    public TenantRegistrationApplicationService(
+            TenantRegistrationRepositoryPort repository,
+            TenantRegistrationOutboxPort outbox,
+            TenantRegistrationTokenService tokens,
+            TenantRegistrationVerificationMailFactory mailFactory,
+            NotificationPayloadCryptoPort crypto,
+            String currentTermsVersion,
+            boolean applicantRequired,
+            boolean registrationOpen
     ) {
 
         this.repository = repository;
@@ -51,6 +128,68 @@ public class TenantRegistrationApplicationService
 
         this.currentTermsVersion =
                 currentTermsVersion;
+
+        this.applicantRequired = applicantRequired;
+
+        this.registrationOpen = registrationOpen;
+    }
+
+    @Override
+    public RegistrationAvailability availability() {
+
+        return new RegistrationAvailability(
+                registrationOpen,
+                currentTermsVersion
+        );
+    }
+
+    private static boolean resolveRegistrationOpen(
+            Environment environment,
+            String currentTermsVersion
+    ) {
+
+        boolean production = environment.acceptsProfiles(
+                Profiles.of("prod", "production")
+        );
+
+        Boolean configured = environment.getProperty(
+                "spaflow.tenant.registration.open",
+                Boolean.class
+        );
+
+        if (configured == null) {
+
+            configured = environment.getProperty(
+                    "SPAFLOW_TENANT_REGISTRATION_OPEN",
+                    Boolean.class
+            );
+        }
+
+        boolean open = configured == null
+                ? !production
+                : configured;
+
+        if (!open || !production) {
+
+            return open;
+        }
+
+        String approvedTermsVersion = environment.getProperty(
+                "spaflow.tenant.registration.approved-terms-version"
+        );
+
+        if (approvedTermsVersion == null) {
+
+            approvedTermsVersion = environment.getProperty(
+                    "SPAFLOW_TENANT_REGISTRATION_APPROVED_TERMS_VERSION",
+                    ""
+            );
+        }
+
+        return currentTermsVersion != null
+                && !currentTermsVersion.isBlank()
+                && !"v1".equals(currentTermsVersion)
+                && currentTermsVersion.equals(approvedTermsVersion);
     }
 
     @Override
@@ -60,6 +199,11 @@ public class TenantRegistrationApplicationService
             TenantRegistrationData data,
             boolean termsAccepted
     ) {
+
+        if (!registrationOpen) {
+
+            throw new RegistrationClosedException();
+        }
 
         Objects.requireNonNull(idempotencyKey);
 
@@ -72,6 +216,13 @@ public class TenantRegistrationApplicationService
 
             throw new IllegalArgumentException(
                     "Aceite dos termos vigentes obrigatorio."
+            );
+        }
+
+        if (applicantRequired && data.applicant() == null) {
+
+            throw new IllegalArgumentException(
+                    "Identificacao do solicitante obrigatoria."
             );
         }
 

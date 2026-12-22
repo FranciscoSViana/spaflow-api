@@ -119,6 +119,23 @@ jobs:
           ):
               raise SystemExit("Gerador manual nao pode participar do CI")
 
+          terms_approval_cases = [
+              case for case in cases
+              if case.get("classname", "").endswith(
+                  ".TenantRegistrationTermsApprovalTest"
+              )
+          ]
+
+          if len(terms_approval_cases) < 17:
+              raise SystemExit(
+                  "Regressao de abertura comercial F9.11 incompleta."
+              )
+
+          print(
+              f"Cenarios de abertura comercial: "
+              f"{len(terms_approval_cases)}"
+          )
+
           print(f"Suites={len(suites)} Testes={len(cases)} Problemas={problems}")
 
           if len(suites) < 413 or len(cases) < 6661 or problems:
@@ -143,6 +160,12 @@ jobs:
 
           grep -q '^BOOT-INF/classes/' \
             "$RUNNER_TEMP/spaflow-jar-contents.txt"
+
+          grep -Fxq \
+            'BOOT-INF/classes/db/migration/V080__extend_tenant_registration_applicant.sql' \
+            "$RUNNER_TEMP/spaflow-jar-contents.txt"
+
+          echo "Migration V080 presente no artefato."
 
       - name: Conferir cobertura JaCoCo e classpath Sonar
         run: |
@@ -404,6 +427,15 @@ jobs:
           SPRING_MAIL_USERNAME: ${{ secrets.SPRING_MAIL_USERNAME }}
           SPRING_MAIL_PASSWORD: ${{ secrets.SPRING_MAIL_PASSWORD }}
 
+          # Cadastro comercial - F9.11
+          SPAFLOW_TENANT_REGISTRATION_OPEN: ${{ vars.SPAFLOW_TENANT_REGISTRATION_OPEN || 'false' }}
+          SPAFLOW_TENANT_REGISTRATION_TERMS_VERSION: 'v2'
+          SPAFLOW_TENANT_REGISTRATION_APPROVED_TERMS_VERSION: ${{ vars.SPAFLOW_TENANT_REGISTRATION_APPROVED_TERMS_VERSION || 'UNAPPROVED' }}
+          SPAFLOW_TENANT_REGISTRATION_APPLICANT_REQUIRED: 'true'
+
+          # Consultas cadastrais
+          SPAFLOW_ONBOARDING_LOOKUPS_ENABLED: 'true'
+
         run: |
           set -euo pipefail
 
@@ -445,7 +477,12 @@ jobs:
               "SPAFLOW_SECURITY_CORS_ALLOWED_ORIGINS",
               "SPAFLOW_MAIL_FROM",
               "SPRING_MAIL_USERNAME",
-              "SPRING_MAIL_PASSWORD"
+              "SPRING_MAIL_PASSWORD",
+              "SPAFLOW_TENANT_REGISTRATION_OPEN",
+              "SPAFLOW_TENANT_REGISTRATION_TERMS_VERSION",
+              "SPAFLOW_TENANT_REGISTRATION_APPROVED_TERMS_VERSION",
+              "SPAFLOW_TENANT_REGISTRATION_APPLICANT_REQUIRED",
+              "SPAFLOW_ONBOARDING_LOOKUPS_ENABLED"
           ]
 
           missing = [
@@ -462,6 +499,57 @@ jobs:
               name: os.environ[name]
               for name in required
           }
+
+          registration_open = values[
+              "SPAFLOW_TENANT_REGISTRATION_OPEN"
+          ]
+
+          terms_version = values[
+              "SPAFLOW_TENANT_REGISTRATION_TERMS_VERSION"
+          ]
+
+          approved_version = values[
+              "SPAFLOW_TENANT_REGISTRATION_APPROVED_TERMS_VERSION"
+          ]
+
+          if registration_open not in {"true", "false"}:
+              raise SystemExit(
+                  "Configuracao invalida de abertura comercial."
+              )
+
+          if terms_version != "v2":
+              raise SystemExit(
+                  "Versao dos termos divergente da release F9.11."
+              )
+
+          if approved_version not in {"UNAPPROVED", terms_version}:
+              raise SystemExit(
+                  "Versao de aprovacao comercial invalida."
+              )
+
+          if values[
+              "SPAFLOW_TENANT_REGISTRATION_APPLICANT_REQUIRED"
+          ] != "true":
+              raise SystemExit(
+                  "Identificacao do solicitante deve ser obrigatoria."
+              )
+
+          if values[
+              "SPAFLOW_ONBOARDING_LOOKUPS_ENABLED"
+          ] != "true":
+              raise SystemExit(
+                  "Consultas cadastrais devem estar habilitadas."
+              )
+
+          effective_open = (
+              registration_open == "true"
+              and approved_version == terms_version
+          )
+
+          print(
+              "Abertura comercial efetiva: "
+              + str(effective_open).lower()
+          )
 
           values["SPRING_PROFILES_ACTIVE"] = "prod"
           values["SPAFLOW_BOOTSTRAP_ENABLED"] = "false"
@@ -536,3 +624,316 @@ jobs:
             echo "- URL: $SERVICE_URL"
             echo "- Status: Ready"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Smoke tests F9.11
+
+        shell: bash
+
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ secrets.GCP_REGION }}
+
+          SMOKE_SERVICE: spaflow-api
+
+          SPAFLOW_PUBLIC_WEB_URL: https://spaflow-web-974966478333.southamerica-east1.run.app
+
+          SPAFLOW_TERMS_VERSION: 'v2'
+          SPAFLOW_TENANT_REGISTRATION_OPEN: ${{ vars.SPAFLOW_TENANT_REGISTRATION_OPEN || 'false' }}
+
+          SPAFLOW_TENANT_REGISTRATION_APPROVED_TERMS_VERSION: ${{ vars.SPAFLOW_TENANT_REGISTRATION_APPROVED_TERMS_VERSION || 'UNAPPROVED' }}
+
+        run: |
+          set -euo pipefail
+
+          umask 077
+
+          command -v curl >/dev/null
+          command -v jq >/dev/null
+
+          WORK_DIR="$(mktemp -d)"
+
+          trap 'rm -rf "$WORK_DIR"' EXIT
+
+          BODY_FILE="$WORK_DIR/body"
+
+          STATUS_FILE="$WORK_DIR/service.json"
+
+          WEB_URL="${SPAFLOW_PUBLIC_WEB_URL%/}"
+
+          if [[ ! "$WEB_URL" =~ ^https://[a-z0-9-]+(\.[a-z0-9-]+)?\.run\.app$ ]]; then
+            echo "::error::URL publica invalida."
+            exit 1
+          fi
+
+          # ============================================
+          # REVISAO EFETIVAMENTE SERVINDO TRAFEGO
+          # ============================================
+
+          gcloud run services describe "$SMOKE_SERVICE" \
+            --project="$GCP_PROJECT_ID" \
+            --region="$GCP_REGION" \
+            --format='json(status)' \
+            > "$STATUS_FILE"
+
+          READY_REVISION="$(jq -er \
+            '.status.latestReadyRevisionName |
+             select(type == "string" and length > 0)' \
+            "$STATUS_FILE")"
+
+          CREATED_REVISION="$(jq -er \
+            '.status.latestCreatedRevisionName |
+             select(type == "string" and length > 0)' \
+            "$STATUS_FILE")"
+
+          SERVICE_URL="$(jq -er \
+            '.status.url |
+             select(type == "string" and length > 0)' \
+            "$STATUS_FILE")"
+
+          if [[ "$READY_REVISION" != "$CREATED_REVISION" ]]; then
+            echo "::error::Revisao criada nao corresponde a revisao pronta."
+            exit 1
+          fi
+
+          if ! jq -e \
+            --arg revision "$READY_REVISION" \
+            '[
+              .status.traffic[]?
+              | select(.revisionName == $revision)
+              | (.percent // 0)
+             ] | (add // 0) == 100' \
+            "$STATUS_FILE" >/dev/null; then
+
+            echo "::error::A nova revisao nao recebe 100% do trafego."
+            exit 1
+          fi
+
+          echo "Revisao e trafego verificados."
+
+          # ============================================
+          # FUNCOES DE VALIDACAO HTTP
+          # ============================================
+
+          request() {
+            HTTP_STATUS="$(curl \
+              --silent \
+              --show-error \
+              --proto '=https' \
+              --connect-timeout 15 \
+              --max-time 45 \
+              --retry 3 \
+              --retry-delay 3 \
+              --retry-connrefused \
+              --output "$BODY_FILE" \
+              --write-out '%{http_code}' \
+              "$1")"
+          }
+
+          require_status() {
+
+            local expected="$1"
+            local description="$2"
+
+            if [[ "$HTTP_STATUS" != "$expected" ]]; then
+
+              echo "::error::$description - esperado $expected, recebido $HTTP_STATUS"
+              exit 1
+
+            fi
+
+            echo "$description: HTTP $HTTP_STATUS"
+          }
+
+          require_denied() {
+
+            local description="$1"
+
+            case "$HTTP_STATUS" in
+
+              401|403)
+                echo "$description: HTTP $HTTP_STATUS"
+                ;;
+
+              *)
+                echo "::error::$description - acesso deveria ser negado. HTTP $HTTP_STATUS"
+                exit 1
+                ;;
+
+            esac
+          }
+
+          require_json() {
+
+            local expression="$1"
+            local description="$2"
+
+            if ! jq -e "$expression" \
+              "$BODY_FILE" >/dev/null 2>&1; then
+
+              echo "::error::$description - resposta JSON invalida."
+              exit 1
+
+            fi
+
+            echo "$description: JSON validado"
+          }
+
+          # ============================================
+          # API PRIVADA
+          # ============================================
+
+          if [[ "$SMOKE_SERVICE" == "spaflow-api" ]]; then
+
+            if [[ ! "$SERVICE_URL" =~ ^https://[a-z0-9-]+(\.[a-z0-9-]+)?\.run\.app$ ]]; then
+              echo "::error::URL da API invalida."
+              exit 1
+            fi
+
+            request "$SERVICE_URL/api/v1/onboarding/establishments/availability"
+
+            require_denied "Cloud Run API sem identidade Google"
+
+          fi
+
+          # ============================================
+          # FRONTEND E ROTAS ANGULAR
+          # ============================================
+
+          if [[ "$SMOKE_SERVICE" == "spaflow-web" ]]; then
+
+            request "$WEB_URL/healthz"
+
+            require_status 200 "Health frontend"
+
+            for route in \
+              / \
+              /estabelecimentos \
+              /cadastro \
+              /legal/termos/v2 \
+              /legal/privacidade/v2; do
+
+              request "$WEB_URL$route"
+
+              require_status 200 "Rota web $route"
+
+              if ! grep -Eiq '<(!doctype html|html)' "$BODY_FILE"; then
+
+                echo "::error::Documento HTML ausente em $route."
+                exit 1
+
+              fi
+
+            done
+
+          fi
+
+          # ============================================
+          # PROXY AUTENTICADO FRONTEND - BACKEND
+          # ============================================
+
+          request "$WEB_URL/api/v1/website/public/platform"
+
+          require_status 200 "Landing page API"
+
+          require_json \
+            'type == "object" and
+             (.content | type == "object") and
+             (.content.name | type == "string" and length > 0)' \
+            "Conteudo da plataforma"
+
+          request "$WEB_URL/api/v1/website/public/establishments?page=0&size=6"
+
+          require_status 200 "Diretorio publico"
+
+          require_json \
+            'type == "object" and
+             (.content | type == "array")' \
+            "Diretorio de estabelecimentos"
+
+          # ============================================
+          # DISPONIBILIDADE DE CADASTRO
+          # ============================================
+
+          request "$WEB_URL/api/v1/onboarding/establishments/availability"
+
+          require_status 200 "Disponibilidade de cadastro"
+
+          if ! jq -e \
+            --arg version "$SPAFLOW_TERMS_VERSION" \
+            'type == "object" and
+             (.open | type == "boolean") and
+             .termsVersion == $version' \
+            "$BODY_FILE" >/dev/null 2>&1; then
+
+            echo "::error::Versao dos termos ou disponibilidade invalida."
+            exit 1
+
+          fi
+
+          if [[ "$SMOKE_SERVICE" == "spaflow-api" ]]; then
+
+            EXPECTED_OPEN=false
+
+            if [[ "$SPAFLOW_TENANT_REGISTRATION_OPEN" == "true" &&
+                  "$SPAFLOW_TENANT_REGISTRATION_APPROVED_TERMS_VERSION" == "$SPAFLOW_TERMS_VERSION" ]]; then
+
+              EXPECTED_OPEN=true
+
+            fi
+
+            if ! jq -e \
+              --argjson expected "$EXPECTED_OPEN" \
+              '.open == $expected' \
+              "$BODY_FILE" >/dev/null; then
+
+              echo "::error::Estado comercial divergente da configuracao."
+              exit 1
+
+            fi
+
+            echo "Abertura comercial efetiva: $EXPECTED_OPEN"
+
+          fi
+
+          # ============================================
+          # CSRF
+          # ============================================
+
+          request "$WEB_URL/api/v1/auth/csrf"
+
+          require_status 200 "Endpoint CSRF"
+
+          require_json \
+            'type == "object" and
+             .headerName == "X-XSRF-TOKEN" and
+             (.token | type == "string" and length > 0)' \
+            "Contrato CSRF"
+
+          # ============================================
+          # ENDPOINT ADMINISTRATIVO PROTEGIDO
+          # ============================================
+
+          request "$WEB_URL/api/v1/platform/registrations"
+
+          require_denied "Listagem administrativa sem autenticacao"
+
+          # ============================================
+          # RESULTADO
+          # ============================================
+
+          {
+            echo ""
+            echo "## Smoke tests F9.11"
+            echo ""
+            echo "- Servico: $SMOKE_SERVICE"
+            echo "- Revisao: $READY_REVISION"
+            echo "- Trafego da revisao: 100%"
+            echo "- Landing page: OK"
+            echo "- Diretorio: OK"
+            echo "- Onboarding e termos: OK"
+            echo "- CSRF: OK"
+            echo "- Protecao administrativa: OK"
+            echo "- Resultado: APROVADO"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "Smoke tests F9.11 aprovados."

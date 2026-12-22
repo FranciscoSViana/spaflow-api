@@ -73,7 +73,13 @@ public class JdbcTenantRegistrationManagementRepository
                     rs.getObject("approved_tenant_id", UUID.class),
                     rs.getString("invitation_delivery_status"),
                     instant(rs, "invitation_expires_at"),
-                    instant(rs, "owner_activated_at")
+                    instant(rs, "owner_activated_at"),
+                    rs.getString("postal_code"),
+                    rs.getString("address_line"),
+                    rs.getString("address_number"),
+                    rs.getString("address_complement"),
+                    rs.getString("neighborhood"),
+                    JdbcTenantRegistrationRepository.mapApplicant(rs)
             );
 
     @Override

@@ -2,6 +2,7 @@ package com.spaflow.tenant.adapter.in.web.dto;
 
 import com.spaflow.tenant.domain.model.EstablishmentSegment;
 import com.spaflow.tenant.domain.model.TenantRegistrationData;
+import com.spaflow.tenant.domain.model.RegistrationApplicantData;
 import jakarta.validation.constraints.*;
 
 public record TenantRegistrationRequest(
@@ -73,9 +74,59 @@ public record TenantRegistrationRequest(
         String termsVersion,
 
         @AssertTrue
-        boolean termsAccepted
+        boolean termsAccepted,
+
+        RegistrationApplicantData applicant
 
 ) {
+
+    public TenantRegistrationRequest(
+            String establishmentName,
+            String requestedSlug,
+            EstablishmentSegment segment,
+            String ownerFullName,
+            String ownerEmail,
+            String phone,
+            String commercialPhone,
+            String postalCode,
+            String city,
+            String state,
+            String addressLine,
+            String addressNumber,
+            String addressComplement,
+            String neighborhood,
+            String description,
+            String websiteUrl,
+            String instagramUrl,
+            String timezone,
+            String termsVersion,
+            boolean termsAccepted
+    ) {
+
+        this(
+                establishmentName,
+                requestedSlug,
+                segment,
+                ownerFullName,
+                ownerEmail,
+                phone,
+                commercialPhone,
+                postalCode,
+                city,
+                state,
+                addressLine,
+                addressNumber,
+                addressComplement,
+                neighborhood,
+                description,
+                websiteUrl,
+                instagramUrl,
+                timezone,
+                termsVersion,
+                termsAccepted,
+                null
+        );
+    }
 
     public TenantRegistrationData toData() {
 
@@ -98,7 +149,8 @@ public record TenantRegistrationRequest(
                 websiteUrl,
                 instagramUrl,
                 timezone,
-                termsVersion
+                termsVersion,
+                applicant
         );
     }
 

@@ -6,6 +6,23 @@ import java.util.UUID;
 
 public interface TenantRegistrationUseCase {
 
+    RegistrationAvailability availability();
+
+    record RegistrationAvailability(
+            boolean open,
+            String termsVersion
+    ) {
+    }
+
+    final class RegistrationClosedException
+            extends RuntimeException {
+
+        public RegistrationClosedException() {
+
+            super("As inscricoes estao temporariamente fechadas.");
+        }
+    }
+
     SubmissionResult register(
             UUID idempotencyKey,
             TenantRegistrationData data,

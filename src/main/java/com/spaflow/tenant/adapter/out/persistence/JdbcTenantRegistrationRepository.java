@@ -2,6 +2,7 @@ package com.spaflow.tenant.adapter.out.persistence;
 
 import com.spaflow.tenant.application.port.out.TenantRegistrationRepositoryPort;
 import com.spaflow.tenant.domain.model.EstablishmentSegment;
+import com.spaflow.tenant.domain.model.RegistrationApplicantData;
 import com.spaflow.tenant.domain.model.TenantRegistration;
 import com.spaflow.tenant.domain.model.TenantRegistrationData;
 import com.spaflow.tenant.domain.model.TenantRegistrationStatus;
@@ -36,6 +37,9 @@ public class JdbcTenantRegistrationRepository
         TenantRegistrationData d =
                 registration.data();
 
+        RegistrationApplicantData applicant =
+                d.applicant();
+
         int affected = jdbc.update(
                 """
                         INSERT INTO public.tenant_registration_requests
@@ -60,12 +64,18 @@ public class JdbcTenantRegistrationRepository
                             website_url,
                             instagram_url,
                             timezone,
-                            terms_version
+                            terms_version,
+                            applicant_type,
+                            cnpj,
+                            legal_name,
+                            trade_name,
+                            cnae_code
                         )
                         VALUES
                         (
                             ?, ?, ?, ?, ?, ?, ?, ?,
                             ?, ?, ?, ?, ?, ?, ?, ?,
+                            ?, ?, ?, ?, ?,
                             ?, ?, ?, ?, ?
                         )
                         ON CONFLICT (idempotency_key)
@@ -91,7 +101,12 @@ public class JdbcTenantRegistrationRepository
                 d.websiteUrl(),
                 d.instagramUrl(),
                 d.timezone(),
-                d.termsVersion()
+                d.termsVersion(),
+                applicant == null ? null : applicant.type().name(),
+                applicant == null ? null : applicant.cnpj(),
+                applicant == null ? null : applicant.legalName(),
+                applicant == null ? null : applicant.tradeName(),
+                applicant == null ? null : applicant.cnaeCode()
         );
 
         return affected == 1;
@@ -252,6 +267,27 @@ public class JdbcTenantRegistrationRepository
         ) == 1;
     }
 
+    static RegistrationApplicantData mapApplicant(
+            ResultSet rs
+    ) throws SQLException {
+
+        String applicantType =
+                rs.getString("applicant_type");
+
+        if (applicantType == null) {
+
+            return null;
+        }
+
+        return new RegistrationApplicantData(
+                RegistrationApplicantData.Type.valueOf(applicantType),
+                rs.getString("cnpj"),
+                rs.getString("legal_name"),
+                rs.getString("trade_name"),
+                rs.getString("cnae_code")
+        );
+    }
+
     private TenantRegistration map(
             ResultSet rs,
             int rowNum
@@ -279,7 +315,8 @@ public class JdbcTenantRegistrationRepository
                         rs.getString("website_url"),
                         rs.getString("instagram_url"),
                         rs.getString("timezone"),
-                        rs.getString("terms_version")
+                        rs.getString("terms_version"),
+                        mapApplicant(rs)
                 );
 
         return new TenantRegistration(

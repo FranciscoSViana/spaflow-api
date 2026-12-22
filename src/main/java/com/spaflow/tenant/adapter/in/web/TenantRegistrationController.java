@@ -20,8 +20,7 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping(
-        path = "/api/v1/onboarding/establishments",
-        consumes = MediaType.APPLICATION_JSON_VALUE
+        path = "/api/v1/onboarding/establishments"
 )
 @Tag(
         name = "Cadastro de estabelecimentos",
@@ -49,7 +48,22 @@ public class TenantRegistrationController {
                 clientIpResolver;
     }
 
-    @PostMapping
+    @GetMapping(
+            path = "/availability",
+            produces = MediaType.APPLICATION_JSON_VALUE
+    )
+    @Operation(
+            summary = "Consultar disponibilidade das inscricoes"
+    )
+    public ResponseEntity<TenantRegistrationUseCase.RegistrationAvailability>
+    availability() {
+
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(useCase.availability());
+    }
+
+    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     @Operation(
             summary = "Solicitar cadastro de estabelecimento"
     )
@@ -98,7 +112,7 @@ public class TenantRegistrationController {
                 );
     }
 
-    @PostMapping("/verify-email")
+    @PostMapping(path = "/verify-email", consumes = MediaType.APPLICATION_JSON_VALUE)
     @Operation(
             summary = "Confirmar o e-mail da solicitacao"
     )
@@ -129,7 +143,7 @@ public class TenantRegistrationController {
                 .build();
     }
 
-    @PostMapping("/resend-verification")
+    @PostMapping(path = "/resend-verification", consumes = MediaType.APPLICATION_JSON_VALUE)
     @Operation(
             summary = "Reenviar verificacao de e-mail"
     )
@@ -188,6 +202,19 @@ public class TenantRegistrationController {
 
         return ResponseEntity.status(
                         HttpStatus.CONFLICT
+                )
+                .cacheControl(CacheControl.noStore())
+                .build();
+    }
+
+    @ExceptionHandler(
+            TenantRegistrationUseCase
+                    .RegistrationClosedException.class
+    )
+    public ResponseEntity<Void> handleRegistrationClosed() {
+
+        return ResponseEntity.status(
+                        HttpStatus.SERVICE_UNAVAILABLE
                 )
                 .cacheControl(CacheControl.noStore())
                 .build();

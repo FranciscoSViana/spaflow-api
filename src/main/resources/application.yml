@@ -64,6 +64,9 @@ spaflow:
         lease-duration: PT30S
         initial-backoff: PT5S
         max-backoff: PT60S
+  onboarding:
+    lookups:
+      enabled: ${SPAFLOW_ONBOARDING_LOOKUPS_ENABLED:false}
 
   security:
     audit:
