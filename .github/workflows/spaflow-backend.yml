@@ -428,10 +428,10 @@ jobs:
           SPRING_MAIL_PASSWORD: ${{ secrets.SPRING_MAIL_PASSWORD }}
 
           # Cadastro comercial - F9.11
-          SPAFLOW_TENANT_REGISTRATION_OPEN: ${{ vars.SPAFLOW_TENANT_REGISTRATION_OPEN || 'false' }}
-          SPAFLOW_TENANT_REGISTRATION_TERMS_VERSION: 'v2'
-          SPAFLOW_TENANT_REGISTRATION_APPROVED_TERMS_VERSION: ${{ vars.SPAFLOW_TENANT_REGISTRATION_APPROVED_TERMS_VERSION || 'UNAPPROVED' }}
-          SPAFLOW_TENANT_REGISTRATION_APPLICANT_REQUIRED: 'true'
+          SPAFLOW_TENANT_REGISTRATION_OPEN: ${{ secrets.SPAFLOW_TENANT_REGISTRATION_OPEN }}
+          SPAFLOW_TENANT_REGISTRATION_TERMS_VERSION: ${{ secrets.SPAFLOW_TENANT_REGISTRATION_TERMS_VERSION }}
+          SPAFLOW_TENANT_REGISTRATION_APPROVED_TERMS_VERSION: ${{ secrets.SPAFLOW_TENANT_REGISTRATION_APPROVED_TERMS_VERSION }}
+          SPAFLOW_TENANT_REGISTRATION_APPLICANT_REQUIRED: ${{ secrets.SPAFLOW_TENANT_REGISTRATION_APPLICANT_REQUIRED }}
 
           # Consultas cadastrais
           SPAFLOW_ONBOARDING_LOOKUPS_ENABLED: 'true'
@@ -541,6 +541,9 @@ jobs:
                   "Consultas cadastrais devem estar habilitadas."
               )
 
+          if registration_open == "true" and approved_version != terms_version:
+              raise SystemExit("Abertura solicitada sem aprovacao dos termos.")
+
           effective_open = (
               registration_open == "true"
               and approved_version == terms_version
@@ -637,10 +640,10 @@ jobs:
 
           SPAFLOW_PUBLIC_WEB_URL: https://spaflow-web-974966478333.southamerica-east1.run.app
 
-          SPAFLOW_TERMS_VERSION: 'v2'
-          SPAFLOW_TENANT_REGISTRATION_OPEN: ${{ vars.SPAFLOW_TENANT_REGISTRATION_OPEN || 'false' }}
+          SPAFLOW_TERMS_VERSION: ${{ secrets.SPAFLOW_TENANT_REGISTRATION_TERMS_VERSION }}
+          SPAFLOW_TENANT_REGISTRATION_OPEN: ${{ secrets.SPAFLOW_TENANT_REGISTRATION_OPEN }}
 
-          SPAFLOW_TENANT_REGISTRATION_APPROVED_TERMS_VERSION: ${{ vars.SPAFLOW_TENANT_REGISTRATION_APPROVED_TERMS_VERSION || 'UNAPPROVED' }}
+          SPAFLOW_TENANT_REGISTRATION_APPROVED_TERMS_VERSION: ${{ secrets.SPAFLOW_TENANT_REGISTRATION_APPROVED_TERMS_VERSION }}
 
         run: |
           set -euo pipefail
@@ -801,7 +804,7 @@ jobs:
 
           if [[ "$SMOKE_SERVICE" == "spaflow-web" ]]; then
 
-            request "$WEB_URL/healthz"
+            request "$WEB_URL/health"
 
             require_status 200 "Health frontend"
 
