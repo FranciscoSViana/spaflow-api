@@ -44,6 +44,46 @@ public record RateLimitProperties(
 
                     // Autenticação TENANT.
 
+                    // Cadastro publico de estabelecimentos.
+
+                    Map.entry(
+                            "ONBOARDING_REGISTER_IP",
+                            minutes(120, 15)
+                    ),
+
+                    Map.entry(
+                            "ONBOARDING_VERIFY_IP",
+                            minutes(180, 15)
+                    ),
+
+                    Map.entry(
+                            "ONBOARDING_RESEND_IP",
+                            minutes(120, 15)
+                    ),
+
+                    Map.entry(
+                            "ONBOARDING_SEND_EMAIL",
+                            minutes(3, 30)
+                    ),
+
+                    Map.entry(
+                            "ONBOARDING_SEND_GLOBAL",
+                            minutes(100, 1440)
+                    ),
+
+                    Map.entry(
+                            "ONBOARDING_ACTIVATE_IP",
+                            minutes(120, 15)
+                    ),
+                    Map.entry(
+                            "ONBOARDING_ACTIVATE_REGISTRATION",
+                            minutes(10, 15)
+                    ),
+                    Map.entry(
+                            "ONBOARDING_ACTIVATE_GLOBAL",
+                            minutes(300, 15)
+                    ),
+
                     Map.entry(
                             "TENANT_LOGIN_IP",
                             minutes(10, 1)

@@ -489,7 +489,7 @@ jobs:
             --max=1 \
             --no-cpu-throttling \
             --timeout=300s \
-            --ingress=internal \
+            --ingress=all \
             --startup-probe="httpGet.path=/actuator/health,httpGet.port=8080,periodSeconds=10,timeoutSeconds=5,failureThreshold=24" \
             --env-vars-file="$ENV_FILE" \
             --quiet

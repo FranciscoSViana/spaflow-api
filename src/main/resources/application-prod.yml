@@ -49,7 +49,6 @@ spring:
           timeout: 5000
           writetimeout: 5000
 
-  # Configuracao efetiva do Spring Boot 4.
   web:
     error:
       include-message: never
@@ -103,6 +102,24 @@ springdoc:
     enabled: false
 
 spaflow:
+  # ==================================================
+  # CADASTRO E PROVISIONAMENTO DE ESTABELECIMENTOS
+  # ==================================================
+
+  tenant:
+    registration:
+      public-base-url: https://spaflow-web-974966478333.southamerica-east1.run.app
+
+      invitation-scheduler-enabled: true
+
+      outbox:
+        enabled: true
+        fixed-delay-ms: 5000
+
+  # ==================================================
+  # AGENDAMENTOS
+  # ==================================================
+
   booking:
     expiration:
       enabled: true
@@ -120,12 +137,20 @@ spaflow:
         enabled: false
         scheduler-enabled: false
 
+  # ==================================================
+  # IDENTIDADE
+  # ==================================================
+
   identity:
     email:
       from: ${SPAFLOW_MAIL_FROM:}
 
     outbox:
       enabled: false
+
+  # ==================================================
+  # SEGURANCA
+  # ==================================================
 
   security:
     cors:
@@ -147,6 +172,10 @@ spaflow:
 
       cleanup:
         enabled: true
+
+  # ==================================================
+  # NOTIFICACOES
+  # ==================================================
 
   notification:
     crypto:
