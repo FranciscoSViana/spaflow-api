@@ -385,6 +385,9 @@ jobs:
       - name: Configurar Google Cloud SDK
         uses: google-github-actions/setup-gcloud@v3
 
+      - name: Configurar Docker Buildx para verificacao publica
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
       - name: Deploy SpaFlow API
         shell: bash
 
@@ -446,7 +449,7 @@ jobs:
             exit 1
           fi
 
-          IMAGE_URI="docker.io/${DOCKERHUB_USERNAME}/spaflow-api@${IMAGE_DIGEST}"
+          IMAGE_URI="docker.io/${DOCKERHUB_USERNAME}/spaflow-api:sha-${GITHUB_SHA}"
 
           ENV_FILE="$(mktemp --suffix=.yaml)"
 
@@ -499,6 +502,24 @@ jobs:
               name: os.environ[name]
               for name in required
           }
+
+          # Normalizar somente configuracoes comerciais, nunca credenciais.
+          for key in (
+              "SPAFLOW_TENANT_REGISTRATION_OPEN",
+              "SPAFLOW_TENANT_REGISTRATION_APPLICANT_REQUIRED",
+              "SPAFLOW_ONBOARDING_LOOKUPS_ENABLED",
+          ):
+              values[key] = values[key].strip().lower()
+              if values[key] not in {"true", "false"}:
+                  raise SystemExit(
+                      f"Configuracao booleana invalida: {key}. Use true ou false sem aspas."
+                  )
+
+          for key in (
+              "SPAFLOW_TENANT_REGISTRATION_TERMS_VERSION",
+              "SPAFLOW_TENANT_REGISTRATION_APPROVED_TERMS_VERSION",
+          ):
+              values[key] = values[key].strip()
 
           registration_open = values[
               "SPAFLOW_TENANT_REGISTRATION_OPEN"
@@ -566,6 +587,24 @@ jobs:
 
           print("Configuracoes obrigatorias verificadas.")
           PYCODE
+
+          # Verificar a tag no Docker Hub sem credenciais de registry.
+          FOUND=false
+          for attempt in 1 2 3 4 5; do
+            if MANIFEST="$(docker buildx imagetools inspect "$IMAGE_URI" 2>/dev/null)"; then
+              REMOTE_DIGEST="$(printf '%s\n' "$MANIFEST" | awk '$1 == "Digest:" {print $2; exit}')"
+              if [[ "$REMOTE_DIGEST" == "$IMAGE_DIGEST" ]]; then
+                FOUND=true
+                break
+              fi
+            fi
+            sleep 15
+          done
+
+          if [[ "$FOUND" != true ]]; then
+            echo "::error::Tag publica indisponivel ou digest divergente no Docker Hub."
+            exit 1
+          fi
 
           gcloud run deploy spaflow-api \
             --project="$GCP_PROJECT_ID" \
@@ -660,6 +699,16 @@ jobs:
           BODY_FILE="$WORK_DIR/body"
 
           STATUS_FILE="$WORK_DIR/service.json"
+
+          # Mesma normalizacao utilizada no deploy.
+          normalize() {
+            python3 -c 'import sys; print(sys.stdin.read().strip())'
+          }
+
+          SPAFLOW_TERMS_VERSION="$(printf '%s' "$SPAFLOW_TERMS_VERSION" | normalize)"
+          SPAFLOW_TENANT_REGISTRATION_APPROVED_TERMS_VERSION="$(printf '%s' "$SPAFLOW_TENANT_REGISTRATION_APPROVED_TERMS_VERSION" | normalize)"
+          SPAFLOW_TENANT_REGISTRATION_OPEN="$(printf '%s' "$SPAFLOW_TENANT_REGISTRATION_OPEN" | normalize)"
+          SPAFLOW_TENANT_REGISTRATION_OPEN="${SPAFLOW_TENANT_REGISTRATION_OPEN,,}"
 
           WEB_URL="${SPAFLOW_PUBLIC_WEB_URL%/}"
 
